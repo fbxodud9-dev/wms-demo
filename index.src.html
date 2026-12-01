@@ -27092,14 +27092,24 @@ function partnerProductRows(items, orders, catalog, isGone, extra = {}) {
           for (const n of names) if (!supplier && m.get(nk(n))) supplier = m.get(nk(n));
         }
       }
-      // 박스 입수: 상품 정보 관리에서 정한 값(GS) → 최근 발주파일 입수 → 상품마스터 박스입수
+      // 박스 입수 순서: GS 고정 입수표 → 상품 정보 관리 → 피킹지 원본(템플릿 채널) → 발주파일 입수 → 상품마스터
       let pack = 0;
       if (brand === "GS" || brand === "GSSUPER") {
+        const fixed = PACK_QTY_OVERRIDES[it.sku] ?? (typeof resolveNamePackOverride === "function" ? resolveNamePackOverride(it.name) : undefined);
+        if (Number(fixed) > 0) pack = Number(fixed);
         const ov = productInfoOf(it.name);
-        if (ov && Number(ov.packQty) > 0) pack = Number(ov.packQty);
+        if (!pack && ov && Number(ov.packQty) > 0) pack = Number(ov.packQty);
       }
+      const tpl = extra.tpl && extra.tpl[brand];
+      let tp = null;
+      if (tpl)
+        try {
+          for (const n of names) if (!tp) tp = matchEmartProduct(tpl, n, it.sku);
+        } catch (e) {}
       const pi = (brand === "GS" || brand === "GSSUPER" ? productInfoOf(it.name) : extra.infoOf ? extra.infoOf(brand, it.name) : null) || {};
       if (!pack && Number(pi.packQty) > 0) pack = Number(pi.packQty);
+      if (!pack && tp && Number(tp.pack) > 0) pack = Number(tp.pack);
+      if (!supplier && tp && tp.pivot) supplier = (extra.pivotSup && extra.pivotSup(brand, tp.pivot)) || String(tp.pivot).replace(/[★☆]/g, "").replace(/\(.*$/, "").replace(/\s*피벗.*$/, "").trim();
       const expiry = Number(pi.expiryDays) > 0 ? Number(pi.expiryDays) : "";
       if (!pack) pack = inf.pack || (nameHit && nameHit.pack) || 0;
       if (!pack && Number(it.boxQty) > 1) pack = Number(it.boxQty);
@@ -28323,7 +28333,33 @@ function ProductMaster({ items: itemsIn, onSave, onCreate, onDelete, onSetBrands
         const k = PI_BRANDS.indexOf(brand === "EMARTFROZEN" && !piInfos[PI_BRANDS.indexOf("EMARTFROZEN")] ? "EMART" : brand);
         return k >= 0 && piInfos[k] ? piInfos[k][String(name || "").trim()] || null : null;
       };
-      const r = await downloadPartnerTemplates({ items: itemsIn, orders: allOrders, catalog, isGone: isGoneBrand, extra: { supplierByName, infoOf } });
+      // 피킹지 원본(템플릿)에 있는 입수·공급사 (세븐·BGF·이마트·냉동 채널)
+      const tpl = {};
+      await Promise.all(
+        [
+          ["GSFROZEN", () => getGsFrozenTemplateInfo()],
+          ["EMART", () => getEmartTemplateInfo()],
+          ["EMARTFROZEN", () => getEmFrozenTemplateInfo()],
+          ["SEVEN", () => getSevenTemplateInfo()],
+          ["SEVENFROZEN", () => getSevenFrozenTemplateInfo()],
+          ["BGF", () => getBgfTemplateInfo(false)],
+          ["BGFFROZEN", () => getBgfTemplateInfo(true)],
+        ].map(async ([b, f]) => {
+          try {
+            // 원본을 못 받아도 멈추지 않게 20초까지만 기다림
+            const t = await Promise.race([f(), new Promise((res) => setTimeout(() => res(null), 20000))]);
+            if (t && Array.isArray(t.products)) tpl[b] = t;
+          } catch (e) {}
+        })
+      );
+      const pivotSup = (b, pv) => {
+        try {
+          if (/^SEVEN/.test(b)) return sevenPivotKey(pv);
+          if (/^BGF/.test(b)) return bgfPivotKey(pv);
+        } catch (e) {}
+        return "";
+      };
+      const r = await downloadPartnerTemplates({ items: itemsIn, orders: allOrders, catalog, isGone: isGoneBrand, extra: { supplierByName, infoOf, tpl, pivotSup } });
       logUi("partner_export", "파트너사 양식", r);
       setPxMsg(`내려받았어요. 상품: ${r.products}`);
     } catch (e) {
