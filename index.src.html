@@ -2062,6 +2062,12 @@ async function apiFetch(path, token, options = {}) {
       } catch (e) {}
       throw new Error("로그인 시간이 만료됐어요. 다시 로그인해주세요.");
     }
+    // 업무시간 외 차단(셧다운): 화면이 상태를 다시 확인하고 잠금/자동 로그아웃
+    if (res.status === 403 && data && data.code === "SHUTDOWN") {
+      try {
+        window.dispatchEvent(new CustomEvent("wms-shutdown"));
+      } catch (e) {}
+    }
     throw new Error(data.error || `요청이 실패했습니다 (${res.status})`);
   }
   return data;
@@ -2792,6 +2798,640 @@ function LoginScreen({ onLogin, notice, initialUsername }) {
   );
 }
 
+/* =====================================================================
+   보안 센터 · 업무시간 외 차단(셧다운) · 야간 사용 번호 (2026-12-01)
+   - 서버가 운영시간 밖에는 예외 계정 말고 모든 요청을 거절(403, code: SHUTDOWN)
+   - 잠긴 직원: 잠금 화면에서 관리자에게 받은 4자리 번호 입력 → 정한 시간 동안 사용
+   - 예외 계정: [보안 센터]에서 번호 발급·취소, 셧다운 설정
+   ===================================================================== */
+function LockIcon(props) {
+  return (
+    <IconBase {...props}>
+      <rect x="4" y="11" width="16" height="10" rx="2" />
+      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </IconBase>
+  );
+}
+function LockOpenIcon(props) {
+  return (
+    <IconBase {...props}>
+      <rect x="4" y="11" width="16" height="10" rx="2" />
+      <path d="M8 11V7a4 4 0 0 1 7.5-2" />
+    </IconBase>
+  );
+}
+function LogOutIcon(props) {
+  return (
+    <IconBase {...props}>
+      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+      <polyline points="16 17 21 12 16 7" />
+      <line x1="21" y1="12" x2="9" y2="12" />
+    </IconBase>
+  );
+}
+function MoonIcon(props) {
+  return (
+    <IconBase {...props}>
+      <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+    </IconBase>
+  );
+}
+// 보안 화면 색 (어두운 관제실 느낌)
+const SEC = {
+  bg: "#0B1117",
+  bg2: "#0F1720",
+  panel: "#131C26",
+  panel2: "#18232F",
+  line: "#223142",
+  line2: "#2C3E52",
+  ink: "#E7EEF5",
+  soft: "#8FA0B2",
+  dim: "#5D6E80",
+  green: "#36D399",
+  greenDeep: "#0F3D2E",
+  cyan: "#4CC9F0",
+  amber: "#F5B83D",
+  red: "#FF6B6B",
+  redDeep: "#3D1518",
+  mono: "'JetBrains Mono', ui-monospace, monospace",
+};
+const SEC_CSS = `
+  @keyframes secPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(54,211,153,0.35); } 50% { box-shadow: 0 0 0 10px rgba(54,211,153,0); } }
+  @keyframes secPulseRed { 0%,100% { box-shadow: 0 0 0 0 rgba(255,107,107,0.35); } 50% { box-shadow: 0 0 0 12px rgba(255,107,107,0); } }
+  @keyframes secShake { 0%,100% { transform: translateX(0); } 20%,60% { transform: translateX(-7px); } 40%,80% { transform: translateX(7px); } }
+  @keyframes secShake2 { 0%,100% { transform: translateX(0); } 20%,60% { transform: translateX(-7px); } 40%,80% { transform: translateX(7px); } }
+  @keyframes secScan { 0% { transform: translateY(-100%); } 100% { transform: translateY(100%); } }
+  @keyframes secFade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .sec-otp:focus { outline: none; border-color: ${SEC.green} !important; box-shadow: 0 0 0 3px rgba(54,211,153,0.18) !important; }
+  .sec-btn { transition: filter .15s, transform .05s; }
+  .sec-btn:hover:not(:disabled) { filter: brightness(1.12); }
+  .sec-btn:active:not(:disabled) { transform: translateY(1px); }
+  .sec-chip:hover { border-color: ${SEC.line2} !important; color: ${SEC.ink} !important; }
+  .sec-input:focus { outline: none; border-color: ${SEC.cyan} !important; box-shadow: 0 0 0 3px rgba(76,201,240,0.15); }
+  .sec-row:hover { background: ${SEC.panel2}; }
+`;
+const kstClock = (ms) => {
+  const d = new Date((ms || Date.now()) + 9 * 3600 * 1000);
+  return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+};
+const kstClockSec = (ms) => {
+  const d = new Date((ms || Date.now()) + 9 * 3600 * 1000);
+  return `${kstClock(ms)}:${String(d.getUTCSeconds()).padStart(2, "0")}`;
+};
+const kstDay = (ms) => {
+  const d = new Date(ms + 9 * 3600 * 1000);
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
+};
+function fmtLeft(ms) {
+  if (ms <= 0) return "0분";
+  const m = Math.ceil(ms / 60000);
+  if (m < 60) return `${m}분`;
+  return `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ""}`;
+}
+function fmtMmSs(ms) {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
+const hoursLabel = (h) => (h < 1 ? `${Math.round(h * 60)}분` : h % 1 ? `${Math.floor(h)}시간 30분` : `${h}시간`);
+function useNowTick(ms = 1000) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(t);
+  }, [ms]);
+  return now;
+}
+
+// 4칸 번호 입력 (숫자만, 자동으로 다음 칸, 붙여넣기 가능)
+function OtpBoxes({ value, onChange, onComplete, disabled, error }) {
+  const refs = [useRef(null), useRef(null), useRef(null), useRef(null)];
+  const digits = (value + "    ").slice(0, 4).split("");
+  useEffect(() => {
+    if (!disabled && refs[0].current) refs[0].current.focus();
+  }, [disabled]); // eslint-disable-line
+  const set = (i, d) => {
+    const arr = (value + "").padEnd(4, " ").slice(0, 4).split("");
+    arr[i] = d;
+    const next = arr.join("").replace(/\s+$/, "");
+    onChange(next.replace(/\s/g, ""));
+    return arr.join("").replace(/\s/g, "");
+  };
+  return (
+    <div style={{ display: "flex", gap: 12, justifyContent: "center", animation: error ? `${error % 2 ? "secShake" : "secShake2"} .4s` : "none" }}>
+      {digits.map((d, i) => (
+        <input
+          key={i}
+          ref={refs[i]}
+          className="sec-otp"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          aria-label={`번호 ${i + 1}번째 자리`}
+          disabled={disabled}
+          value={d.trim()}
+          onChange={(e) => {
+            const v = e.target.value.replace(/\D/g, "");
+            if (!v) return set(i, " ");
+            if (v.length > 1) {
+              const all = (value.slice(0, i) + v).slice(0, 4);
+              onChange(all);
+              if (all.length === 4) onComplete && onComplete(all);
+              else refs[Math.min(3, all.length)].current && refs[Math.min(3, all.length)].current.focus();
+              return;
+            }
+            const full = set(i, v);
+            if (i < 3) refs[i + 1].current && refs[i + 1].current.focus();
+            else if (full.length === 4) onComplete && onComplete(full);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Backspace" && !digits[i].trim() && i > 0) {
+              set(i - 1, " ");
+              refs[i - 1].current && refs[i - 1].current.focus();
+              e.preventDefault();
+            }
+            if (e.key === "ArrowLeft" && i > 0) refs[i - 1].current.focus();
+            if (e.key === "ArrowRight" && i < 3) refs[i + 1].current.focus();
+            if (e.key === "Enter" && value.length === 4) onComplete && onComplete(value);
+          }}
+          onPaste={(e) => {
+            const v = (e.clipboardData.getData("text") || "").replace(/\D/g, "").slice(0, 4);
+            if (!v) return;
+            e.preventDefault();
+            onChange(v);
+            if (v.length === 4) onComplete && onComplete(v);
+          }}
+          style={{
+            width: 64,
+            height: 78,
+            borderRadius: 14,
+            border: `1.5px solid ${error ? SEC.red : d.trim() ? SEC.line2 : SEC.line}`,
+            background: d.trim() ? SEC.panel2 : SEC.bg2,
+            color: SEC.ink,
+            fontFamily: SEC.mono,
+            fontSize: 34,
+            fontWeight: 700,
+            textAlign: "center",
+            caretColor: SEC.green,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+// 잠금 화면 (운영시간 밖 + 번호 없음)
+function ShutdownLockScreen({ authToken, user, status, onUnlocked, onLogout }) {
+  const now = useNowTick(1000);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [errKey, setErrKey] = useState(0);
+  const [triesLeft, setTriesLeft] = useState(status ? status.triesLeft : 5);
+  const [blockedUntil, setBlockedUntil] = useState(status ? status.blockedUntil : null);
+  const blocked = blockedUntil && blockedUntil > now;
+  async function submit(v) {
+    const c = String(v || code);
+    if (busy || blocked || c.length !== 4) return;
+    setBusy(true);
+    setErr("");
+    try {
+      const res = await fetch(API_BASE_URL + "/shutdown/redeem", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` }, body: JSON.stringify({ code: c }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (typeof data.triesLeft === "number") setTriesLeft(data.triesLeft);
+        if (data.blockedUntil) setBlockedUntil(data.blockedUntil);
+        setErr(data.error || "번호를 확인하지 못했어요.");
+        setErrKey((k) => k + 1);
+        setCode("");
+        setTimeout(() => {
+          const el = document.querySelector(".sec-otp");
+          el && el.focus();
+        }, 50);
+        return;
+      }
+      onUnlocked(data.grantUntil);
+    } catch (e) {
+      setErr("서버에 연결할 수 없어요. 잠시 뒤 다시 해주세요.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const open = (status && status.open) || "08:30";
+  const close = (status && status.close) || "18:30";
+  return (
+    <div style={{ minHeight: "100vh", background: `radial-gradient(1200px 600px at 50% -10%, #12324A 0%, ${SEC.bg} 55%)`, color: SEC.ink, fontFamily: "'IBM Plex Sans KR', sans-serif", display: "flex", alignItems: "center", justifyContent: "center", padding: "32px 16px", position: "relative", overflow: "hidden" }}>
+      <style>{`${FONT_IMPORT} * { box-sizing: border-box; } ${SEC_CSS}`}</style>
+      {/* 배경 격자 */}
+      <div aria-hidden style={{ position: "absolute", inset: 0, backgroundImage: `linear-gradient(${SEC.line}33 1px, transparent 1px), linear-gradient(90deg, ${SEC.line}33 1px, transparent 1px)`, backgroundSize: "44px 44px", maskImage: "radial-gradient(ellipse at center, #000 30%, transparent 75%)", WebkitMaskImage: "radial-gradient(ellipse at center, #000 30%, transparent 75%)" }} />
+      <div style={{ position: "relative", width: "100%", maxWidth: 440, animation: "secFade .35s ease" }}>
+        <div style={{ display: "flex", justifyContent: "center", marginBottom: 22 }}>
+          <div style={{ width: 76, height: 76, borderRadius: 22, background: `linear-gradient(160deg, ${SEC.panel2}, ${SEC.bg2})`, border: `1px solid ${SEC.line2}`, display: "flex", alignItems: "center", justifyContent: "center", animation: "secPulseRed 2.4s infinite" }}>
+            <LockIcon size={34} color={SEC.red} strokeWidth={2.2} />
+          </div>
+        </div>
+        <div style={{ textAlign: "center", marginBottom: 6, fontSize: 11.5, letterSpacing: "0.22em", color: SEC.red, fontWeight: 700, fontFamily: SEC.mono }}>ACCESS RESTRICTED</div>
+        <h1 style={{ textAlign: "center", margin: "0 0 8px", fontSize: 24, fontWeight: 700 }}>업무시간 외 접근 제한</h1>
+        <div style={{ textAlign: "center", color: SEC.soft, fontSize: 13.5, lineHeight: 1.6, marginBottom: 22 }}>
+          운영시간은 <b style={{ color: SEC.ink, fontFamily: SEC.mono }}>{open} – {close}</b> (한국 시간)이에요.
+          <br />
+          관리자에게 받은 <b style={{ color: SEC.ink }}>야간 사용 번호 4자리</b>를 넣어 주세요.
+        </div>
+
+        <div style={{ background: `${SEC.panel}E6`, border: `1px solid ${SEC.line}`, borderRadius: 18, padding: "22px 22px 18px", backdropFilter: "blur(6px)" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 18, fontSize: 12.5 }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 8, color: SEC.soft }}>
+              <span style={{ width: 26, height: 26, borderRadius: 999, background: SEC.panel2, border: `1px solid ${SEC.line2}`, display: "inline-flex", alignItems: "center", justifyContent: "center", color: SEC.ink, fontWeight: 700, fontSize: 12 }}>{String((user && user.name) || "?").slice(0, 1)}</span>
+              <span style={{ color: SEC.ink, fontWeight: 600 }}>{user && user.name}</span>
+              <span style={{ fontFamily: SEC.mono, color: SEC.dim }}>{user && user.username}</span>
+            </span>
+            <span style={{ fontFamily: SEC.mono, color: SEC.soft }}>KST {kstClockSec(now)}</span>
+          </div>
+          <OtpBoxes value={code} onChange={(v) => (setCode(v), setErr(""))} onComplete={submit} disabled={busy || blocked} error={err ? errKey : 0} />
+          <div style={{ minHeight: 40, marginTop: 14, textAlign: "center", fontSize: 13, fontWeight: 600, color: blocked ? SEC.red : err ? SEC.red : SEC.dim }}>
+            {blocked ? `번호를 여러 번 틀려서 막혔어요 · ${fmtMmSs(blockedUntil - now)} 뒤에 다시` : err || (triesLeft < 5 ? `남은 기회 ${triesLeft}번` : busy ? "확인 중..." : "번호는 이 계정에서만, 발급 후 10분 안에 한 번만 쓸 수 있어요")}
+          </div>
+          <button
+            className="sec-btn"
+            onClick={() => submit()}
+            disabled={busy || blocked || code.length !== 4}
+            style={{ width: "100%", marginTop: 6, padding: "13px 16px", borderRadius: 12, border: "none", background: code.length === 4 && !blocked ? `linear-gradient(135deg, ${SEC.green}, #22B07F)` : SEC.panel2, color: code.length === 4 && !blocked ? "#06231A" : SEC.dim, fontWeight: 800, fontSize: 14.5, cursor: code.length === 4 && !blocked && !busy ? "pointer" : "default", fontFamily: "inherit" }}
+          >
+            {busy ? "확인 중..." : "확인하고 사용 시작"}
+          </button>
+        </div>
+
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 16, fontSize: 12.5, color: SEC.dim }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <ShieldCheck size={14} color={SEC.dim} /> 모든 시도는 기록돼요
+          </span>
+          <button className="sec-btn" onClick={onLogout} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "transparent", border: `1px solid ${SEC.line}`, color: SEC.soft, borderRadius: 10, padding: "7px 12px", cursor: "pointer", fontSize: 12.5, fontFamily: "inherit" }}>
+            <LogOutIcon size={14} /> 로그아웃
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// 앱 위쪽: 야간 사용 중 남은 시간
+function NightGrantBanner({ until }) {
+  const now = useNowTick(15000);
+  if (!until) return null;
+  const left = until - now;
+  const warn = left <= 10 * 60000;
+  return (
+    <div className="no-print" style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14, padding: "10px 14px", borderRadius: 10, background: warn ? "#2A1215" : "#0F1A26", border: `1px solid ${warn ? SEC.red : SEC.line2}`, color: warn ? "#FFD3D3" : SEC.ink, fontSize: 13.5, fontWeight: 600 }}>
+      <MoonIcon size={16} color={warn ? SEC.red : SEC.cyan} />
+      야간 사용 중 · <span style={{ fontFamily: SEC.mono }}>{kstClock(until)}</span>까지
+      <span style={{ marginLeft: "auto", fontFamily: SEC.mono, color: warn ? SEC.red : SEC.green }}>남은 {fmtLeft(left)}</span>
+      {warn && <span style={{ fontSize: 12.5, color: "#FFD3D3" }}>· 곧 자동 로그아웃돼요. 하던 작업을 저장하세요</span>}
+    </div>
+  );
+}
+
+// ---------- 보안 센터 (예외 계정 전용) ----------
+const SEC_HOURS = [0.5, 1, 2, 3, 4];
+function SecCard({ title, sub, icon, right, children }) {
+  return (
+    <div style={{ background: SEC.panel, border: `1px solid ${SEC.line}`, borderRadius: 16, padding: "18px 20px", animation: "secFade .3s ease" }}>
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 10, marginBottom: 14 }}>
+        <div style={{ width: 34, height: 34, borderRadius: 10, background: SEC.panel2, border: `1px solid ${SEC.line2}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{icon}</div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 15, fontWeight: 700, color: SEC.ink }}>{title}</div>
+          {sub && <div style={{ fontSize: 12.5, color: SEC.soft, marginTop: 2, lineHeight: 1.5 }}>{sub}</div>}
+        </div>
+        {right}
+      </div>
+      {children}
+    </div>
+  );
+}
+function SecStatusPill({ st, now }) {
+  const map = {
+    waiting: { bg: "#2B2410", fg: SEC.amber, t: "입력 대기" },
+    active: { bg: SEC.greenDeep, fg: SEC.green, t: "사용 중" },
+    ended: { bg: SEC.panel2, fg: SEC.soft, t: "끝남" },
+    expired: { bg: SEC.panel2, fg: SEC.dim, t: "만료" },
+    revoked: { bg: SEC.redDeep, fg: SEC.red, t: "취소" },
+  };
+  const m = map[st.status] || map.ended;
+  const extra = st.status === "waiting" ? ` · ${fmtMmSs(st.expiresAt - now)}` : st.status === "active" ? ` · ~${kstClock(st.validUntil)}` : "";
+  return <span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "3px 10px", borderRadius: 999, background: m.bg, color: m.fg, fontSize: 12, fontWeight: 700, whiteSpace: "nowrap", fontFamily: extra ? SEC.mono : "inherit" }}>{m.t}{extra}</span>;
+}
+function SecurityCenterPage({ authToken, me, status, onStatusRefresh }) {
+  const now = useNowTick(1000);
+  const [cfg, setCfg] = useState(null);
+  const [users, setUsers] = useState([]);
+  const [draft, setDraft] = useState(null);
+  const [codes, setCodes] = useState([]);
+  const [err, setErr] = useState("");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [pick, setPick] = useState("");
+  const [hours, setHours] = useState(2);
+  const [custom, setCustom] = useState("");
+  const [issued, setIssued] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const call = (path, opt) => apiFetch(path, authToken, opt);
+  async function loadAll() {
+    try {
+      const [c, l] = await Promise.all([call("/shutdown/config"), call("/shutdown/codes")]);
+      setCfg(c.config);
+      setUsers(c.users || []);
+      setDraft((d) => d || { enabled: c.config.saved ? c.config.enabled : true, open: c.config.open, close: c.config.close, exempt: (c.users || []).filter((u) => u.exempt).map((u) => u.id) });
+      setCodes(l.codes || []);
+      setErr("");
+    } catch (e) {
+      setErr(e.message);
+    }
+  }
+  useEffect(() => {
+    loadAll();
+    const t = setInterval(() => call("/shutdown/codes").then((l) => setCodes(l.codes || [])).catch(() => {}), 15000);
+    return () => clearInterval(t);
+  }, []); // eslint-disable-line
+  const exemptIds = new Set((draft && draft.exempt) || []);
+  const staff = users.filter((u) => u.active && !(users.find((x) => x.id === u.id) || {}).exempt);
+  const effHours = custom ? Number(custom) : hours;
+  async function issue() {
+    if (!pick) return setMsg("직원을 골라주세요.");
+    if (!(effHours > 0 && effHours <= 12)) return setMsg("사용 시간은 0.5~12시간이에요.");
+    const who = users.find((u) => u.id === pick);
+    if (!window.confirm(`${who ? who.name : "직원"}에게 ${hoursLabel(effHours)}짜리 야간 사용 번호를 발급할까요?\n(이 직원에게 아직 안 쓴 번호가 있으면 그 번호는 취소돼요)`)) return;
+    setBusy(true);
+    setMsg("");
+    try {
+      const r = await call("/shutdown/codes", { method: "POST", body: { userId: pick, hours: effHours } });
+      setIssued(r);
+      setCopied(false);
+      const l = await call("/shutdown/codes");
+      setCodes(l.codes || []);
+    } catch (e) {
+      setMsg(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function revoke(c) {
+    if (!window.confirm(`${c.name}의 번호를 취소할까요?${c.status === "active" ? "\n지금 사용 중이라 바로 다시 잠겨요." : ""}`)) return;
+    try {
+      await call(`/shutdown/codes/${c.id}/revoke`, { method: "POST" });
+      if (issued && issued.id === c.id) setIssued(null);
+      const l = await call("/shutdown/codes");
+      setCodes(l.codes || []);
+    } catch (e) {
+      window.alert(e.message);
+    }
+  }
+  async function saveCfg() {
+    if (!draft) return;
+    if (!exemptIds.has(me && me.id)) return setMsg("내 계정은 예외 계정에 꼭 들어 있어야 해요.");
+    const names = users.filter((u) => exemptIds.has(u.id)).map((u) => u.name).join(", ");
+    if (!window.confirm(`셧다운 설정을 저장할까요?\n\n· 셧다운: ${draft.enabled ? "켜기" : "끄기"}\n· 운영시간: ${draft.open} ~ ${draft.close}\n· 예외 계정: ${names}\n\n${draft.enabled ? "운영시간 밖에는 예외 계정 말고 모든 직원이 자동 로그아웃돼요." : ""}`)) return;
+    setBusy(true);
+    setMsg("");
+    try {
+      await call("/shutdown/config", { method: "PUT", body: { enabled: draft.enabled, open: draft.open, close: draft.close, exempt: [...exemptIds] } });
+      setDraft(null);
+      await loadAll();
+      onStatusRefresh && onStatusRefresh();
+      setMsg("저장했어요.");
+    } catch (e) {
+      setMsg(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const closed = status && status.closed;
+  const enabled = status && status.enabled;
+  const stateColor = !enabled ? SEC.amber : closed ? SEC.red : SEC.green;
+  const stateText = !enabled ? "셧다운 꺼짐" : closed ? "셧다운 중 · 직원 접속 차단" : "업무시간 · 정상 운영";
+  const nextText = !enabled ? "보안 센터에서 셧다운을 켜면 운영시간 밖 접속이 막혀요." : closed ? `${kstClock(status.nextOpen)}에 다시 열려요` : `${kstClock(status.nextClose)}에 자동 잠금 · 남은 ${fmtLeft(status.nextClose - now)}`;
+  const activeNow = codes.filter((c) => c.status === "active" || c.status === "waiting");
+  const lbl = { fontSize: 12, color: SEC.soft, fontWeight: 600, marginBottom: 6 };
+  const inp = { background: SEC.bg2, border: `1px solid ${SEC.line2}`, color: SEC.ink, borderRadius: 10, padding: "10px 12px", fontSize: 14, fontFamily: "inherit" };
+  const chip = (on) => ({ padding: "8px 14px", borderRadius: 10, border: `1px solid ${on ? SEC.green : SEC.line}`, background: on ? "rgba(54,211,153,0.12)" : "transparent", color: on ? SEC.green : SEC.soft, fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: "inherit" });
+  const btn = (primary, danger) => ({ padding: "11px 18px", borderRadius: 11, border: primary ? "none" : `1px solid ${danger ? SEC.red + "88" : SEC.line2}`, background: primary ? `linear-gradient(135deg, ${SEC.green}, #22B07F)` : "transparent", color: primary ? "#06231A" : danger ? SEC.red : SEC.ink, fontWeight: 800, fontSize: 13.5, cursor: "pointer", fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 7 });
+
+  return (
+    <div style={{ background: SEC.bg, borderRadius: 18, margin: "-8px -10px", padding: "22px 22px 28px", color: SEC.ink, minHeight: "calc(100vh - 60px)" }}>
+      <style>{SEC_CSS}</style>
+      {/* 머리: 지금 상태 */}
+      <div style={{ position: "relative", overflow: "hidden", borderRadius: 18, border: `1px solid ${SEC.line2}`, background: `linear-gradient(135deg, #10263A 0%, ${SEC.panel} 60%)`, padding: "22px 24px", marginBottom: 18 }}>
+        <div aria-hidden style={{ position: "absolute", right: -30, top: -30, width: 220, height: 220, borderRadius: "50%", background: `radial-gradient(circle, ${stateColor}22, transparent 70%)` }} />
+        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", position: "relative" }}>
+          <div style={{ width: 58, height: 58, borderRadius: 16, background: SEC.bg2, border: `1px solid ${SEC.line2}`, display: "flex", alignItems: "center", justifyContent: "center", animation: closed && enabled ? "secPulseRed 2.4s infinite" : enabled ? "secPulse 2.4s infinite" : "none" }}>
+            <ShieldCheck size={28} color={stateColor} strokeWidth={2.2} />
+          </div>
+          <div style={{ flex: 1, minWidth: 220 }}>
+            <div style={{ fontSize: 11.5, letterSpacing: "0.2em", color: SEC.cyan, fontWeight: 700, fontFamily: SEC.mono }}>SECURITY CENTER</div>
+            <div style={{ fontSize: 22, fontWeight: 800, margin: "2px 0 4px" }}>보안 센터</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13 }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "4px 11px", borderRadius: 999, background: `${stateColor}1F`, color: stateColor, fontWeight: 800 }}>
+                <span style={{ width: 8, height: 8, borderRadius: 999, background: stateColor }} /> {stateText}
+              </span>
+              <span style={{ color: SEC.soft }}>{nextText}</span>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            {[
+              ["운영시간", status ? `${status.open}–${status.close}` : "-"],
+              ["지금 (KST)", kstClockSec(now)],
+              ["야간 사용 중", `${codes.filter((c) => c.status === "active").length}명`],
+            ].map(([k, v]) => (
+              <div key={k} style={{ background: SEC.bg2, border: `1px solid ${SEC.line}`, borderRadius: 12, padding: "9px 14px", minWidth: 112 }}>
+                <div style={{ fontSize: 11, color: SEC.dim, fontWeight: 700 }}>{k}</div>
+                <div style={{ fontSize: 17, fontWeight: 700, fontFamily: SEC.mono, marginTop: 2 }}>{v}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      {err && <div style={{ marginBottom: 14, padding: "10px 14px", borderRadius: 10, background: SEC.redDeep, border: `1px solid ${SEC.red}66`, color: "#FFD3D3", fontSize: 13, fontWeight: 600 }}>{err}</div>}
+      {cfg && !cfg.saved && (
+        <div style={{ marginBottom: 14, padding: "12px 16px", borderRadius: 12, background: "#2B2410", border: `1px solid ${SEC.amber}66`, color: "#FFE6B0", fontSize: 13.5, fontWeight: 600, lineHeight: 1.6 }}>
+          ⚠ 셧다운이 아직 <b>꺼져 있어요.</b> 아래 <b>셧다운 설정</b>에서 예외 계정(체크된 계정)이 맞는지 확인하고 <b>[설정 저장]</b>을 누르면 켜져요.
+        </div>
+      )}
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(380px, 1fr))", gap: 16, alignItems: "start" }}>
+        {/* 번호 발급 */}
+        <SecCard title="야간 사용 번호 발급" sub="직원과 사용 시간을 고르면 4자리 번호가 나와요. 그 직원 계정에서만, 10분 안에, 한 번만 쓸 수 있어요." icon={<KeyRound size={17} color={SEC.green} />}>
+          {issued ? (
+            <div style={{ background: SEC.bg2, border: `1px solid ${SEC.green}55`, borderRadius: 14, padding: "18px 16px", textAlign: "center", animation: "secFade .3s ease" }}>
+              <div style={{ fontSize: 12.5, color: SEC.soft, marginBottom: 10 }}>
+                <b style={{ color: SEC.ink }}>{issued.user.name}</b> · {hoursLabel(issued.hours)} 사용
+              </div>
+              <div style={{ display: "flex", gap: 10, justifyContent: "center", marginBottom: 12 }}>
+                {String(issued.code)
+                  .split("")
+                  .map((d, i) => (
+                    <div key={i} style={{ width: 58, height: 70, borderRadius: 13, background: SEC.panel2, border: `1.5px solid ${SEC.green}88`, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: SEC.mono, fontSize: 36, fontWeight: 800, color: SEC.green, textShadow: `0 0 18px ${SEC.green}55` }}>
+                      {d}
+                    </div>
+                  ))}
+              </div>
+              {issued.expiresAt > now ? (
+                <div style={{ fontSize: 13, color: SEC.amber, fontWeight: 700, fontFamily: SEC.mono }}>입력 마감까지 {fmtMmSs(issued.expiresAt - now)}</div>
+              ) : (
+                <div style={{ fontSize: 13, color: SEC.red, fontWeight: 700 }}>입력 시간이 지났어요 (번호 만료)</div>
+              )}
+              <div style={{ fontSize: 12, color: SEC.dim, marginTop: 8 }}>이 번호는 지금만 보여요. 직원에게 전달한 뒤 닫아 주세요.</div>
+              <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 14 }}>
+                <button
+                  className="sec-btn"
+                  style={btn(false)}
+                  onClick={() => {
+                    try {
+                      navigator.clipboard.writeText(String(issued.code));
+                      setCopied(true);
+                    } catch (e) {}
+                  }}
+                >
+                  {copied ? "복사했어요" : "번호 복사"}
+                </button>
+                <button className="sec-btn" style={btn(false)} onClick={() => setIssued(null)}>
+                  닫기
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div style={lbl}>직원</div>
+              <select className="sec-input" value={pick} onChange={(e) => setPick(e.target.value)} style={{ ...inp, width: "100%", marginBottom: 14 }}>
+                <option value="">직원을 골라주세요</option>
+                {staff.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name} ({u.username})
+                  </option>
+                ))}
+              </select>
+              <div style={lbl}>사용 시간 (번호를 넣은 때부터)</div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16, alignItems: "center" }}>
+                {SEC_HOURS.map((h) => (
+                  <button key={h} className="sec-chip" style={chip(!custom && hours === h)} onClick={() => (setHours(h), setCustom(""))}>
+                    {hoursLabel(h)}
+                  </button>
+                ))}
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <input className="sec-input" value={custom} onChange={(e) => setCustom(e.target.value.replace(/[^\d.]/g, ""))} placeholder="직접" style={{ ...inp, width: 70, padding: "8px 10px", textAlign: "center" }} />
+                  <span style={{ fontSize: 12.5, color: SEC.soft }}>시간</span>
+                </span>
+              </div>
+              <button className="sec-btn" disabled={busy} onClick={issue} style={{ ...btn(true), width: "100%", justifyContent: "center", opacity: busy ? 0.6 : 1 }}>
+                <KeyRound size={15} /> {busy ? "발급 중..." : `번호 발급 · ${hoursLabel(effHours || 0)}`}
+              </button>
+            </>
+          )}
+          {msg && <div style={{ marginTop: 10, fontSize: 12.5, fontWeight: 700, color: msg === "저장했어요." ? SEC.green : SEC.amber }}>{msg}</div>}
+        </SecCard>
+
+        {/* 발급 내역 */}
+        <SecCard
+          title="발급 내역"
+          sub="최근 3일. 사용 중인 번호를 취소하면 그 직원은 바로 다시 잠겨요. 발급·입력·취소는 모두 작업 기록에 남아요."
+          icon={<History size={17} color={SEC.cyan} />}
+          right={<span style={{ fontSize: 12, color: SEC.soft, fontFamily: SEC.mono, whiteSpace: "nowrap" }}>활성 {activeNow.length}</span>}
+        >
+          {codes.length === 0 ? (
+            <div style={{ padding: "26px 0", textAlign: "center", color: SEC.dim, fontSize: 13 }}>아직 발급한 번호가 없어요.</div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 2, maxHeight: 420, overflowY: "auto" }}>
+              {codes.map((c) => (
+                <div key={c.id} className="sec-row" style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 8px", borderRadius: 10, borderBottom: `1px solid ${SEC.line}` }}>
+                  <div style={{ fontFamily: SEC.mono, fontSize: 12, color: SEC.dim, width: 74, flexShrink: 0 }}>
+                    {kstDay(c.issuedAt)} {kstClock(c.issuedAt)}
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 700, color: SEC.ink }}>
+                      {c.name} <span style={{ fontWeight: 500, color: SEC.soft }}>· {hoursLabel(c.hours)}</span>
+                    </div>
+                    <div style={{ fontSize: 11.5, color: SEC.dim }}>
+                      발급 {c.issuedBy}
+                      {c.usedAt ? ` · 입력 ${kstClock(c.usedAt)}` : ""}
+                      {c.revokedBy ? ` · 취소 ${c.revokedBy}` : ""}
+                    </div>
+                  </div>
+                  <SecStatusPill st={c} now={now} />
+                  {(c.status === "waiting" || c.status === "active") && (
+                    <button className="sec-btn" onClick={() => revoke(c)} style={{ ...btn(false, true), padding: "6px 10px", fontSize: 12 }}>
+                      취소
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </SecCard>
+
+        {/* 설정 */}
+        <SecCard title="셧다운 설정" sub="운영시간 밖에는 예외 계정 말고 모든 직원이 자동 로그아웃되고, 서버가 모든 요청을 막아요." icon={<LockIcon size={17} color={SEC.amber} />}>
+          {!draft ? (
+            <div style={{ color: SEC.dim, fontSize: 13 }}>불러오는 중...</div>
+          ) : (
+            <>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 14px", borderRadius: 12, background: SEC.bg2, border: `1px solid ${SEC.line}`, marginBottom: 14 }}>
+                <div>
+                  <div style={{ fontSize: 14, fontWeight: 700 }}>셧다운 사용</div>
+                  <div style={{ fontSize: 12, color: SEC.soft }}>{draft.enabled ? "켜짐 · 운영시간 밖 차단" : "꺼짐 · 언제든 접속 가능"}</div>
+                </div>
+                <button
+                  role="switch"
+                  aria-checked={draft.enabled}
+                  onClick={() => setDraft({ ...draft, enabled: !draft.enabled })}
+                  style={{ width: 52, height: 30, borderRadius: 999, border: "none", cursor: "pointer", background: draft.enabled ? SEC.green : SEC.line2, position: "relative", transition: "background .2s" }}
+                >
+                  <span style={{ position: "absolute", top: 3, left: draft.enabled ? 25 : 3, width: 24, height: 24, borderRadius: 999, background: "#fff", transition: "left .2s" }} />
+                </button>
+              </div>
+              <div style={{ display: "flex", gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
+                {[
+                  ["open", "여는 시간"],
+                  ["close", "잠그는 시간"],
+                ].map(([k, l]) => (
+                  <label key={k} style={{ flex: 1, minWidth: 130 }}>
+                    <div style={lbl}>{l}</div>
+                    <input className="sec-input" type="time" value={draft[k]} onChange={(e) => setDraft({ ...draft, [k]: e.target.value })} style={{ ...inp, width: "100%", fontFamily: SEC.mono, colorScheme: "dark" }} />
+                  </label>
+                ))}
+              </div>
+              <div style={lbl}>예외 계정 (운영시간 밖에도 사용 · 보안 센터 사용)</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 260, overflowY: "auto", marginBottom: 16, padding: 4, borderRadius: 12, background: SEC.bg2, border: `1px solid ${SEC.line}` }}>
+                {users
+                  .filter((u) => u.active || exemptIds.has(u.id))
+                  .map((u) => {
+                    const on = exemptIds.has(u.id);
+                    const self = me && u.id === me.id;
+                    return (
+                      <label key={u.id} className="sec-row" style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", borderRadius: 8, cursor: self ? "default" : "pointer" }}>
+                        <input
+                          type="checkbox"
+                          checked={on}
+                          disabled={self}
+                          onChange={() => {
+                            const s = new Set(exemptIds);
+                            on ? s.delete(u.id) : s.add(u.id);
+                            setDraft({ ...draft, exempt: [...s] });
+                          }}
+                          style={{ accentColor: SEC.green, width: 16, height: 16 }}
+                        />
+                        <span style={{ fontSize: 13.5, fontWeight: on ? 700 : 500, color: on ? SEC.ink : SEC.soft }}>{u.name}</span>
+                        <span style={{ fontSize: 12, fontFamily: SEC.mono, color: SEC.dim }}>{u.username}</span>
+                        {self && <span style={{ marginLeft: "auto", fontSize: 11, color: SEC.cyan, fontWeight: 700 }}>나 (빠질 수 없음)</span>}
+                      </label>
+                    );
+                  })}
+              </div>
+              <button className="sec-btn" disabled={busy} onClick={saveCfg} style={{ ...btn(true), width: "100%", justifyContent: "center", opacity: busy ? 0.6 : 1 }}>
+                <ShieldCheck size={15} /> 설정 저장
+              </button>
+            </>
+          )}
+        </SecCard>
+      </div>
+    </div>
+  );
+}
+
 function WMSApp() {
   const [authToken, setAuthToken] = useState(null);
   const [authUser, setAuthUser] = useState(null);
@@ -2845,6 +3485,81 @@ function WMSApp() {
     return () => window.removeEventListener("wms-auth-expired", onExpired);
   }, []);
   const doLogoutRef = useRef(null);
+
+  // ----- 업무시간 외 차단(셧다운) 상태 -----
+  const [sd, setSd] = useState(null); // 서버 /shutdown/status 결과 (null = 아직 모름)
+  const sdRef = useRef(null);
+  const sdBusyRef = useRef(false);
+  const applySd = useCallback((s) => {
+    const prev = sdRef.current;
+    sdRef.current = s;
+    setSd(s);
+    // 쓰던 중에 잠김(18:30이 지남 / 야간 사용 시간 끝 / 번호 취소) → 강제 로그아웃
+    if (prev && !prev.locked && s && s.locked) {
+      const note = prev.grantUntil && prev.grantUntil > Date.now() + 60000
+        ? "관리자가 야간 사용을 취소해서 로그아웃됐어요."
+        : prev.grantUntil
+        ? "야간 사용 시간이 끝나서 자동 로그아웃됐어요. 더 써야 하면 관리자에게 번호를 다시 받아 주세요."
+        : `업무시간(${s.open}~${s.close})이 끝나서 자동 로그아웃됐어요. 야간 사용 번호를 받았다면 로그인한 뒤 넣어 주세요.`;
+      sdRef.current = null;
+      setSd(null);
+      doLogoutRef.current && doLogoutRef.current(note);
+    }
+  }, []);
+  const refreshSd = useCallback(
+    async (token) => {
+      const t = token || (JSON.parse(localStorage.getItem("wms-auth") || "null") || {}).token;
+      if (!t || sdBusyRef.current) return;
+      sdBusyRef.current = true;
+      try {
+        const res = await fetch(API_BASE_URL + "/shutdown/status", { headers: { Authorization: `Bearer ${t}` } });
+        if (res.status === 404) return applySd({ locked: false, enabled: false, legacy: true }); // 예전 서버 (셧다운 기능 없음)
+        if (res.status === 401) return window.dispatchEvent(new CustomEvent("wms-auth-expired"));
+        const data = await res.json().catch(() => null);
+        if (res.ok && data) applySd(data);
+        else if (!sdRef.current) applySd({ locked: false, enabled: false, unknown: true });
+      } catch (e) {
+        if (!sdRef.current) applySd({ locked: false, enabled: false, unknown: true }); // 서버 연결 안 되면 화면은 원래처럼 (서버가 어차피 막음)
+      } finally {
+        sdBusyRef.current = false;
+      }
+    },
+    [applySd]
+  );
+  useEffect(() => {
+    sdRef.current = null;
+    setSd(null);
+    if (!authToken) return;
+    refreshSd(authToken);
+    const poll = setInterval(() => !document.hidden && refreshSd(authToken), 30000);
+    const onShow = () => !document.hidden && refreshSd(authToken);
+    let last = 0;
+    const onBlock = () => {
+      if (Date.now() - last < 2000) return;
+      last = Date.now();
+      refreshSd(authToken);
+    };
+    window.addEventListener("wms-shutdown", onBlock);
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("focus", onShow);
+    return () => {
+      clearInterval(poll);
+      window.removeEventListener("wms-shutdown", onBlock);
+      document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("focus", onShow);
+    };
+  }, [authToken, refreshSd]);
+  // 잠기는 시각 / 야간 사용이 끝나는 시각에 맞춰 바로 다시 확인
+  useEffect(() => {
+    if (!authToken || !sd || sd.locked) return;
+    const at = [sd.grantUntil, sd.exempt ? null : sd.nextClose].filter((x) => x && x > Date.now());
+    if (!at.length) return;
+    const ms = Math.min(...at) - Date.now() + 1500;
+    if (ms > 2147483000) return;
+    const t = setTimeout(() => refreshSd(authToken), ms);
+    return () => clearTimeout(t);
+  }, [authToken, sd, refreshSd]);
+  const sdOpen = !!(sd && !sd.locked);
 
   // 로그인 정보 복원 (토큰은 로컬에 저장하지만, 실제 데이터는 전부 서버에서 가져옵니다)
   useEffect(() => {
@@ -2949,8 +3664,8 @@ function WMSApp() {
   }, [authToken]);
 
   useEffect(() => {
-    if (authToken) loadCoreData();
-  }, [authToken]); // eslint-disable-line
+    if (authToken && sdOpen) loadCoreData();
+  }, [authToken, sdOpen]); // eslint-disable-line
   // 상품 정보 관리 화면: 최근 3일에 없던 상품도 나오게, 서버에 남은 14일치 상품 목록(가벼운 요약)을 받아서 같이 보여 줌
   const [productCatalog, setProductCatalog] = useState(null);
   useEffect(() => {
@@ -3269,7 +3984,7 @@ function WMSApp() {
       } else if (key in SETTING_CACHE) publishSetting(key, value);
     };
     const tick = async () => {
-      if (busy || document.hidden) return;
+      if (busy || document.hidden || !sdRef.current || sdRef.current.locked) return; // 셧다운으로 잠긴 동안은 안 부름
       busy = true;
       try {
         const v = await apiFetch("/settings/sync/version", authToken);
@@ -3336,8 +4051,8 @@ function WMSApp() {
   // 권한 없는 화면(예: 관리자가 보던 #accounts 주소로 직원이 로그인)이면 빈 화면 대신 대시보드로
   useEffect(() => {
     if (!authUser) return;
-    if ((tab === "accounts" && !canDo("accounts")) || (tab === "auditlog" && !canDo("logs"))) setTab("dashboard");
-  }, [tab, authUser, setTab]);
+    if ((tab === "accounts" && !canDo("accounts")) || (tab === "auditlog" && !canDo("logs")) || (tab === "security" && sd && !sd.canManage)) setTab("dashboard");
+  }, [tab, authUser, setTab, sd]);
   // 로그인 뒤·새로고침 뒤 서버에서 최신 권한을 받아옴 (관리자가 권한을 바꿨을 수 있음). 1분마다 다시 확인
   useEffect(() => {
     if (!authToken) return;
@@ -3921,6 +4636,7 @@ function WMSApp() {
       items: [
         ...(canDo("accounts") ? [{ key: "accounts", label: "계정 관리", icon: Users }] : []),
         ...(canDo("logs") ? [{ key: "auditlog", label: "작업 기록", icon: History }] : []),
+        ...(sd && sd.canManage ? [{ key: "security", label: "보안 센터", icon: ShieldCheck }] : []),
         { key: "myaccount", label: "내 계정 (비밀번호)", icon: KeyRound },
       ],
     },
@@ -3947,6 +4663,29 @@ function WMSApp() {
         user={authUser}
         onDone={() => doLogout(PW_CHANGED_NOTICE)}
         onLogout={doLogout}
+      />
+    );
+  }
+
+  // 업무시간 외 차단: 상태를 모르면 잠깐 확인, 잠겼으면 번호 입력 화면 (데이터는 불러오지 않음)
+  if (!sd) {
+    return (
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", color: SEC.soft, background: SEC.bg, gap: 8, fontFamily: "'IBM Plex Sans KR', sans-serif" }}>
+        <Loader2 size={18} className="spin" />
+        <style>{`.spin { animation: spin 0.8s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } }`}</style>
+        보안 확인 중...
+      </div>
+    );
+  }
+  if (sd.locked) {
+    return (
+      <ShutdownLockScreen
+        key={authToken}
+        authToken={authToken}
+        user={authUser}
+        status={sd}
+        onUnlocked={() => refreshSd(authToken)}
+        onLogout={() => doLogout()}
       />
     );
   }
@@ -4111,6 +4850,7 @@ function WMSApp() {
 
       {/* content */}
       <div className="wms-main" key={"centers-" + centerVer} style={{ flex: 1, padding: "24px 28px", overflow: "auto", minWidth: 0 }}>
+        {sd && sd.grantUntil && <NightGrantBanner until={sd.grantUntil} />}
         {orderLoadErr && (
           <div className="no-print" style={{ marginBottom: 14, padding: "11px 14px", borderRadius: 10, background: "#FDECEA", border: `1.5px solid ${T.danger}`, color: "#8A1C12", fontSize: 13.5, fontWeight: 700 }}>
             ⚠ {orderLoadErr}
@@ -4289,6 +5029,7 @@ function WMSApp() {
         {tab === "vehiclemap" && <VehicleStoreMap stores={stores} vehicles={vehicles} onAddVehicle={addVehicle} onMap={mapStoreVehicle} />}
         {tab === "productmaster" && <ProductMaster items={itemsView} onSave={updateItemMaster} onCreate={createItem} onDelete={deleteItem} onSetBrands={setItemBrandsBulk} authToken={authToken} allOrders={[...vOrders, ...vFrozenOrders, ...vEmartOrders, ...vEmFrozenOrders, ...vSevenOrders, ...vSevenFrozenOrders, ...vBgfOrders, ...vBgfFrozenOrders]} onZeroLines={zeroOrderLines} />}
         {tab === "accounts" && canDo("accounts") && <AccountsPage authToken={authToken} me={authUser} />}
+        {tab === "security" && sd && sd.canManage && <SecurityCenterPage authToken={authToken} me={authUser} status={sd} onStatusRefresh={() => refreshSd(authToken)} />}
         {tab === "auditlog" && canDo("logs") && <AuditLogPage authToken={authToken} />}
         {tab === "myaccount" && <MyAccountPage authToken={authToken} user={authUser} onPwChanged={() => doLogout(PW_CHANGED_NOTICE)} />}
         {tab === "productinfo" && <ProductInfoCenter orders={piOrders} items={itemsView} emartOrders={piEmartOrders} sevenOrders={piSevenOrders} sevenFrozenOrders={piSevenFrozenOrders} bgfOrders={piBgfOrders} bgfFrozenOrders={piBgfFrozenOrders} authToken={authToken} productInfo={productInfo} onSaved={applyProductInfo} />}
