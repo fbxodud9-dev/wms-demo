@@ -27028,14 +27028,22 @@ function partnerTempLabel(t) {
   return t === "냉동" ? "냉동" : "저온(냉장)";
 }
 // 상품 한 줄 정보 만들기
-function partnerProductRows(items, orders, catalog, isGone) {
+function partnerProductRows(items, orders, catalog, isGone, extra = {}) {
+  const nk = (n) => String(n || "").replace(/\s/g, "").toUpperCase();
   // sku별 발주 정보: 채널 → { supplier, pack, date, names }
   const info = new Map();
+  const byName = new Map();
   const add = (brand, sku, name, supplier, pack, date) => {
     sku = String(sku || "").trim();
     if (!sku) return;
     const k = brand + "|" + sku;
     const cur = info.get(k) || { supplier: "", pack: 0, date: "", names: new Set() };
+    // 상품명으로도 찾을 수 있게 (상품코드가 바뀐 상품 · 발주 목록에 코드 없이 온 상품)
+    if (name && supplier) {
+      const nkk = brand + "|" + nk(name);
+      const prev = byName.get(nkk);
+      if (!prev || (date || "") >= prev.date) byName.set(nkk, { supplier: String(supplier).trim(), pack: Number(pack) || (prev && prev.pack) || 0, date: date || "" });
+    }
     if (name) cur.names.add(String(name).trim());
     if (date >= cur.date) {
       if (supplier) cur.supplier = String(supplier).trim();
@@ -27067,14 +27075,33 @@ function partnerProductRows(items, orders, catalog, isGone) {
       const ch = PARTNER_CHANNELS.find((c) => c.brand === brand);
       const inf = info.get(brand + "|" + it.sku) || { supplier: "", pack: 0, names: new Set() };
       const names = new Set([String(it.name || "").trim(), ...inf.names].filter(Boolean));
-      const supplier = inf.supplier || "";
+      // 발주처: 발주 기록(상품코드) → 발주 기록(상품명) → 일별 집계 기록(몇 달치, 상품명) 순서로 찾음
+      let supplier = inf.supplier || "";
+      let nameHit = null;
+      if (!supplier)
+        for (const n of names) {
+          nameHit = byName.get(brand + "|" + nk(n));
+          if (nameHit) break;
+        }
+      if (!supplier && nameHit) supplier = nameHit.supplier;
+      if (!supplier && extra.supplierByName) {
+        const hb = brand === "GSSUPER" ? ["GSSUPER", "GS"] : [brand];
+        for (const b of hb) {
+          const m = extra.supplierByName[b];
+          if (!m) continue;
+          for (const n of names) if (!supplier && m.get(nk(n))) supplier = m.get(nk(n));
+        }
+      }
       // 박스 입수: 상품 정보 관리에서 정한 값(GS) → 최근 발주파일 입수 → 상품마스터 박스입수
       let pack = 0;
       if (brand === "GS" || brand === "GSSUPER") {
         const ov = productInfoOf(it.name);
         if (ov && Number(ov.packQty) > 0) pack = Number(ov.packQty);
       }
-      if (!pack) pack = inf.pack || 0;
+      const pi = (brand === "GS" || brand === "GSSUPER" ? productInfoOf(it.name) : extra.infoOf ? extra.infoOf(brand, it.name) : null) || {};
+      if (!pack && Number(pi.packQty) > 0) pack = Number(pi.packQty);
+      const expiry = Number(pi.expiryDays) > 0 ? Number(pi.expiryDays) : "";
+      if (!pack) pack = inf.pack || (nameHit && nameHit.pack) || 0;
       if (!pack && Number(it.boxQty) > 1) pack = Number(it.boxQty);
       // 출고편수
       const parts = new Set();
@@ -27108,7 +27135,7 @@ function partnerProductRows(items, orders, catalog, isGone) {
         stock = v ? (EMART_DC_KEYS.some((k) => v.includes(k)) ? "DC" : "TC") : "";
       }
       const sp = partnerSplitSku(it.sku);
-      out[brand].push({ supplier, barcode: sp.barcode, retailCode: sp.retailCode, name: it.name, temp: partnerTempLabel(it.tempZone), pack, pyeon: pyeon.join(", "), stock, unit: it.unit || "EA" });
+      out[brand].push({ supplier, barcode: sp.barcode, retailCode: sp.retailCode, name: it.name, temp: partnerTempLabel(it.tempZone), pack, expiry, pyeon: pyeon.join(", "), stock, unit: it.unit || "EA" });
     });
   });
   Object.values(out).forEach((l) => l.sort((a, b) => a.supplier.localeCompare(b.supplier, "ko") || a.name.localeCompare(b.name, "ko")));
@@ -27174,8 +27201,33 @@ function partnerCenterRows(orders) {
   });
   const res = {};
   Object.entries(out).forEach(([b, m]) => {
-    const arr = [...m.values()];
-    if (b !== "GS") arr.sort((x, y) => String(x.code).localeCompare(String(y.code)) || x.short.localeCompare(y.short, "ko"));
+    // 같은 센터가 코드 있는 줄·코드 없는 줄로 두 번 나오면 코드 있는 줄만 남김 (코드 없는 줄의 발주파일 이름은 코드 있는 줄 연계코드로)
+    const sk = (x) => String(x || "").replace(/\s/g, "");
+    let arr = [...m.values()];
+    const coded = new Map();
+    arr.forEach((r) => r.code && !coded.has(sk(r.short)) && coded.set(sk(r.short), r));
+    const extraLinks = [];
+    arr = arr.filter((r) => {
+      if (r.code) return true;
+      const c = coded.get(sk(r.short));
+      if (!c) return true;
+      if (r.link && r.link !== c.link) extraLinks.push({ c, link: r.link });
+      return false;
+    });
+    extraLinks.forEach(({ c, link }) => {
+      if (!c.link) c.link = link;
+      else if (!arr.some((x) => x.code === c.code && x.link === link)) arr.push({ code: c.code, short: c.short, link });
+    });
+    arr.forEach((r) => !r.link && (r.link = r.short)); // 발주파일 이름을 못 찾은 줄은 피킹지 센터 이름으로
+    // 완전히 같은 줄 한 번만
+    const seenRow = new Set();
+    arr = arr.filter((r) => {
+      const k = `${r.code}|${sk(r.short)}|${sk(r.link)}`;
+      if (seenRow.has(k)) return false;
+      seenRow.add(k);
+      return true;
+    });
+    if (b !== "GS") arr.sort((x, y) => (x.code ? 0 : 1) - (y.code ? 0 : 1) || String(x.code).localeCompare(String(y.code)) || x.short.localeCompare(y.short, "ko"));
     res[b] = arr;
   });
   return res;
@@ -27216,8 +27268,52 @@ async function partnerFillWorkbook(b64, perChannel, rowOf) {
   });
   return wb.xlsx.writeBuffer();
 }
-async function downloadPartnerTemplates({ items, orders, catalog, isGone }) {
-  const prod = partnerProductRows(items, orders, catalog, isGone);
+// 일별 집계 기록(서버에 몇 달치 남아 있음)에서 상품명 → 공급사. 발주 원본(14일)보다 오래된 상품도 공급사를 찾기 위함
+async function partnerSupplierHistory(authToken) {
+  const nk = (n) => String(n || "").replace(/\s/g, "").toUpperCase();
+  const out = {};
+  const put = (brand, name, sup) => {
+    if (!name || !sup || sup === "미지정") return;
+    const m = (out[brand] = out[brand] || new Map());
+    m.set(nk(name), sup); // 오래된 달부터 넣어서 최근 값이 남음
+  };
+  const months = [];
+  {
+    const now = new Date();
+    for (let d = new Date(2026, 8, 1); d <= now; d.setMonth(d.getMonth() + 1)) months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
+  }
+  const brandKeys = [
+    ["GSFROZEN", gsFrozenDailyKey],
+    ["EMART", emartDailyKey],
+    ["EMARTFROZEN", emFrozenDailyKey],
+    ["SEVEN", sevenDailyKey],
+    ["SEVENFROZEN", sevenFrozenDailyKey],
+    ["BGF", bgfDailyKey],
+    ["BGFFROZEN", bgfFrozenDailyKey],
+  ];
+  for (const m of months) {
+    try {
+      const r = await apiFetch(`/gs-daily?month=${m}`, authToken);
+      (r.days || [])
+        .sort((a, b) => (String(a.date) < String(b.date) ? -1 : 1))
+        .forEach((d) => ((d.data && d.data.products) || []).forEach((p) => put(productBrandOf(p.name) === "GSSUPER" ? "GSSUPER" : "GS", p.name, p.supplier)));
+    } catch (e) {}
+    await Promise.all(
+      brandKeys.map(async ([brand, keyOf]) => {
+        try {
+          const r = await apiFetch(`/settings/${keyOf(m)}`, authToken);
+          const days = packEmartMonth(r && r.value);
+          Object.keys(days)
+            .sort()
+            .forEach((d) => (days[d].products || []).forEach((p) => put(brand, p.name, p.supplier)));
+        } catch (e) {}
+      })
+    );
+  }
+  return out;
+}
+async function downloadPartnerTemplates({ items, orders, catalog, isGone, extra }) {
+  const prod = partnerProductRows(items, orders, catalog, isGone, extra);
   const ctr = partnerCenterRows(orders);
   const s = (v) => (v === undefined || v === null ? "" : String(v));
   const files = {
@@ -27230,6 +27326,7 @@ async function downloadPartnerTemplates({ items, orders, catalog, isGone }) {
       v[5] = r.temp;
       v[6] = r.pack || "";
       v[12] = r.pyeon;
+      v[13] = r.expiry;
       v[14] = r.stock;
       v[19] = r.unit;
       v[20] = "Y";
@@ -28220,7 +28317,13 @@ function ProductMaster({ items: itemsIn, onSave, onCreate, onDelete, onSetBrands
       } catch (e) {
         /* 목록을 못 받아도 최근 발주로 만듦 */
       }
-      const r = await downloadPartnerTemplates({ items: itemsIn, orders: allOrders, catalog, isGone: isGoneBrand });
+      const supplierByName = await partnerSupplierHistory(authToken);
+      // 상품 정보 관리에서 정한 입수 (이마트·세븐·BGF 등 채널별)
+      const infoOf = (brand, name) => {
+        const k = PI_BRANDS.indexOf(brand === "EMARTFROZEN" && !piInfos[PI_BRANDS.indexOf("EMARTFROZEN")] ? "EMART" : brand);
+        return k >= 0 && piInfos[k] ? piInfos[k][String(name || "").trim()] || null : null;
+      };
+      const r = await downloadPartnerTemplates({ items: itemsIn, orders: allOrders, catalog, isGone: isGoneBrand, extra: { supplierByName, infoOf } });
       logUi("partner_export", "파트너사 양식", r);
       setPxMsg(`내려받았어요. 상품: ${r.products}`);
     } catch (e) {
