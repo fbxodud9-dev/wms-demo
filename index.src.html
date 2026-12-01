@@ -1396,6 +1396,56 @@ function displayNameOf(name) {
   const ov = productInfoOf(name);
   return (ov && String(ov.displayName || "").trim()) || name;
 }
+// GS 피킹지 순서 설정(picking_order)을 서버에서 제대로 받아왔는지 (2026-12-01 사고: 못 받아온 화면에서 저장해 서버 설정을 기본값으로 덮어씀)
+//  loaded: 서버 값을 한 번이라도 받았는지 / sig: 마지막으로 받은(또는 저장한) 서버 값
+let PICKING_ORDER_STATUS = { loaded: false, sig: null };
+let PICKING_ORDER_APPLY = null; // App이 넣어줌: 서버 값 화면에 반영
+function pickingOrderMarkLoaded(v) {
+  PICKING_ORDER_STATUS = { loaded: true, sig: settingSig(v ?? null) };
+}
+function wmsTokenNow() {
+  try {
+    return (JSON.parse(localStorage.getItem("wms-auth") || "null") || {}).token || null;
+  } catch (e) {
+    return null;
+  }
+}
+// 저장 전 검사: 서버 값을 못 받은 화면이면 막고, 그사이 서버 값이 바뀌었으면 막고, 크게 줄어드는 저장은 한 번 더 확인
+async function guardPickingOrderSave(authToken, nextValue, baseSig) {
+  if (!PICKING_ORDER_STATUS.loaded) throw new Error("이 화면은 GS 피킹지 순서 설정을 서버에서 아직 못 불러왔어요.\n지금 저장하면 예전·기본 순서로 덮어써져서 막았어요. F5(새로고침) 후 다시 해주세요.");
+  let server;
+  try {
+    server = (await apiFetch("/settings/picking_order", authToken)).value ?? null;
+  } catch (e) {
+    if (/\(404\)/.test((e && e.message) || "")) server = null;
+    else throw new Error(`서버의 순서 설정을 확인하지 못해서 저장을 막았어요. 잠시 후 다시 해주세요. (${(e && e.message) || "연결 실패"})`);
+  }
+  if (baseSig != null && settingSig(server) !== baseSig) throw new Error("이 창을 연 뒤에 다른 곳에서 GS 피킹지 순서 설정이 바뀌었어요.\n덮어쓰지 않게 저장을 막았어요. 창을 닫고 F5(새로고침) 후 다시 해주세요.");
+  const a = JSON.stringify(server || {}).length;
+  const b = JSON.stringify(nextValue || {}).length;
+  if (a > 800 && b < a * 0.7 && !window.confirm(`저장하려는 GS 피킹지 순서 설정이 지금 서버 값보다 많이 작아요 (${a.toLocaleString()} → ${b.toLocaleString()}).\n공급사·상품 순서가 한꺼번에 지워질 수 있어요.\n\n정말 이대로 저장할까요? (모르겠으면 [취소])`)) throw new Error("저장을 취소했어요.");
+  return server;
+}
+// GS 피킹지 엑셀 만들기 직전: 서버의 순서 설정이 화면과 같은지 확인 (못 받아오면 막음)
+async function ensureGsPickingOrderFresh(authToken) {
+  const t = authToken || wmsTokenNow();
+  if (!t) return;
+  let v;
+  try {
+    v = (await apiFetch("/settings/picking_order", t)).value ?? null;
+  } catch (e) {
+    if (/\(404\)/.test((e && e.message) || "")) v = null;
+    else throw new Error(`GS 피킹지 순서 설정을 서버에서 불러오지 못했어요. 새로고침(F5) 후 다시 해주세요. (${(e && e.message) || "연결 실패"})`);
+  }
+  if (!PICKING_ORDER_STATUS.loaded || settingSig(v) !== PICKING_ORDER_STATUS.sig) {
+    if (PICKING_ORDER_APPLY) PICKING_ORDER_APPLY(v);
+    pickingOrderMarkLoaded(v);
+    try {
+      logUi("picking_settings_refreshed", "picking_order", { keys: ["picking_order"] });
+    } catch (e) {}
+    throw new Error("화면의 GS 공급사 순서 설정이 최신이 아니라서 방금 새로 불러왔어요. 화면을 확인하고 한 번 더 눌러주세요.");
+  }
+}
 function setPickingOrderConfig(cfg) {
   PICKING_ORDER_CONFIG = {
     suppliers: cfg && Array.isArray(cfg.suppliers) && cfg.suppliers.length ? cfg.suppliers : null,
@@ -3162,25 +3212,36 @@ function WMSApp() {
     setPickingOrderConfig(value);
     setOrderCfg({ suppliers: PICKING_ORDER_CONFIG.suppliers, products: PICKING_ORDER_CONFIG.products, hidden: PICKING_ORDER_CONFIG.hidden });
   }, []);
+  const [orderLoadErr, setOrderLoadErr] = useState("");
   useEffect(() => {
+    PICKING_ORDER_APPLY = applyOrderCfg;
     if (!authToken) return;
     let cancelled = false;
-    (async () => {
-      let value = null;
+    let timer = null;
+    // 서버에서 못 받으면 브라우저에 남은 예전 값·기본값을 쓰지 않고, 경고를 띄운 채 자동으로 다시 시도 (2026-12-01)
+    const load = async (n) => {
       try {
         const res = await apiFetch("/settings/picking_order", authToken);
-        value = res.value;
+        if (cancelled) return;
+        applyOrderCfg(res ? res.value ?? null : null);
+        pickingOrderMarkLoaded(res ? res.value ?? null : null);
+        setOrderLoadErr("");
       } catch (e) {
-        try {
-          value = JSON.parse(localStorage.getItem("wms-picking-order") || "null");
-        } catch (e2) {
-          value = null;
+        if (cancelled) return;
+        if (/\(404\)/.test((e && e.message) || "")) {
+          applyOrderCfg(null);
+          pickingOrderMarkLoaded(null);
+          setOrderLoadErr("");
+          return;
         }
+        setOrderLoadErr(`GS 피킹지 공급사 순서 설정을 서버에서 못 불러왔어요 (${(e && e.message) || "연결 실패"}). 지금 보이는 GS 공급사 순서·이름은 틀릴 수 있어요. 자동으로 다시 시도 중이에요 — 계속 이러면 F5(새로고침)를 눌러주세요. 이 상태에서는 순서 설정 저장이 막혀요.`);
+        timer = setTimeout(() => load(n + 1), Math.min(30000, 3000 * (n + 1)));
       }
-      if (!cancelled) applyOrderCfg(value);
-    })();
+    };
+    load(0);
     return () => {
       cancelled = true;
+      if (timer) clearTimeout(timer);
     };
   }, [authToken, applyOrderCfg]);
 
@@ -3197,8 +3258,11 @@ function WMSApp() {
       } catch (e) {
         return;
       }
-      if (key === "picking_order") applyOrderCfg(value);
-      else if (key === "product_info") applyProductInfo(value);
+      if (key === "picking_order") {
+        applyOrderCfg(value);
+        pickingOrderMarkLoaded(value);
+        setOrderLoadErr("");
+      } else if (key === "product_info") applyProductInfo(value);
       else if (key === "invoice_settings") applyInvoiceSettings(value);
       else if (key === GS_CENTER_KEY) {
         if (settingSig(value) !== settingSig(GS_CENTER_CFG)) applyCenterCfg(value);
@@ -4047,6 +4111,11 @@ function WMSApp() {
 
       {/* content */}
       <div className="wms-main" key={"centers-" + centerVer} style={{ flex: 1, padding: "24px 28px", overflow: "auto", minWidth: 0 }}>
+        {orderLoadErr && (
+          <div className="no-print" style={{ marginBottom: 14, padding: "11px 14px", borderRadius: 10, background: "#FDECEA", border: `1.5px solid ${T.danger}`, color: "#8A1C12", fontSize: 13.5, fontWeight: 700 }}>
+            ⚠ {orderLoadErr}
+          </div>
+        )}
         {apiErr && (
           <div style={{ display: "flex", alignItems: "flex-start", gap: 8, background: "#FBEAEA", border: `1px solid ${T.danger}55`, borderRadius: 6, padding: "10px 12px", marginBottom: 16, fontSize: 12.5, color: T.danger, fontWeight: 600 }}>
             <AlertTriangle size={14} style={{ marginTop: 1, flexShrink: 0 }} />
@@ -21878,7 +21947,7 @@ function PickingEditPage({ orders, productInfo, orderCfg, headerAction, authToke
                 </div>
                 <button
                   disabled={!!busyKey}
-                  onClick={() => run(g.key + "c", () => downloadCustomerPickingExcel(g.products, `피킹지_${g.key}_고객사배포_${ymd}.xlsx`, null, activeDate))}
+                  onClick={() => run(g.key + "c", async () => (await ensureGsPickingOrderFresh(authToken), downloadCustomerPickingExcel(g.products, `피킹지_${g.key}_고객사배포_${ymd}.xlsx`, null, activeDate)))}
                   className="primary-btn"
                   style={{ ...primaryBtnStyle, opacity: busyKey ? 0.6 : 1 }}
                 >
@@ -21886,7 +21955,7 @@ function PickingEditPage({ orders, productInfo, orderCfg, headerAction, authToke
                 </button>
                 <button
                   disabled={!!busyKey}
-                  onClick={() => run(g.key + "e", () => downloadStyledInspectionExcel(g.products, `피킹지_${g.key}_수정용_${ymd}.xlsx`, null, activeDate))}
+                  onClick={() => run(g.key + "e", async () => (await ensureGsPickingOrderFresh(authToken), downloadStyledInspectionExcel(g.products, `피킹지_${g.key}_수정용_${ymd}.xlsx`, null, activeDate)))}
                   style={{ ...smallBtnStyle, padding: "8px 14px", opacity: busyKey ? 0.6 : 1 }}
                 >
                   <Download size={14} /> {busyKey === g.key + "e" ? "만드는 중..." : "수정용 엑셀"}
@@ -24850,6 +24919,7 @@ function buildProductsForDate(orders, activeDate, opts = {}) {
 // 공급사(시트) 순서와, 공급사 안에서의 상품 순서를 화면에서 직접 바꿔 저장한다. 저장하면 피킹지시서 화면·엑셀에 바로 반영된다.
 function PickingOrderSettings({ orders, authToken, config, onSaved, embedded, initialDate, onDirtyChange }) {
   const [draft, setDraft] = useState(() => ({ suppliers: config.suppliers, products: { ...config.products } }));
+  const baseSigRef = useRef(PICKING_ORDER_STATUS.loaded ? PICKING_ORDER_STATUS.sig : null); // 이 창을 열 때의 서버 값
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
@@ -24884,12 +24954,19 @@ function PickingOrderSettings({ orders, authToken, config, onSaved, embedded, in
     if (!window.confirm(text)) return;
     setBusy(true);
     setMsg("");
-    let latest = { suppliers: config.suppliers, products: config.products, hidden: config.hidden };
+    let latest;
     try {
+      if (!PICKING_ORDER_STATUS.loaded) throw new Error("이 화면은 GS 피킹지 순서 설정을 서버에서 아직 못 불러왔어요. F5(새로고침) 후 다시 해주세요.");
       const res = await apiFetch("/settings/picking_order", authToken);
-      if (res && res.value) latest = res.value;
+      latest = (res && res.value) || { suppliers: null, products: {}, hidden: null };
     } catch (e) {
-      /* 서버를 못 읽으면 화면 값 기준 */
+      // 서버를 못 읽으면 화면 값으로 저장하지 않음 (예전 값으로 덮어쓰기 방지 - 2026-12-01)
+      setMsg(/\(404\)/.test(e.message || "") ? "" : `저장하지 않았어요: ${e.message}`);
+      if (!/\(404\)/.test(e.message || "")) {
+        setBusy(false);
+        return;
+      }
+      latest = { suppliers: null, products: {}, hidden: null };
     }
     const r0 = { value: latest };
     // setBrandHidden과 같은 규칙으로 hidden 고치기
@@ -24910,11 +24987,12 @@ function PickingOrderSettings({ orders, authToken, config, onSaved, embedded, in
     const next = { ...latest, hidden: n };
     try {
       await apiFetch("/settings/picking_order", authToken, { method: "PUT", body: { value: next } });
+      pickingOrderMarkLoaded(next);
       setMsg(`저장했어요. ${what}를 ${op.type === "hide" ? "피킹지에서 뺐어요" : "복구했어요"}.`);
+      onSaved(next);
     } catch (e) {
-      setMsg(`서버에 저장하지 못했어요 (${e.message})`);
+      setMsg(`서버에 저장하지 못했어요 (${e.message}). 아무것도 바뀌지 않았어요.`);
     }
-    onSaved(next);
     setBusy(false);
   }
 
@@ -24959,23 +25037,17 @@ function PickingOrderSettings({ orders, authToken, config, onSaved, embedded, in
     setBusy(true);
     setMsg("");
     try {
-      try {
-        const res = await apiFetch("/settings/picking_order", authToken);
-        if (res && res.value && res.value.hidden) value.hidden = res.value.hidden; // 삭제 목록은 서버 최신값 유지
-      } catch (e0) {
-        /* 무시 */
-      }
+      // 서버 값을 못 받은 화면·그사이 바뀐 값·크게 줄어드는 저장은 막음 (2026-12-01 순서 설정 덮어쓰기 사고)
+      const server = await guardPickingOrderSave(authToken, value, baseSigRef.current);
+      if (server && server.hidden) value.hidden = server.hidden; // 삭제 목록은 서버 최신값 유지
       await apiFetch("/settings/picking_order", authToken, { method: "PUT", body: { value } });
+      pickingOrderMarkLoaded(value);
+      baseSigRef.current = settingSig(value);
       onSaved(value);
       setMsg("저장했어요. 피킹지시서 화면과 엑셀에 바로 반영돼요.");
     } catch (e) {
-      try {
-        localStorage.setItem("wms-picking-order", JSON.stringify(value));
-      } catch (e2) {
-        /* 무시 */
-      }
-      onSaved(value);
-      setMsg(`서버에 저장하지 못해 이 브라우저에만 임시 저장했어요 (${e.message})`);
+      // 브라우저 임시 저장은 하지 않음 (예전 값이 남아 나중에 섞이는 원인이었음)
+      setMsg(`저장하지 않았어요: ${e.message}`);
     } finally {
       setBusy(false);
     }
@@ -24985,10 +25057,15 @@ function PickingOrderSettings({ orders, authToken, config, onSaved, embedded, in
   return (
     <div>
       {!embedded && <PageHeader title="피킹지 순서 설정" sub="피킹지시서(시트)에 나오는 공급사 순서와, 공급사 안의 상품 순서를 직접 정해요. 저장하면 바로 반영돼요." />}
+      {baseSigRef.current == null && (
+        <div style={{ marginBottom: 12, padding: "10px 14px", borderRadius: 10, background: "#FDECEA", border: `1.5px solid ${T.danger}`, color: "#8A1C12", fontSize: 13, fontWeight: 700 }}>
+          ⚠ 서버의 순서 설정을 못 불러온 상태로 이 창을 열었어요. 아래 목록은 기본값이라 실제와 달라요 — 저장이 막혀 있어요. 창을 닫고 F5(새로고침) 후 다시 열어주세요.
+        </div>
+      )}
 
       <div style={{ ...cardStyle, marginBottom: 14, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        <button onClick={save} disabled={busy || !dirty} className="primary-btn" style={{ ...primaryBtnStyle, opacity: busy || !dirty ? 0.55 : 1 }}>
-          {busy ? "저장 중..." : dirty ? "변경 내용 저장" : "저장할 변경 없음"}
+        <button onClick={save} disabled={busy || !dirty || baseSigRef.current == null} className="primary-btn" style={{ ...primaryBtnStyle, opacity: busy || !dirty || baseSigRef.current == null ? 0.55 : 1 }}>
+          {busy ? "저장 중..." : baseSigRef.current == null ? "저장 막힘 (설정 못 불러옴)" : dirty ? "변경 내용 저장" : "저장할 변경 없음"}
         </button>
         <button
           onClick={() => {
@@ -25318,7 +25395,13 @@ function PickingInspection({ orders, orderCfg, productInfo, authToken, onOrderCf
               <div className="no-print" style={{ flex: "1 1 260px" }}>
                 <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
                   <button
-                    onClick={() =>
+                    onClick={async () => {
+                      try {
+                        await ensureGsPickingOrderFresh(authToken);
+                      } catch (e) {
+                        window.alert(e.message);
+                        return;
+                      }
                       downloadStyledInspectionExcel(
                         filteredProducts,
                         `피킹지시서_${activeDate}${supplierFilter !== "all" ? `_${supplierFilter.replace(/[\\/:*?"<>|]/g, "")}` : ""}.xlsx`,
@@ -25326,8 +25409,8 @@ function PickingInspection({ orders, orderCfg, productInfo, authToken, onOrderCf
                         activeDate,
                         selected?.sku,
                         { verify: runVerify(!(supplierFilter !== "all" || searchQuery.trim())) }
-                      )
-                    }
+                      );
+                    }}
                     disabled={exporting || filteredProducts.length === 0}
                     className="primary-btn"
                     style={{ ...primaryBtnStyle, flex: 1, justifyContent: "center", opacity: exporting || filteredProducts.length === 0 ? 0.7 : 1 }}
@@ -25434,7 +25517,15 @@ function PickingInspection({ orders, orderCfg, productInfo, authToken, onOrderCf
                         🚧 출력 (공사중)
                       </button>
                       <button
-                        onClick={() => downloadStyledInspectionExcel([selected], `${selected.name}_${activeDate}.xlsx`, setExporting, activeDate, null, { verify: runVerify(false) })}
+                        onClick={async () => {
+                          try {
+                            await ensureGsPickingOrderFresh(authToken);
+                          } catch (e) {
+                            window.alert(e.message);
+                            return;
+                          }
+                          downloadStyledInspectionExcel([selected], `${selected.name}_${activeDate}.xlsx`, setExporting, activeDate, null, { verify: runVerify(false) });
+                        }}
                         disabled={exporting}
                         className="ghost-btn"
                         style={{ ...smallBtnStyle, opacity: exporting ? 0.7 : 1 }}
