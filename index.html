@@ -7573,6 +7573,7 @@ function WMSApp() {
     onReset: resetAllOrders,
     onDeleteDate: deleteOrdersByDate
   }), tab === "orderinfo-bgf" && React.createElement(EmartOrderPage, {
+    items: items,
     kind: "BGF",
     channelTag: "BGF",
     title: "\uC8FC\uBB38\uC815\uBCF4 (BGF)",
@@ -7585,6 +7586,7 @@ function WMSApp() {
       return deleteOrdersByDate(d, "BGF");
     }
   }), tab === "orderinfo-bgffrozen" && React.createElement(EmartOrderPage, {
+    items: items,
     kind: "BGFFROZEN",
     channelTag: "BGFFROZEN",
     title: "\uC8FC\uBB38\uC815\uBCF4 (BGF \uB0C9\uB3D9)",
@@ -7597,6 +7599,7 @@ function WMSApp() {
       return deleteOrdersByDate(d, "BGFFROZEN");
     }
   }), tab === "orderinfo-seven" && React.createElement(EmartOrderPage, {
+    items: items,
     kind: "SEVEN",
     channelTag: "SEVEN",
     title: "\uC8FC\uBB38\uC815\uBCF4 (\uC138\uBE10\uC77C\uB808\uBE10)",
@@ -7609,6 +7612,7 @@ function WMSApp() {
       return deleteOrdersByDate(d, "SEVEN");
     }
   }), tab === "orderinfo-sevenfrozen" && React.createElement(EmartOrderPage, {
+    items: items,
     kind: "SEVENFROZEN",
     channelTag: "SEVENFROZEN",
     title: "\uC8FC\uBB38\uC815\uBCF4 (\uC138\uBE10 \uB0C9\uB3D9)",
@@ -7640,6 +7644,7 @@ function WMSApp() {
   }), tab === "orderinfo-emdeli" && React.createElement(EmartDeliPage, {
     authToken: authToken
   }), tab === "orderinfo-emfrozen" && React.createElement(EmartOrderPage, {
+    items: items,
     channelTag: "EMARTFROZEN",
     title: "\uC8FC\uBB38\uC815\uBCF4 (\uC774\uB9C8\uD2B8 \uB0C9\uB3D9)",
     sub: "\uC774\uB9C8\uD2B824 \uB0C9\uB3D9 \uBC1C\uC8FC\uD30C\uC77C\uC744 \uC62C\uB824\uC694. \uC774\uB9C8\uD2B8 \uC77C\uBC18\xB7GS\uC640 \uC11E\uC774\uC9C0 \uC54A\uACE0 \uD53C\uD0B9\uC9C0\uC2DC\uC11C \uCD9C\uB825 > \uC774\uB9C8\uD2B8 \uB0C9\uB3D9\uC5D0\uC11C \uD53C\uD0B9\uC9C0\uB97C \uBC1B\uC544\uC694. \uC608\uC804 \uD615\uC2DD\xB7\uC0C8 \uD615\uC2DD \uB458 \uB2E4 \uB3FC\uC694.",
@@ -7651,6 +7656,7 @@ function WMSApp() {
       return deleteOrdersByDate(d, "EMARTFROZEN");
     }
   }), tab === "orderinfo-emart" && React.createElement(EmartOrderPage, {
+    items: items,
     emartOrders: vEmartOrders,
     authToken: authToken,
     onUpload: addOrdersBulk,
@@ -12492,6 +12498,15 @@ function OrderInfo(_ref114) {
             allNewOrders.forEach(function (o) {
               return delete o.__file;
             });
+            if (!(allNewOrders.length > 0 && !confirmUploadChannel(items, allNewOrders.flatMap(function (o) {
+              return o.lines;
+            }), channelTag === "GSFROZEN" ? "GSFROZEN" : "GS"))) {
+              _context50.next = 23;
+              break;
+            }
+            setUploadMsg("업로드를 취소했어요. 아무것도 저장하지 않았어요.");
+            return _context50.abrupt("return");
+          case 23:
             rekeyAmbiguous.forEach(function (from) {
               return allRekey["delete"](from);
             });
@@ -12500,17 +12515,17 @@ function OrderInfo(_ref114) {
               conflicts: 0
             };
             if (!(onRekeyItems && allRekey.size > 0)) {
-              _context50.next = 26;
+              _context50.next = 29;
               break;
             }
-            _context50.next = 25;
+            _context50.next = 28;
             return onRekeyItems(Array.from(allRekey.entries()));
-          case 25:
+          case 28:
             rekeyResult = _context50.sent;
-          case 26:
+          case 29:
             unmatchedList = Array.from(allUnmatched.entries());
             if (!onRegisterItemsBulk) {
-              _context50.next = 38;
+              _context50.next = 41;
               break;
             }
             gsSkus = new Set();
@@ -12542,7 +12557,7 @@ function OrderInfo(_ref114) {
                 brand: brandOfName(it.name)
               });
             });
-            _context50.next = 36;
+            _context50.next = 39;
             return onRegisterItemsBulk([].concat(_toConsumableArray(unmatchedList.map(function (_ref117) {
               var _ref118 = _slicedToArray(_ref117, 2),
                 sku = _ref118[0],
@@ -12553,40 +12568,40 @@ function OrderInfo(_ref114) {
                 brand: brandOfName(name)
               };
             })), _toConsumableArray(addGs)));
-          case 36:
-            _context50.next = 56;
+          case 39:
+            _context50.next = 59;
             break;
-          case 38:
-            _iterator5 = _createForOfIteratorHelper(unmatchedList);
-            _context50.prev = 39;
-            _iterator5.s();
           case 41:
+            _iterator5 = _createForOfIteratorHelper(unmatchedList);
+            _context50.prev = 42;
+            _iterator5.s();
+          case 44:
             if ((_step5 = _iterator5.n()).done) {
-              _context50.next = 48;
+              _context50.next = 51;
               break;
             }
             _step5$value = _slicedToArray(_step5.value, 2), sku = _step5$value[0], name = _step5$value[1];
             if (!onRegisterItem) {
-              _context50.next = 46;
+              _context50.next = 49;
               break;
             }
-            _context50.next = 46;
+            _context50.next = 49;
             return onRegisterItem(sku, name);
-          case 46:
-            _context50.next = 41;
+          case 49:
+            _context50.next = 44;
             break;
-          case 48:
-            _context50.next = 53;
+          case 51:
+            _context50.next = 56;
             break;
-          case 50:
-            _context50.prev = 50;
-            _context50.t1 = _context50["catch"](39);
-            _iterator5.e(_context50.t1);
           case 53:
             _context50.prev = 53;
-            _iterator5.f();
-            return _context50.finish(53);
+            _context50.t1 = _context50["catch"](42);
+            _iterator5.e(_context50.t1);
           case 56:
+            _context50.prev = 56;
+            _iterator5.f();
+            return _context50.finish(56);
+          case 59:
             dupLineCount = 0;
             lineKey = function lineKey(o, sku) {
               return "".concat(o.createdAt, "|").concat(o.storeCode || o.customer, "|").concat(o.supplierCode || o.supplier, "|").concat(sku);
@@ -12629,7 +12644,7 @@ function OrderInfo(_ref114) {
             allNewOrders.length = 0;
             allNewOrders.push.apply(allNewOrders, kept);
             if (!(!channelTag && allNewOrders.length > 0)) {
-              _context50.next = 80;
+              _context50.next = 83;
               break;
             }
             _lk = function _lk(o, sku) {
@@ -12661,19 +12676,19 @@ function OrderInfo(_ref114) {
               });
             }).sort();
             if (!existDates.length) {
-              _context50.next = 80;
+              _context50.next = 83;
               break;
             }
             ans = confirmSameDayUpload("GS", existDates, orders.filter(function (o) {
               return existDates.includes(o.createdAt);
             }).length, overlap);
             if (!(ans === "cancel")) {
-              _context50.next = 79;
+              _context50.next = 82;
               break;
             }
             setUploadMsg("업로드를 취소했어요. 아무것도 저장하지 않았어요.");
             return _context50.abrupt("return");
-          case 79:
+          case 82:
             if (ans === "skip") {
               _kept = [];
               allNewOrders.forEach(function (o) {
@@ -12689,17 +12704,17 @@ function OrderInfo(_ref114) {
               allNewOrders.length = 0;
               allNewOrders.push.apply(allNewOrders, _kept);
             }
-          case 80:
+          case 83:
             skippedCount = 0;
             if (channelTag) allNewOrders.forEach(function (o) {
               return o.channel = channelTag;
             });
             if (!(allNewOrders.length > 0)) {
-              _context50.next = 108;
+              _context50.next = 111;
               break;
             }
             if (!onAddBulk) {
-              _context50.next = 91;
+              _context50.next = 94;
               break;
             }
             setUploadMeta({
@@ -12709,40 +12724,40 @@ function OrderInfo(_ref114) {
               page: channelTag || "GS",
               notes: dupLineCount ? "\uACB9\uCE58\uB294 \uC904 ".concat(dupLineCount, "\uAC1C \uAC74\uB108\uB700") : null
             });
-            _context50.next = 87;
+            _context50.next = 90;
             return onAddBulk(allNewOrders);
-          case 87:
+          case 90:
             res = _context50.sent;
             skippedCount = (res === null || res === void 0 ? void 0 : res.skippedCount) || 0;
-            _context50.next = 108;
+            _context50.next = 111;
             break;
-          case 91:
-            _iterator6 = _createForOfIteratorHelper(allNewOrders);
-            _context50.prev = 92;
-            _iterator6.s();
           case 94:
+            _iterator6 = _createForOfIteratorHelper(allNewOrders);
+            _context50.prev = 95;
+            _iterator6.s();
+          case 97:
             if ((_step6 = _iterator6.n()).done) {
-              _context50.next = 100;
+              _context50.next = 103;
               break;
             }
             o = _step6.value;
-            _context50.next = 98;
+            _context50.next = 101;
             return onAdd(o);
-          case 98:
-            _context50.next = 94;
+          case 101:
+            _context50.next = 97;
             break;
-          case 100:
-            _context50.next = 105;
+          case 103:
+            _context50.next = 108;
             break;
-          case 102:
-            _context50.prev = 102;
-            _context50.t2 = _context50["catch"](92);
-            _iterator6.e(_context50.t2);
           case 105:
             _context50.prev = 105;
-            _iterator6.f();
-            return _context50.finish(105);
+            _context50.t2 = _context50["catch"](95);
+            _iterator6.e(_context50.t2);
           case 108:
+            _context50.prev = 108;
+            _iterator6.f();
+            return _context50.finish(108);
+          case 111:
             totalLines = allNewOrders.reduce(function (a, o) {
               return a + o.lines.length;
             }, 0);
@@ -12756,10 +12771,10 @@ function OrderInfo(_ref114) {
               setUploadMsg("\uC0C8\uB85C \uCD94\uAC00\uD560 \uC904\uC774 \uC5C6\uC5B4\uC694. \uC0C1\uD488 \uC904 ".concat(dupLineCount, "\uAC1C\uAC00 \uC774\uBBF8 \uC62C\uB77C\uC640 \uC788\uC5B4\uC11C \uBAA8\uB450 \uAC74\uB108\uB6F0\uC5C8\uC2B5\uB2C8\uB2E4."));
             }
             if (!(!channelTag && (allNewOrders.length > 0 || dupLineCount > 0))) {
-              _context50.next = 126;
+              _context50.next = 129;
               break;
             }
-            _context50.prev = 113;
+            _context50.prev = 116;
             _prevNos = new Set(orders.map(function (o) {
               return "".concat(o.orderNo, "|").concat(o.createdAt);
             }));
@@ -12768,7 +12783,7 @@ function OrderInfo(_ref114) {
             });
             unmatchedSkus = new Set(allUnmatched.keys());
             _context50.t3 = setUpReport;
-            _context50.next = 120;
+            _context50.next = 123;
             return buildUploadReport({
               channel: "GS",
               newOrders: realNew,
@@ -12777,28 +12792,28 @@ function OrderInfo(_ref114) {
               skipped: skippedCount,
               unmatchedSkus: unmatchedSkus
             });
-          case 120:
+          case 123:
             _context50.t4 = _context50.sent;
             (0, _context50.t3)(_context50.t4);
-            _context50.next = 126;
+            _context50.next = 129;
             break;
-          case 124:
-            _context50.prev = 124;
-            _context50.t5 = _context50["catch"](113);
-          case 126:
+          case 127:
+            _context50.prev = 127;
+            _context50.t5 = _context50["catch"](116);
+          case 129:
             if (fileErrors.length > 0) {
               setUploadErr(fileErrors.join(" / "));
             }
-          case 127:
-            _context50.prev = 127;
+          case 130:
+            _context50.prev = 130;
             setUploading(false);
             if (fileInputRef.current) fileInputRef.current.value = "";
-            return _context50.finish(127);
-          case 131:
+            return _context50.finish(130);
+          case 134:
           case "end":
             return _context50.stop();
         }
-      }, _callee49, null, [[10,, 127, 131], [39, 50, 53, 56], [92, 102, 105, 108], [113, 124]]);
+      }, _callee49, null, [[10,, 130, 134], [42, 53, 56, 59], [95, 105, 108, 111], [116, 127]]);
     }));
     return _handleFiles.apply(this, arguments);
   }
@@ -29809,6 +29824,7 @@ function EmartDeliPage(_ref196) {
 }
 function EmartOrderPage(_ref206) {
   var emartOrders = _ref206.emartOrders,
+    items = _ref206.items,
     onUpload = _ref206.onUpload,
     onDeleteDate = _ref206.onDeleteDate,
     onRegisterItems = _ref206.onRegisterItems,
@@ -30299,12 +30315,24 @@ function EmartOrderPage(_ref206) {
               once = window.confirm("\u26A0 \uAC19\uC774 \uACE0\uB978 \uD30C\uC77C\uB4E4\uC5D0 \uB611\uAC19\uC740 \uBC1C\uC8FC \uC904\uC774 ".concat(batchAsk.length.toLocaleString(), "\uAC1C \uC788\uC5B4\uC694.\n(\uAC19\uC740 \uB0A0\uC9DC\xB7\uC13C\uD130\xB7\uACF5\uAE09\uC0AC\xB7\uC0C1\uD488, \uC8FC\uBB38\uBC88\uD638\uB098 \uD30C\uC77C \uD615\uC2DD\uB9CC \uB2E4\uB984)\n").concat(_toConsumableArray(batchAskFiles).slice(0, 5).join("\n"), "\n\n\uC6D0\uBCF8 \uBC1C\uC8FC\uD30C\uC77C\uACFC \uB2E4\uB978 \uD615\uC2DD \uD30C\uC77C(\uC2A4\uD06C\uB798\uD551\xB7\uB2E4\uB978 \uBA54\uB274 \uB0B4\uB824\uBC1B\uAE30 \uB4F1)\uC744 \uAC19\uC774 \uACE0\uB978 \uAC83 \uAC19\uC544\uC694.\n\n[\uD655\uC778] \uD55C \uBC88\uB9CC \uB123\uAE30 (\uAD8C\uC7A5)\n[\uCDE8\uC18C] \uB458 \uB2E4 \uB123\uAE30 (\uC9C4\uC9DC \uCD94\uAC00\uBC1C\uC8FC\uC77C \uB54C\uB9CC)"));
               if (once) batchDup += batchAsk.length;else all.push.apply(all, batchAsk);
             }
+            if (!(all.length > 0 && !confirmUploadChannel(items, all.map(function (r) {
+              return {
+                sku: r.code || r.name,
+                name: r.name
+              };
+            }), isBgfFrozen ? "BGFFROZEN" : isBgf ? "BGF" : isSevenFrozen ? "SEVENFROZEN" : isSeven ? "SEVEN" : "EMART"))) {
+              _context76.next = 50;
+              break;
+            }
+            setMsg("업로드를 취소했어요. 아무것도 저장하지 않았어요.");
+            return _context76.abrupt("return");
+          case 50:
             if (!(all.length === 0)) {
-              _context76.next = 49;
+              _context76.next = 52;
               break;
             }
             throw new Error(otherChannel ? "GS \uBC1C\uC8FC\uB9CC \uC788\uB294 \uD30C\uC77C\uC774\uC5D0\uC694 (GS \uC904 ".concat(otherChannel.toLocaleString(), "\uAC1C). \uC8FC\uBB38\uC815\uBCF4 (GS)\uC5D0 \uC62C\uB824\uC8FC\uC138\uC694.") : "발주 수량이 있는 줄이 없어요.");
-          case 49:
+          case 52:
             learn = {};
             all.forEach(function (r) {
               return !r.synthetic && r.vendorCode && r.vendor && (learn[r.vendorCode] = r.vendor);
@@ -30353,7 +30381,7 @@ function EmartOrderPage(_ref206) {
             all.length = 0;
             all.push.apply(all, _toConsumableArray(kept));
             if (!((!channelTag || isTpl) && all.length > 0)) {
-              _context76.next = 81;
+              _context76.next = 84;
               break;
             }
             lk = function lk(date, center, vcode, vendor, sku) {
@@ -30391,7 +30419,7 @@ function EmartOrderPage(_ref206) {
               });
             }).sort();
             if (!(isBgf ? overlap > 0 : existDates.length || overlap > 0)) {
-              _context76.next = 81;
+              _context76.next = 84;
               break;
             }
             exD = existDates.length ? existDates : _toConsumableArray(new Set(cand.filter(function (r) {
@@ -30403,12 +30431,12 @@ function EmartOrderPage(_ref206) {
               return exD.includes(o.createdAt);
             }).length, overlap);
             if (!(ans === "cancel")) {
-              _context76.next = 80;
+              _context76.next = 83;
               break;
             }
             setMsg("업로드를 취소했어요. 아무것도 저장하지 않았어요.");
             return _context76.abrupt("return");
-          case 80:
+          case 83:
             if (ans === "skip") {
               _kept2 = all.filter(function (r) {
                 return r.orderNo && prevNos.has("".concat(r.orderNo, "|").concat(r.date)) || !prevKeys.has(keyOf(r));
@@ -30417,17 +30445,17 @@ function EmartOrderPage(_ref206) {
               all.length = 0;
               all.push.apply(all, _toConsumableArray(_kept2));
             }
-          case 81:
+          case 84:
             if (!(all.length === 0)) {
-              _context76.next = 86;
+              _context76.next = 89;
               break;
             }
             setMsg("\uC0C8\uB85C \uCD94\uAC00\uD560 \uC904\uC774 \uC5C6\uC5B4\uC694. \uC0C1\uD488 \uC904 ".concat(dupLines, "\uAC1C\uAC00 \uC774\uBBF8 \uC62C\uB77C\uC640 \uC788\uC5B4\uC11C \uBAA8\uB450 \uAC74\uB108\uB6F0\uC5C8\uC5B4\uC694."));
-            _context76.next = 85;
+            _context76.next = 88;
             return showReport([], dupLines, 0);
-          case 85:
+          case 88:
             return _context76.abrupt("return");
-          case 86:
+          case 89:
             list2 = emartOrdersFromRows(all, NO_PREFIX);
             used = new Set(emartOrders.map(function (o) {
               return "".concat(o.orderNo, "|").concat(o.createdAt);
@@ -30440,7 +30468,7 @@ function EmartOrderPage(_ref206) {
               o.orderNo = no;
             });
             if (!onRegisterItems) {
-              _context76.next = 94;
+              _context76.next = 97;
               break;
             }
             _seen = new Map();
@@ -30453,9 +30481,9 @@ function EmartOrderPage(_ref206) {
                 boxQty: r.box || 0
               });
             });
-            _context76.next = 94;
+            _context76.next = 97;
             return onRegisterItems(Array.from(_seen.values()));
-          case 94:
+          case 97:
             if (channelTag) list2.forEach(function (o) {
               return o.channel = channelTag;
             });
@@ -30466,9 +30494,9 @@ function EmartOrderPage(_ref206) {
               page: channelTag || "EMART",
               notes: [dupLines ? "\uC774\uBBF8 \uC788\uB358 \uC904 ".concat(dupLines, "\uAC1C \uAC74\uB108\uB700") : "", batchDup ? "\uAC19\uC740 \uD30C\uC77C \uACB9\uCE5C \uC904 ".concat(batchDup, "\uAC1C \uD55C \uBC88\uB9CC") : ""].filter(Boolean).join(" · ") || null
             });
-            _context76.next = 98;
+            _context76.next = 101;
             return onUpload(list2);
-          case 98:
+          case 101:
             res = _context76.sent;
             dates = Array.from(new Set(list2.map(function (o) {
               return o.createdAt;
@@ -30479,27 +30507,27 @@ function EmartOrderPage(_ref206) {
             _prevNos2 = new Set(emartOrders.map(function (o) {
               return "".concat(o.orderNo, "|").concat(o.createdAt);
             }));
-            _context76.next = 104;
+            _context76.next = 107;
             return showReport(list2.filter(function (o) {
               return !_prevNos2.has("".concat(o.orderNo, "|").concat(o.createdAt));
             }), dupLines, res.skippedCount || 0);
-          case 104:
-            _context76.next = 109;
+          case 107:
+            _context76.next = 112;
             break;
-          case 106:
-            _context76.prev = 106;
-            _context76.t2 = _context76["catch"](3);
-            setErr(_context76.t2.message);
           case 109:
             _context76.prev = 109;
+            _context76.t2 = _context76["catch"](3);
+            setErr(_context76.t2.message);
+          case 112:
+            _context76.prev = 112;
             setUploading(false);
             if (fileRef.current) fileRef.current.value = "";
-            return _context76.finish(109);
-          case 113:
+            return _context76.finish(112);
+          case 116:
           case "end":
             return _context76.stop();
         }
-      }, _callee74, null, [[3, 106, 109, 113]]);
+      }, _callee74, null, [[3, 109, 112, 116]]);
     }));
     return _handleFiles2.apply(this, arguments);
   }
@@ -33598,6 +33626,101 @@ function uploadersOf(orders) {
     return o.createdBy;
   }).filter(Boolean));
   return set.size ? Array.from(set).join(", ") : "";
+}
+var UPLOAD_CHANNEL_PAIRS = {
+  GS: {
+    mine: ["GS", "GSSUPER"],
+    other: ["GSFROZEN"],
+    myLabel: "GS 일반",
+    otherLabel: "GS냉동"
+  },
+  GSFROZEN: {
+    mine: ["GSFROZEN"],
+    other: ["GS", "GSSUPER"],
+    myLabel: "GS냉동",
+    otherLabel: "GS 일반"
+  },
+  SEVEN: {
+    mine: ["SEVEN"],
+    other: ["SEVENFROZEN"],
+    myLabel: "세븐일레븐",
+    otherLabel: "세븐 냉동"
+  },
+  SEVENFROZEN: {
+    mine: ["SEVENFROZEN"],
+    other: ["SEVEN"],
+    myLabel: "세븐 냉동",
+    otherLabel: "세븐일레븐"
+  },
+  BGF: {
+    mine: ["BGF"],
+    other: ["BGFFROZEN"],
+    myLabel: "BGF",
+    otherLabel: "BGF 냉동"
+  },
+  BGFFROZEN: {
+    mine: ["BGFFROZEN"],
+    other: ["BGF"],
+    myLabel: "BGF 냉동",
+    otherLabel: "BGF"
+  }
+};
+function uploadChannelMismatch(items, lines, pageBrand) {
+  var pair = UPLOAD_CHANNEL_PAIRS[pageBrand];
+  if (!pair || !Array.isArray(items)) return null;
+  var bySku = new Map(items.map(function (i) {
+    return [String(i.sku), i];
+  }));
+  var seen = new Set();
+  var known = 0;
+  var mism = [];
+  (lines || []).forEach(function (l) {
+    var sku = String(l.sku || "").trim();
+    if (!sku || seen.has(sku)) return;
+    seen.add(sku);
+    var it = bySku.get(sku);
+    if (!it) return;
+    var bs = itemBrandsOf(it);
+    var isMine = bs.some(function (b) {
+      return pair.mine.includes(b);
+    });
+    var isOther = bs.some(function (b) {
+      return pair.other.includes(b);
+    });
+    if (!isMine && !isOther) return;
+    known++;
+    if (isOther && !isMine) mism.push({
+      sku: sku,
+      name: it.name || l.name || sku
+    });
+  });
+  if (!mism.length) return null;
+  return _objectSpread(_objectSpread({}, pair), {}, {
+    known: known,
+    mism: mism,
+    block: mism.length >= 2 && mism.length * 2 >= known
+  });
+}
+function confirmUploadChannel(items, lines, pageBrand) {
+  var r = uploadChannelMismatch(items, lines, pageBrand);
+  if (!r) return true;
+  var names = r.mism.slice(0, 8).map(function (x) {
+    return "\xB7 ".concat(x.name);
+  }).join("\n") + (r.mism.length > 8 ? "\n\u2026 \uC678 ".concat(r.mism.length - 8, "\uAC1C") : "");
+  if (r.block) {
+    window.alert("\u26D4 \uC5C5\uB85C\uB4DC\uB97C \uB9C9\uC558\uC5B4\uC694. ".concat(r.otherLabel, " \uBC1C\uC8FC\uD30C\uC77C \uAC19\uC544\uC694.\n\n\uD30C\uC77C \uC0C1\uD488 \uC911 ").concat(r.mism.length, "\uAC1C(\uC0C1\uD488\uB9C8\uC2A4\uD130\uC5D0 \uC788\uB294 ").concat(r.known, "\uAC1C \uC911)\uAC00 ").concat(r.otherLabel, " \uC0C1\uD488\uC774\uC5D0\uC694.\n").concat(names, "\n\n\uC544\uBB34\uAC83\uB3C4 \uC800\uC7A5\uD558\uC9C0 \uC54A\uC558\uC5B4\uC694.\n\u2192 ").concat(r.otherLabel, " \uBA54\uB274\uC5D0\uC11C \uC62C\uB824\uC8FC\uC138\uC694.\n\n(\uC815\uB9D0 ").concat(r.myLabel, " \uC0C1\uD488\uC774 \uB9DE\uB2E4\uBA74, \uC0C1\uD488 \uC815\uBCF4 \uAD00\uB9AC\uC5D0\uC11C \uADF8 \uC0C1\uD488 \uCC44\uB110\uC744 \uBA3C\uC800 \uACE0\uCCD0\uC8FC\uC138\uC694)"));
+    logUi("upload_choice", "".concat(r.myLabel, " \uC5C5\uB85C\uB4DC"), {
+      question: "".concat(r.otherLabel, " \uC0C1\uD488 ").concat(r.mism.length, "/").concat(r.known, "\uAC1C - \uB2E4\uB978 \uCC44\uB110 \uD30C\uC77C"),
+      answer: "업로드 막음"
+    });
+    return false;
+  }
+  var ok = window.confirm("\u26A0 ".concat(r.otherLabel, " \uC0C1\uD488\uC774 \uC11E\uC5EC \uC788\uC5B4\uC694 (").concat(r.mism.length, "\uAC1C).\n").concat(names, "\n\n").concat(r.otherLabel, " \uD30C\uC77C\uC744 \uAC19\uC774 \uACE0\uB974\uC9C0 \uC54A\uC558\uB294\uC9C0 \uD655\uC778\uD574 \uC8FC\uC138\uC694.\n\n[\uD655\uC778] \uADF8\uB798\uB3C4 ").concat(r.myLabel, "(\uC73C)\uB85C \uC62C\uB9AC\uAE30\n[\uCDE8\uC18C] \uC62C\uB9AC\uC9C0 \uC54A\uAE30"));
+  logUi("upload_choice", "".concat(r.myLabel, " \uC5C5\uB85C\uB4DC"), {
+    question: "".concat(r.otherLabel, " \uC0C1\uD488 ").concat(r.mism.length, "/").concat(r.known, "\uAC1C \uC11E\uC784"),
+    answer: ok ? "그래도 올리기" : "업로드 취소"
+  });
+  return ok;
 }
 function confirmSameDayUpload(label, existDates, existCount, overlap) {
   var r = confirmSameDayUploadAsk(label, existDates, existCount, overlap);

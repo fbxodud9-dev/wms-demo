@@ -4161,7 +4161,7 @@ function WMSApp() {
           />
         )}
         {tab === "orderinfo-bgf" && (
-          <EmartOrderPage
+          <EmartOrderPage items={items}
             kind="BGF"
             channelTag="BGF"
             title="주문정보 (BGF)"
@@ -4174,7 +4174,7 @@ function WMSApp() {
           />
         )}
         {tab === "orderinfo-bgffrozen" && (
-          <EmartOrderPage
+          <EmartOrderPage items={items}
             kind="BGFFROZEN"
             channelTag="BGFFROZEN"
             title="주문정보 (BGF 냉동)"
@@ -4187,7 +4187,7 @@ function WMSApp() {
           />
         )}
         {tab === "orderinfo-seven" && (
-          <EmartOrderPage
+          <EmartOrderPage items={items}
             kind="SEVEN"
             channelTag="SEVEN"
             title="주문정보 (세븐일레븐)"
@@ -4200,7 +4200,7 @@ function WMSApp() {
           />
         )}
         {tab === "orderinfo-sevenfrozen" && (
-          <EmartOrderPage
+          <EmartOrderPage items={items}
             kind="SEVENFROZEN"
             channelTag="SEVENFROZEN"
             title="주문정보 (세븐 냉동)"
@@ -4232,7 +4232,7 @@ function WMSApp() {
         )}
         {tab === "orderinfo-emdeli" && <EmartDeliPage authToken={authToken} />}
         {tab === "orderinfo-emfrozen" && (
-          <EmartOrderPage
+          <EmartOrderPage items={items}
             channelTag="EMARTFROZEN"
             title="주문정보 (이마트 냉동)"
             sub="이마트24 냉동 발주파일을 올려요. 이마트 일반·GS와 섞이지 않고 피킹지시서 출력 > 이마트 냉동에서 피킹지를 받아요. 예전 형식·새 형식 둘 다 돼요."
@@ -4243,7 +4243,7 @@ function WMSApp() {
             onDeleteDate={(d) => deleteOrdersByDate(d, "EMARTFROZEN")}
           />
         )}
-        {tab === "orderinfo-emart" && <EmartOrderPage emartOrders={vEmartOrders} authToken={authToken} onUpload={addOrdersBulk} onRegisterItems={registerItemsBulk} onDeleteDate={(d) => deleteOrdersByDate(d, "EMART")} />}
+        {tab === "orderinfo-emart" && <EmartOrderPage items={items} emartOrders={vEmartOrders} authToken={authToken} onUpload={addOrdersBulk} onRegisterItems={registerItemsBulk} onDeleteDate={(d) => deleteOrdersByDate(d, "EMART")} />}
 
         {tab === "replenish" && <Replenishment items={itemsView} onToggle={toggleReplenish} />}
         {tab === "pickingedit" && <PickingEditHub orders={vOrders} productInfo={productInfo} orderCfg={orderCfg} authToken={authToken} onProductInfoSaved={applyProductInfo} onOpenCenters={() => setCenterModal({ mode: "pick", tab: "info", listKey: "pick1" })} chOrders={{ gsfrozen: vFrozenOrders, emart: vEmartOrders, emfrozen: vEmFrozenOrders, seven: vSevenOrders, sevenfrozen: vSevenFrozenOrders, bgf: vBgfOrders, bgffrozen: vBgfFrozenOrders }} />}
@@ -6769,6 +6769,12 @@ function resolveNamePackOverride(name) {
         allNewOrders.push(...keep);
       }
       allNewOrders.forEach((o) => delete o.__file);
+
+      // 다른 채널(GS 일반 ↔ GS냉동) 발주파일이면 막기 - 상품마스터·발주를 건드리기 전에 확인
+      if (allNewOrders.length > 0 && !confirmUploadChannel(items, allNewOrders.flatMap((o) => o.lines), channelTag === "GSFROZEN" ? "GSFROZEN" : "GS")) {
+        setUploadMsg("업로드를 취소했어요. 아무것도 저장하지 않았어요.");
+        return;
+      }
 
       // 발주파일의 상품코드와 다르게 등록돼 있던 상품마스터 코드부터 발주파일 기준으로 교체
       rekeyAmbiguous.forEach((from) => allRekey.delete(from));
@@ -15506,7 +15512,7 @@ function EmartDeliPage({ authToken }) {
 }
 
 /* ---------- 주문정보 (E.MART): GS 주문정보와 같은 화면 ---------- */
-function EmartOrderPage({ emartOrders, onUpload, onDeleteDate, onRegisterItems, authToken, channelTag, title, sub, kind }) {
+function EmartOrderPage({ emartOrders, items, onUpload, onDeleteDate, onRegisterItems, authToken, channelTag, title, sub, kind }) {
   // kind "SEVEN": 세븐일레븐 발주파일(점포상품별 주문정보). 화면·중복 막기·저장은 이마트와 같고, 읽는 법·날짜·상품코드만 다름
   // kind "SEVENFROZEN": 세븐 냉동 (같은 발주파일 형식, 센터가 "…냉동")
   // kind "BGF" / "BGFFROZEN": BGF(CU) ASN 발주파일 (공급사는 피킹지 원본 상품으로 찾음)
@@ -15724,6 +15730,10 @@ function EmartOrderPage({ emartOrders, onUpload, onDeleteDate, onRegisterItems, 
         );
         if (once) batchDup += batchAsk.length;
         else all.push(...batchAsk);
+      }
+      if (all.length > 0 && !confirmUploadChannel(items, all.map((r) => ({ sku: r.code || r.name, name: r.name })), isBgfFrozen ? "BGFFROZEN" : isBgf ? "BGF" : isSevenFrozen ? "SEVENFROZEN" : isSeven ? "SEVEN" : "EMART")) {
+        setMsg("업로드를 취소했어요. 아무것도 저장하지 않았어요.");
+        return;
       }
       if (all.length === 0) throw new Error(otherChannel ? `GS 발주만 있는 파일이에요 (GS 줄 ${otherChannel.toLocaleString()}개). 주문정보 (GS)에 올려주세요.` : "발주 수량이 있는 줄이 없어요.");
       // 예전 형식 파일에서 업체 코드 → 거래처 이름을 배워서 저장 (다음 새 형식 업로드 때 사용)
@@ -17374,6 +17384,59 @@ const settingBtnStyle = { ...smallBtnStyle, display: "inline-flex", alignItems: 
 function uploadersOf(orders) {
   const set = new Set((orders || []).map((o) => o.createdBy).filter(Boolean));
   return set.size ? Array.from(set).join(", ") : "";
+}
+// ----- 다른 채널 발주파일을 잘못 올리는 것 막기 (2026-12-01 GS냉동 파일을 GS 일반에 올린 사고) -----
+// 상품마스터에 "반대쪽 채널 상품으로만" 등록된 상품코드가 파일에 얼마나 있는지 봄.
+//  - 아는 상품의 절반 이상(2개 이상)이 반대쪽 채널 상품 → 업로드 막음
+//  - 몇 개만 섞여 있음 → 목록 보여주고 물어봄 (기본은 취소)
+const UPLOAD_CHANNEL_PAIRS = {
+  GS: { mine: ["GS", "GSSUPER"], other: ["GSFROZEN"], myLabel: "GS 일반", otherLabel: "GS냉동" },
+  GSFROZEN: { mine: ["GSFROZEN"], other: ["GS", "GSSUPER"], myLabel: "GS냉동", otherLabel: "GS 일반" },
+  SEVEN: { mine: ["SEVEN"], other: ["SEVENFROZEN"], myLabel: "세븐일레븐", otherLabel: "세븐 냉동" },
+  SEVENFROZEN: { mine: ["SEVENFROZEN"], other: ["SEVEN"], myLabel: "세븐 냉동", otherLabel: "세븐일레븐" },
+  BGF: { mine: ["BGF"], other: ["BGFFROZEN"], myLabel: "BGF", otherLabel: "BGF 냉동" },
+  BGFFROZEN: { mine: ["BGFFROZEN"], other: ["BGF"], myLabel: "BGF 냉동", otherLabel: "BGF" },
+};
+function uploadChannelMismatch(items, lines, pageBrand) {
+  const pair = UPLOAD_CHANNEL_PAIRS[pageBrand];
+  if (!pair || !Array.isArray(items)) return null;
+  const bySku = new Map(items.map((i) => [String(i.sku), i]));
+  const seen = new Set();
+  let known = 0;
+  const mism = [];
+  (lines || []).forEach((l) => {
+    const sku = String(l.sku || "").trim();
+    if (!sku || seen.has(sku)) return;
+    seen.add(sku);
+    const it = bySku.get(sku);
+    if (!it) return;
+    const bs = itemBrandsOf(it);
+    const isMine = bs.some((b) => pair.mine.includes(b));
+    const isOther = bs.some((b) => pair.other.includes(b));
+    if (!isMine && !isOther) return;
+    known++;
+    if (isOther && !isMine) mism.push({ sku, name: it.name || l.name || sku });
+  });
+  if (!mism.length) return null;
+  return { ...pair, known, mism, block: mism.length >= 2 && mism.length * 2 >= known };
+}
+// true = 계속 올림, false = 멈춤 (메시지는 alert로 이미 보여줌)
+function confirmUploadChannel(items, lines, pageBrand) {
+  const r = uploadChannelMismatch(items, lines, pageBrand);
+  if (!r) return true;
+  const names = r.mism.slice(0, 8).map((x) => `· ${x.name}`).join("\n") + (r.mism.length > 8 ? `\n… 외 ${r.mism.length - 8}개` : "");
+  if (r.block) {
+    window.alert(
+      `⛔ 업로드를 막았어요. ${r.otherLabel} 발주파일 같아요.\n\n파일 상품 중 ${r.mism.length}개(상품마스터에 있는 ${r.known}개 중)가 ${r.otherLabel} 상품이에요.\n${names}\n\n아무것도 저장하지 않았어요.\n→ ${r.otherLabel} 메뉴에서 올려주세요.\n\n(정말 ${r.myLabel} 상품이 맞다면, 상품 정보 관리에서 그 상품 채널을 먼저 고쳐주세요)`
+    );
+    logUi("upload_choice", `${r.myLabel} 업로드`, { question: `${r.otherLabel} 상품 ${r.mism.length}/${r.known}개 - 다른 채널 파일`, answer: "업로드 막음" });
+    return false;
+  }
+  const ok = window.confirm(
+    `⚠ ${r.otherLabel} 상품이 섞여 있어요 (${r.mism.length}개).\n${names}\n\n${r.otherLabel} 파일을 같이 고르지 않았는지 확인해 주세요.\n\n[확인] 그래도 ${r.myLabel}(으)로 올리기\n[취소] 올리지 않기`
+  );
+  logUi("upload_choice", `${r.myLabel} 업로드`, { question: `${r.otherLabel} 상품 ${r.mism.length}/${r.known}개 섞임`, answer: ok ? "그래도 올리기" : "업로드 취소" });
+  return ok;
 }
 function confirmSameDayUpload(label, existDates, existCount, overlap) {
   const r = confirmSameDayUploadAsk(label, existDates, existCount, overlap);
