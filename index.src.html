@@ -3088,6 +3088,78 @@ function NightGrantBanner({ until }) {
   );
 }
 
+// 셧다운 30분 전·10분 전 전체 공지 (화면 가운데 공지창) + 30분 전부터 위쪽 카운트다운
+const SD_NOTICE_STAGES = [30, 10];
+function ShutdownCountdown({ sd }) {
+  const now = useNowTick(5000);
+  const [notice, setNotice] = useState(null); // { stage, left }
+  const shownRef = useRef({});
+  const on = !!(sd && sd.enabled && !sd.closed && sd.nextClose);
+  const left = on ? sd.nextClose - (now + (sd.skew || 0)) : null;
+  useEffect(() => {
+    if (!on || left == null || left <= 0) return;
+    const mins = left / 60000;
+    // 지금 넘은 가장 가까운 단계 (예: 25분 남았을 때 열면 30분 공지)
+    const stage = SD_NOTICE_STAGES.filter((st) => mins <= st).sort((a, b) => a - b)[0];
+    if (!stage) return;
+    const key = `${sd.nextClose}|${stage}`;
+    if (shownRef.current[key]) return;
+    let seen = false;
+    try {
+      seen = localStorage.getItem("wms-sd-notice") === key;
+    } catch (e) {}
+    shownRef.current[key] = true;
+    if (seen) return;
+    try {
+      localStorage.setItem("wms-sd-notice", key);
+    } catch (e) {}
+    setNotice({ stage, at: sd.nextClose });
+  }, [on, left == null ? null : Math.floor(left / 60000), sd && sd.nextClose]); // eslint-disable-line
+  if (!on) return null;
+  const warn = left <= 30 * 60000;
+  return (
+    <>
+      {warn && left > 0 && (
+        <div className="no-print" style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14, padding: "10px 14px", borderRadius: 10, background: left <= 10 * 60000 ? "#2A1215" : "#211A0B", border: `1px solid ${left <= 10 * 60000 ? SEC.red : SEC.amber}`, color: left <= 10 * 60000 ? "#FFD3D3" : "#FFE6B0", fontSize: 13.5, fontWeight: 700 }}>
+          <LockIcon size={16} color={left <= 10 * 60000 ? SEC.red : SEC.amber} />
+          {sd.exempt ? `${kstClock(sd.nextClose)}에 셧다운돼요 (내 계정은 예외라 계속 쓸 수 있어요)` : `${kstClock(sd.nextClose)}에 셧다운 · 자동 로그아웃돼요. 하던 작업을 저장하세요`}
+          <span style={{ marginLeft: "auto", fontFamily: SEC.mono }}>남은 {fmtLeft(left)}</span>
+        </div>
+      )}
+      {notice && (
+        <div role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(5,9,14,0.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, backdropFilter: "blur(3px)" }}>
+          <style>{SEC_CSS}</style>
+          <div style={{ width: "100%", maxWidth: 420, background: SEC.panel, border: `1px solid ${notice.stage <= 10 ? SEC.red : SEC.amber}`, borderRadius: 18, padding: "26px 24px 20px", color: SEC.ink, textAlign: "center", animation: "secFade .25s ease", fontFamily: "'IBM Plex Sans KR', sans-serif" }}>
+            <div style={{ display: "flex", justifyContent: "center", marginBottom: 14 }}>
+              <div style={{ width: 60, height: 60, borderRadius: 18, background: SEC.bg2, border: `1px solid ${SEC.line2}`, display: "flex", alignItems: "center", justifyContent: "center", animation: notice.stage <= 10 ? "secPulseRed 2s infinite" : "none" }}>
+                <LockIcon size={28} color={notice.stage <= 10 ? SEC.red : SEC.amber} />
+              </div>
+            </div>
+            <div style={{ fontSize: 11.5, letterSpacing: "0.2em", fontWeight: 700, fontFamily: SEC.mono, color: notice.stage <= 10 ? SEC.red : SEC.amber }}>SHUTDOWN NOTICE</div>
+            <div style={{ fontSize: 21, fontWeight: 800, margin: "6px 0 8px" }}>
+              셧다운 <span style={{ fontFamily: SEC.mono, color: notice.stage <= 10 ? SEC.red : SEC.amber }}>{Math.max(1, Math.ceil(Math.max(0, notice.at - (Date.now() + (sd.skew || 0))) / 60000))}분</span> 전
+            </div>
+            <div style={{ fontSize: 13.5, color: SEC.soft, lineHeight: 1.7 }}>
+              <b style={{ color: SEC.ink, fontFamily: SEC.mono }}>{kstClock(notice.at)}</b>
+              {sd.exempt ? "에 셧다운돼요. 내 계정은 예외라 계속 쓸 수 있어요." : "에 업무시간이 끝나 자동 로그아웃돼요."}
+              {!sd.exempt && (
+                <>
+                  <br />
+                  하던 작업을 <b style={{ color: SEC.ink }}>지금 마무리하고 저장</b>해 주세요.
+                  <br />더 써야 하면 관리자에게 <b style={{ color: SEC.ink }}>야간 사용 번호</b>를 받아 주세요.
+                </>
+              )}
+            </div>
+            <button className="sec-btn" onClick={() => setNotice(null)} style={{ marginTop: 18, width: "100%", padding: "12px 16px", borderRadius: 12, border: "none", background: notice.stage <= 10 ? SEC.red : SEC.amber, color: "#1A0F05", fontWeight: 800, fontSize: 14, cursor: "pointer", fontFamily: "inherit" }}>
+              확인했어요
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 // ---------- 보안 센터 (예외 계정 전용) ----------
 const SEC_HOURS = [0.5, 1, 2, 3, 4];
 function SecCard({ title, sub, icon, right, children }) {
@@ -3111,7 +3183,7 @@ function SecStatusPill({ st, now }) {
     active: { bg: SEC.greenDeep, fg: SEC.green, t: "사용 중" },
     ended: { bg: SEC.panel2, fg: SEC.soft, t: "끝남" },
     expired: { bg: SEC.panel2, fg: SEC.dim, t: "만료" },
-    revoked: { bg: SEC.redDeep, fg: SEC.red, t: "취소" },
+    revoked: { bg: SEC.redDeep, fg: SEC.red, t: "취소됨" },
   };
   const m = map[st.status] || map.ended;
   const extra = st.status === "waiting" ? ` · ${fmtMmSs(st.expiresAt - now)}` : st.status === "active" ? ` · ~${kstClock(st.validUntil)}` : "";
@@ -3213,7 +3285,7 @@ function SecurityCenterPage({ authToken, me, status, onStatusRefresh }) {
   const btn = (primary, danger) => ({ padding: "11px 18px", borderRadius: 11, border: primary ? "none" : `1px solid ${danger ? SEC.red + "88" : SEC.line2}`, background: primary ? `linear-gradient(135deg, ${SEC.green}, #22B07F)` : "transparent", color: primary ? "#06231A" : danger ? SEC.red : SEC.ink, fontWeight: 800, fontSize: 13.5, cursor: "pointer", fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 7 });
 
   return (
-    <div style={{ background: SEC.bg, borderRadius: 18, margin: "-8px -10px", padding: "22px 22px 28px", color: SEC.ink, minHeight: "calc(100vh - 60px)" }}>
+    <div style={{ color: SEC.ink, paddingBottom: 12 }}>
       <style>{SEC_CSS}</style>
       {/* 머리: 지금 상태 */}
       <div style={{ position: "relative", overflow: "hidden", borderRadius: 18, border: `1px solid ${SEC.line2}`, background: `linear-gradient(135deg, #10263A 0%, ${SEC.panel} 60%)`, padding: "22px 24px", marginBottom: 18 }}>
@@ -3516,7 +3588,7 @@ function WMSApp() {
         if (res.status === 404) return applySd({ locked: false, enabled: false, legacy: true }); // 예전 서버 (셧다운 기능 없음)
         if (res.status === 401) return window.dispatchEvent(new CustomEvent("wms-auth-expired"));
         const data = await res.json().catch(() => null);
-        if (res.ok && data) applySd(data);
+        if (res.ok && data) applySd({ ...data, skew: typeof data.now === "number" ? data.now - Date.now() : 0 }); // 서버 시계 기준 (PC 시계가 틀려도 공지 시각이 맞게)
         else if (!sdRef.current) applySd({ locked: false, enabled: false, unknown: true });
       } catch (e) {
         if (!sdRef.current) applySd({ locked: false, enabled: false, unknown: true }); // 서버 연결 안 되면 화면은 원래처럼 (서버가 어차피 막음)
@@ -4849,8 +4921,9 @@ function WMSApp() {
       </div>
 
       {/* content */}
-      <div className="wms-main" key={"centers-" + centerVer} style={{ flex: 1, padding: "24px 28px", overflow: "auto", minWidth: 0 }}>
+      <div className="wms-main" key={"centers-" + centerVer} style={{ flex: 1, padding: "24px 28px", overflow: "auto", minWidth: 0, ...(tab === "security" ? { background: SEC.bg, color: SEC.ink } : null) }}>
         {sd && sd.grantUntil && <NightGrantBanner until={sd.grantUntil} />}
+        <ShutdownCountdown sd={sd} />
         {orderLoadErr && (
           <div className="no-print" style={{ marginBottom: 14, padding: "11px 14px", borderRadius: 10, background: "#FDECEA", border: `1.5px solid ${T.danger}`, color: "#8A1C12", fontSize: 13.5, fontWeight: 700 }}>
             ⚠ {orderLoadErr}
