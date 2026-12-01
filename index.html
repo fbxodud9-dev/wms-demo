@@ -8836,7 +8836,7 @@ function xlAddCharts(_x60, _x61) {
 }
 function _xlAddCharts() {
   _xlAddCharts = _asyncToGenerator(_regeneratorRuntime().mark(function _callee127(buffer, charts) {
-    var zip, wbXml, wbRels, ct, ridOf, targetOf, n, _iterator25, _step25, ch, path, chartPath, drawPath, relPath, rels, rid, sx, before;
+    var zip, wbXml, wbRels, ct, ridOf, targetOf, n, _iterator26, _step26, ch, path, chartPath, drawPath, relPath, rels, rid, sx, before;
     return _regeneratorRuntime().wrap(function _callee127$(_context129) {
       while (1) switch (_context129.prev = _context129.next) {
         case 0:
@@ -8869,15 +8869,15 @@ function _xlAddCharts() {
             return t ? t.startsWith("/") ? t.slice(1) : "xl/" + t.replace(/^\.\//, "") : null;
           };
           n = 0;
-          _iterator25 = _createForOfIteratorHelper(charts);
+          _iterator26 = _createForOfIteratorHelper(charts);
           _context129.prev = 17;
-          _iterator25.s();
+          _iterator26.s();
         case 19:
-          if ((_step25 = _iterator25.n()).done) {
+          if ((_step26 = _iterator26.n()).done) {
             _context129.next = 52;
             break;
           }
-          ch = _step25.value;
+          ch = _step26.value;
           path = targetOf(ridOf[ch.sheet]);
           if (!(!path || !zip.file(path))) {
             _context129.next = 24;
@@ -8927,10 +8927,10 @@ function _xlAddCharts() {
         case 54:
           _context129.prev = 54;
           _context129.t1 = _context129["catch"](17);
-          _iterator25.e(_context129.t1);
+          _iterator26.e(_context129.t1);
         case 57:
           _context129.prev = 57;
-          _iterator25.f();
+          _iterator26.f();
           return _context129.finish(57);
         case 60:
           zip.file("[Content_Types].xml", ct);
@@ -13369,7 +13369,7 @@ function OrderInfo(_ref114) {
       size: 15
     }), " ", downloading ? "생성 중..." : "엑셀로 보기"), React.createElement("button", {
       onClick: function onClick() {
-        return downloadPyeonsuList(g.orders, g.date, setDownloading)["catch"](function (e) {
+        return downloadPyeonsuList(g.orders, g.date, setDownloading, dateGroups)["catch"](function (e) {
           return window.alert("\uD3B8\uC218\uB9AC\uC2A4\uD2B8\uB97C \uB9CC\uB4E4\uC9C0 \uBABB\uD588\uC5B4\uC694: ".concat(e.message));
         });
       },
@@ -13834,14 +13834,14 @@ function syncPackedDaily(_x67, _x68, _x69, _x70) {
 }
 function _syncPackedDaily() {
   _syncPackedDaily = _asyncToGenerator(_regeneratorRuntime().mark(function _callee128(list, authToken, keyOf, computeFn) {
-    var dates, _iterator26, _step26, _loop14;
+    var dates, _iterator27, _step27, _loop14;
     return _regeneratorRuntime().wrap(function _callee128$(_context131) {
       while (1) switch (_context131.prev = _context131.next) {
         case 0:
           dates = Array.from(new Set(list.map(function (o) {
             return o.createdAt;
           }).filter(Boolean)));
-          _iterator26 = _createForOfIteratorHelper(new Set(dates.map(function (d) {
+          _iterator27 = _createForOfIteratorHelper(new Set(dates.map(function (d) {
             return d.slice(0, 7);
           })));
           _context131.prev = 2;
@@ -13850,7 +13850,7 @@ function _syncPackedDaily() {
             return _regeneratorRuntime().wrap(function _loop14$(_context130) {
               while (1) switch (_context130.prev = _context130.next) {
                 case 0:
-                  month = _step26.value;
+                  month = _step27.value;
                   key = keyOf(month);
                   cur = SETTING_CACHE[key];
                   curDays = cur === undefined ? null : packEmartMonth(cur);
@@ -13896,9 +13896,9 @@ function _syncPackedDaily() {
               }
             }, _loop14);
           });
-          _iterator26.s();
+          _iterator27.s();
         case 5:
-          if ((_step26 = _iterator26.n()).done) {
+          if ((_step27 = _iterator27.n()).done) {
             _context131.next = 11;
             break;
           }
@@ -13918,10 +13918,10 @@ function _syncPackedDaily() {
         case 13:
           _context131.prev = 13;
           _context131.t1 = _context131["catch"](2);
-          _iterator26.e(_context131.t1);
+          _iterator27.e(_context131.t1);
         case 16:
           _context131.prev = 16;
-          _iterator26.f();
+          _iterator27.f();
           return _context131.finish(16);
         case 19:
         case "end":
@@ -14533,14 +14533,14 @@ function syncEmartDaily(_x71, _x72, _x73) {
 }
 function _syncEmartDaily() {
   _syncEmartDaily = _asyncToGenerator(_regeneratorRuntime().mark(function _callee129(emartOrders, authToken, rules) {
-    var dates, _iterator27, _step27, _loop15;
+    var dates, _iterator28, _step28, _loop15;
     return _regeneratorRuntime().wrap(function _callee129$(_context133) {
       while (1) switch (_context133.prev = _context133.next) {
         case 0:
           dates = Array.from(new Set(emartOrders.map(function (o) {
             return o.createdAt;
           }).filter(Boolean)));
-          _iterator27 = _createForOfIteratorHelper(new Set(dates.map(function (d) {
+          _iterator28 = _createForOfIteratorHelper(new Set(dates.map(function (d) {
             return d.slice(0, 7);
           })));
           _context133.prev = 2;
@@ -14549,7 +14549,7 @@ function _syncEmartDaily() {
             return _regeneratorRuntime().wrap(function _loop15$(_context132) {
               while (1) switch (_context132.prev = _context132.next) {
                 case 0:
-                  month = _step27.value;
+                  month = _step28.value;
                   key = emartDailyKey(month);
                   cur = SETTING_CACHE[key];
                   curDays = cur === undefined ? null : packEmartMonth(cur);
@@ -14595,9 +14595,9 @@ function _syncEmartDaily() {
               }
             }, _loop15);
           });
-          _iterator27.s();
+          _iterator28.s();
         case 5:
-          if ((_step27 = _iterator27.n()).done) {
+          if ((_step28 = _iterator28.n()).done) {
             _context133.next = 11;
             break;
           }
@@ -14617,10 +14617,10 @@ function _syncEmartDaily() {
         case 13:
           _context133.prev = 13;
           _context133.t1 = _context133["catch"](2);
-          _iterator27.e(_context133.t1);
+          _iterator28.e(_context133.t1);
         case 16:
           _context133.prev = 16;
-          _iterator27.f();
+          _iterator28.f();
           return _context133.finish(16);
         case 19:
         case "end":
@@ -14852,7 +14852,7 @@ function downloadGsDailyExcel(_x74, _x75) {
 }
 function _downloadGsDailyExcel() {
   _downloadGsDailyExcel = _asyncToGenerator(_regeneratorRuntime().mark(function _callee130(table, setBusy) {
-    var wb, thin, box, orange, green, blue, gray, font, bold, dnInfos, _iterator28, _step28, k, buffer, blob, url, a;
+    var wb, thin, box, orange, green, blue, gray, font, bold, dnInfos, _iterator29, _step29, k, buffer, blob, url, a;
     return _regeneratorRuntime().wrap(function _callee130$(_context134) {
       while (1) switch (_context134.prev = _context134.next) {
         case 0:
@@ -14907,15 +14907,15 @@ function _downloadGsDailyExcel() {
             bold: true
           });
           dnInfos = {};
-          _iterator28 = _createForOfIteratorHelper(new Set(Object.values(DAILY_DN_KEY)));
+          _iterator29 = _createForOfIteratorHelper(new Set(Object.values(DAILY_DN_KEY)));
           _context134.prev = 13;
-          _iterator28.s();
+          _iterator29.s();
         case 15:
-          if ((_step28 = _iterator28.n()).done) {
+          if ((_step29 = _iterator29.n()).done) {
             _context134.next = 25;
             break;
           }
-          k = _step28.value;
+          k = _step29.value;
           _context134.next = 19;
           return settingNow(k);
         case 19:
@@ -14936,10 +14936,10 @@ function _downloadGsDailyExcel() {
         case 27:
           _context134.prev = 27;
           _context134.t1 = _context134["catch"](13);
-          _iterator28.e(_context134.t1);
+          _iterator29.e(_context134.t1);
         case 30:
           _context134.prev = 30;
-          _iterator28.f();
+          _iterator29.f();
           return _context134.finish(30);
         case 33:
           DAILY_SHEETS.forEach(function (meta) {
@@ -18323,7 +18323,7 @@ function _loadEmartTemplate() {
                 }
               }, _callee131);
             }));
-            return function readXml(_x235) {
+            return function readXml(_x236) {
               return _ref383.apply(this, arguments);
             };
           }();
@@ -19424,8 +19424,8 @@ function _buildEmartPickingWorkbook() {
       pivots,
       a2Shared,
       dangchakKeep,
-      _iterator30,
-      _step30,
+      _iterator31,
+      _step31,
       _loop20,
       _ret7,
       pivotNames,
@@ -19470,8 +19470,8 @@ function _buildEmartPickingWorkbook() {
       keep,
       productSheetSet,
       ct,
-      _iterator31,
-      _step31,
+      _iterator32,
+      _step32,
       _loop19,
       app,
       sheetEls,
@@ -19688,22 +19688,22 @@ function _buildEmartPickingWorkbook() {
             var n = String(key || "").replace(/\s/g, "");
             var v = opts.formMap.get(key);
             if (v === undefined) {
-              var _iterator29 = _createForOfIteratorHelper(opts.formMap),
-                _step29;
+              var _iterator30 = _createForOfIteratorHelper(opts.formMap),
+                _step30;
               try {
-                for (_iterator29.s(); !(_step29 = _iterator29.n()).done;) {
-                  var _step29$value = _slicedToArray(_step29.value, 2),
-                    k = _step29$value[0],
-                    x = _step29$value[1];
+                for (_iterator30.s(); !(_step30 = _iterator30.n()).done;) {
+                  var _step30$value = _slicedToArray(_step30.value, 2),
+                    k = _step30$value[0],
+                    x = _step30$value[1];
                   if (k && k.replace(/\s/g, "").length >= 2 && n.includes(k.replace(/\s/g, ""))) {
                     v = x;
                     break;
                   }
                 }
               } catch (err) {
-                _iterator29.e(err);
+                _iterator30.e(err);
               } finally {
-                _iterator29.f();
+                _iterator30.f();
               }
             }
             return v && tpl.products.some(function (p) {
@@ -20287,14 +20287,14 @@ function _buildEmartPickingWorkbook() {
             if (a2Auto) setCellXml(pv, "A2", a2Auto);else if (opts.pivotA2) setCellXml(pv, "A2", opts.pivotA2);
           });
           dangchakKeep = [];
-          _iterator30 = _createForOfIteratorHelper(opts.dangchakSheets || []);
+          _iterator31 = _createForOfIteratorHelper(opts.dangchakSheets || []);
           _context142.prev = 65;
           _loop20 = _regeneratorRuntime().mark(function _loop20() {
             var dk, link, own, supK, sameVendor, pivot, nm, m0, sh, cols;
             return _regeneratorRuntime().wrap(function _loop20$(_context141) {
               while (1) switch (_context141.prev = _context141.next) {
                 case 0:
-                  dk = _step30.value;
+                  dk = _step31.value;
                   if (dk.items.length) {
                     _context141.next = 3;
                     break;
@@ -20353,9 +20353,9 @@ function _buildEmartPickingWorkbook() {
               }
             }, _loop20);
           });
-          _iterator30.s();
+          _iterator31.s();
         case 68:
-          if ((_step30 = _iterator30.n()).done) {
+          if ((_step31 = _iterator31.n()).done) {
             _context142.next = 75;
             break;
           }
@@ -20376,10 +20376,10 @@ function _buildEmartPickingWorkbook() {
         case 77:
           _context142.prev = 77;
           _context142.t7 = _context142["catch"](65);
-          _iterator30.e(_context142.t7);
+          _iterator31.e(_context142.t7);
         case 80:
           _context142.prev = 80;
-          _iterator30.f();
+          _iterator31.f();
           return _context142.finish(80);
         case 83:
           if (opts.wideLookup) {
@@ -20797,7 +20797,7 @@ function _buildEmartPickingWorkbook() {
           return tpl.zip.file("[Content_Types].xml").async("string");
         case 107:
           ct = _context142.sent;
-          _iterator31 = _createForOfIteratorHelper(tpl.sheets.filter(function (x) {
+          _iterator32 = _createForOfIteratorHelper(tpl.sheets.filter(function (x) {
             return !keep.has(x.name);
           }));
           _context142.prev = 109;
@@ -20806,7 +20806,7 @@ function _buildEmartPickingWorkbook() {
             return _regeneratorRuntime().wrap(function _loop19$(_context140) {
               while (1) switch (_context140.prev = _context140.next) {
                 case 0:
-                  sh = _step31.value;
+                  sh = _step32.value;
                   relPath = sh.path.replace("worksheets/", "worksheets/_rels/") + ".rels";
                   if (!tpl.zip.file(relPath)) {
                     _context140.next = 11;
@@ -20844,9 +20844,9 @@ function _buildEmartPickingWorkbook() {
               }
             }, _loop19);
           });
-          _iterator31.s();
+          _iterator32.s();
         case 112:
-          if ((_step31 = _iterator31.n()).done) {
+          if ((_step32 = _iterator32.n()).done) {
             _context142.next = 116;
             break;
           }
@@ -20860,10 +20860,10 @@ function _buildEmartPickingWorkbook() {
         case 118:
           _context142.prev = 118;
           _context142.t9 = _context142["catch"](109);
-          _iterator31.e(_context142.t9);
+          _iterator32.e(_context142.t9);
         case 121:
           _context142.prev = 121;
-          _iterator31.f();
+          _iterator32.f();
           return _context142.finish(121);
         case 124:
           tpl.sheets = tpl.sheets.filter(function (x) {
@@ -25005,29 +25005,29 @@ function _buildEmartInvoiceWorkbook() {
       want,
       usedNames,
       srcBlock,
-      _iterator32,
-      _step32,
+      _iterator33,
+      _step33,
       _loop25,
       byN,
       txt,
       donorOf,
-      _iterator33,
-      _step33,
+      _iterator34,
+      _step34,
       _loop21,
       _ret8,
       byName,
       refd,
       more,
-      _iterator35,
-      _step35,
+      _iterator36,
+      _step36,
       _loop24,
       _ret9,
       byName2,
       cache,
       ctx,
       ct,
-      _iterator36,
-      _step36,
+      _iterator37,
+      _step37,
       _loop29,
       app,
       rank,
@@ -25164,16 +25164,16 @@ function _buildEmartInvoiceWorkbook() {
             return p.sheets.length >= 12;
           }) || inv.pivots[0];
           tpl.lastSheetOfPivot = {};
-          _iterator32 = _createForOfIteratorHelper(plan.list.filter(function (y) {
+          _iterator33 = _createForOfIteratorHelper(plan.list.filter(function (y) {
             return y.isNew && want(y);
           }));
           _context158.prev = 31;
           _loop25 = _regeneratorRuntime().mark(function _loop25() {
-            var x, label, newPivot, pvMut, q, srcRef, sheetsInfo, _iterator37, _step37, _loop26;
+            var x, label, newPivot, pvMut, q, srcRef, sheetsInfo, _iterator38, _step38, _loop26;
             return _regeneratorRuntime().wrap(function _loop25$(_context156) {
               while (1) switch (_context156.prev = _context156.next) {
                 case 0:
-                  x = _step32.value;
+                  x = _step33.value;
                   label = x.supplier;
                   newPivot = safeEmartSheetName("".concat(label, "\uD53C\uBC97"), usedNames);
                   tpl.lastSheetOfPivot[newPivot] = tpl.sheets[tpl.sheets.length - 1].name;
@@ -25187,14 +25187,14 @@ function _buildEmartInvoiceWorkbook() {
                   };
                   srcRef = new RegExp("(".concat(q(srcBlock.pivot).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "|").concat(srcBlock.pivot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), ")!"), "g");
                   sheetsInfo = [];
-                  _iterator37 = _createForOfIteratorHelper(srcBlock.sheets);
+                  _iterator38 = _createForOfIteratorHelper(srcBlock.sheets);
                   _context156.prev = 12;
                   _loop26 = _regeneratorRuntime().mark(function _loop26() {
                     var sh, srcWs, caps0, caps, nm, mut;
                     return _regeneratorRuntime().wrap(function _loop26$(_context155) {
                       while (1) switch (_context155.prev = _context155.next) {
                         case 0:
-                          sh = _step37.value;
+                          sh = _step38.value;
                           srcWs = tpl.sheets.find(function (s) {
                             return s.name === sh.name;
                           });
@@ -25266,9 +25266,9 @@ function _buildEmartInvoiceWorkbook() {
                       }
                     }, _loop26);
                   });
-                  _iterator37.s();
+                  _iterator38.s();
                 case 15:
-                  if ((_step37 = _iterator37.n()).done) {
+                  if ((_step38 = _iterator38.n()).done) {
                     _context156.next = 19;
                     break;
                   }
@@ -25282,10 +25282,10 @@ function _buildEmartInvoiceWorkbook() {
                 case 21:
                   _context156.prev = 21;
                   _context156.t1 = _context156["catch"](12);
-                  _iterator37.e(_context156.t1);
+                  _iterator38.e(_context156.t1);
                 case 24:
                   _context156.prev = 24;
-                  _iterator37.f();
+                  _iterator38.f();
                   return _context156.finish(24);
                 case 27:
                   x.pivot = {
@@ -25302,9 +25302,9 @@ function _buildEmartInvoiceWorkbook() {
               }
             }, _loop25, null, [[12, 21, 24, 27]]);
           });
-          _iterator32.s();
+          _iterator33.s();
         case 34:
-          if ((_step32 = _iterator32.n()).done) {
+          if ((_step33 = _iterator33.n()).done) {
             _context158.next = 38;
             break;
           }
@@ -25318,10 +25318,10 @@ function _buildEmartInvoiceWorkbook() {
         case 40:
           _context158.prev = 40;
           _context158.t4 = _context158["catch"](31);
-          _iterator32.e(_context158.t4);
+          _iterator33.e(_context158.t4);
         case 43:
           _context158.prev = 43;
-          _iterator32.f();
+          _iterator33.f();
           return _context158.finish(43);
         case 46:
           tpl.sheets.forEach(function (s) {
@@ -25338,14 +25338,14 @@ function _buildEmartInvoiceWorkbook() {
           inv.sheets.forEach(function (sh) {
             return !donorOf.has(sh.center) && donorOf.set(sh.center, sh.name);
           });
-          _iterator33 = _createForOfIteratorHelper(plan.list);
+          _iterator34 = _createForOfIteratorHelper(plan.list);
           _context158.prev = 52;
           _loop21 = _regeneratorRuntime().mark(function _loop21() {
-            var x, p, have, _iterator34, _step34, _loop22;
+            var x, p, have, _iterator35, _step35, _loop22;
             return _regeneratorRuntime().wrap(function _loop21$(_context153) {
               while (1) switch (_context153.prev = _context153.next) {
                 case 0:
-                  x = _step33.value;
+                  x = _step34.value;
                   if (want(x)) {
                     _context153.next = 3;
                     break;
@@ -25362,7 +25362,7 @@ function _buildEmartInvoiceWorkbook() {
                   have = new Set(p.sheets.map(function (sh) {
                     return sh.center;
                   }));
-                  _iterator34 = _createForOfIteratorHelper(x.centers.filter(function (cc) {
+                  _iterator35 = _createForOfIteratorHelper(x.centers.filter(function (cc) {
                     return !have.has(cc);
                   }));
                   _context153.prev = 8;
@@ -25371,7 +25371,7 @@ function _buildEmartInvoiceWorkbook() {
                     return _regeneratorRuntime().wrap(function _loop22$(_context152) {
                       while (1) switch (_context152.prev = _context152.next) {
                         case 0:
-                          c = _step34.value;
+                          c = _step35.value;
                           sh0 = p.sheets[0];
                           srcWs = byN.get(sh0.name) || tpl.sheets.find(function (s) {
                             return s.name === sh0.name;
@@ -25438,9 +25438,9 @@ function _buildEmartInvoiceWorkbook() {
                       }
                     }, _loop22);
                   });
-                  _iterator34.s();
+                  _iterator35.s();
                 case 11:
-                  if ((_step34 = _iterator34.n()).done) {
+                  if ((_step35 = _iterator35.n()).done) {
                     _context153.next = 17;
                     break;
                   }
@@ -25460,10 +25460,10 @@ function _buildEmartInvoiceWorkbook() {
                 case 19:
                   _context153.prev = 19;
                   _context153.t1 = _context153["catch"](8);
-                  _iterator34.e(_context153.t1);
+                  _iterator35.e(_context153.t1);
                 case 22:
                   _context153.prev = 22;
-                  _iterator34.f();
+                  _iterator35.f();
                   return _context153.finish(22);
                 case 25:
                 case "end":
@@ -25471,9 +25471,9 @@ function _buildEmartInvoiceWorkbook() {
               }
             }, _loop21, null, [[8, 19, 22, 25]]);
           });
-          _iterator33.s();
+          _iterator34.s();
         case 55:
-          if ((_step33 = _iterator33.n()).done) {
+          if ((_step34 = _iterator34.n()).done) {
             _context158.next = 62;
             break;
           }
@@ -25494,10 +25494,10 @@ function _buildEmartInvoiceWorkbook() {
         case 64:
           _context158.prev = 64;
           _context158.t6 = _context158["catch"](52);
-          _iterator33.e(_context158.t6);
+          _iterator34.e(_context158.t6);
         case 67:
           _context158.prev = 67;
-          _iterator33.f();
+          _iterator34.f();
           return _context158.finish(67);
         case 70:
           tpl.sheets.forEach(function (s) {
@@ -25925,14 +25925,14 @@ function _buildEmartInvoiceWorkbook() {
             break;
           }
           more = false;
-          _iterator35 = _createForOfIteratorHelper(tpl.sheets);
+          _iterator36 = _createForOfIteratorHelper(tpl.sheets);
           _context158.prev = 82;
           _loop24 = _regeneratorRuntime().mark(function _loop24() {
             var pv, used, a2;
             return _regeneratorRuntime().wrap(function _loop24$(_context154) {
               while (1) switch (_context154.prev = _context154.next) {
                 case 0:
-                  pv = _step35.value;
+                  pv = _step36.value;
                   if (!keep.has(pv.name)) {
                     _context154.next = 3;
                     break;
@@ -25960,9 +25960,9 @@ function _buildEmartInvoiceWorkbook() {
               }
             }, _loop24);
           });
-          _iterator35.s();
+          _iterator36.s();
         case 85:
-          if ((_step35 = _iterator35.n()).done) {
+          if ((_step36 = _iterator36.n()).done) {
             _context158.next = 92;
             break;
           }
@@ -25983,10 +25983,10 @@ function _buildEmartInvoiceWorkbook() {
         case 94:
           _context158.prev = 94;
           _context158.t8 = _context158["catch"](82);
-          _iterator35.e(_context158.t8);
+          _iterator36.e(_context158.t8);
         case 97:
           _context158.prev = 97;
-          _iterator35.f();
+          _iterator36.f();
           return _context158.finish(97);
         case 100:
           _context158.next = 79;
@@ -26053,7 +26053,7 @@ function _buildEmartInvoiceWorkbook() {
           return tpl.zip.file("[Content_Types].xml").async("string");
         case 110:
           ct = _context158.sent;
-          _iterator36 = _createForOfIteratorHelper(tpl.sheets.filter(function (x) {
+          _iterator37 = _createForOfIteratorHelper(tpl.sheets.filter(function (x) {
             return !keep.has(x.name);
           }));
           _context158.prev = 112;
@@ -26062,7 +26062,7 @@ function _buildEmartInvoiceWorkbook() {
             return _regeneratorRuntime().wrap(function _loop29$(_context157) {
               while (1) switch (_context157.prev = _context157.next) {
                 case 0:
-                  sh = _step36.value;
+                  sh = _step37.value;
                   relPath = sh.path.replace("worksheets/", "worksheets/_rels/") + ".rels";
                   if (!tpl.zip.file(relPath)) {
                     _context157.next = 11;
@@ -26097,9 +26097,9 @@ function _buildEmartInvoiceWorkbook() {
               }
             }, _loop29);
           });
-          _iterator36.s();
+          _iterator37.s();
         case 115:
-          if ((_step36 = _iterator36.n()).done) {
+          if ((_step37 = _iterator37.n()).done) {
             _context158.next = 119;
             break;
           }
@@ -26113,10 +26113,10 @@ function _buildEmartInvoiceWorkbook() {
         case 121:
           _context158.prev = 121;
           _context158.t10 = _context158["catch"](112);
-          _iterator36.e(_context158.t10);
+          _iterator37.e(_context158.t10);
         case 124:
           _context158.prev = 124;
-          _iterator36.f();
+          _iterator37.f();
           return _context158.finish(124);
         case 127:
           tpl.sheets = tpl.sheets.filter(function (x) {
@@ -29094,7 +29094,7 @@ function migrateEmdeliShiftOnce(_x156) {
 }
 function _migrateEmdeliShiftOnce() {
   _migrateEmdeliShiftOnce = _asyncToGenerator(_regeneratorRuntime().mark(function _callee156(authToken) {
-    var FLAG, f, now, months, read, put, src, _i19, _months, m, entries, out, outOf, _iterator38, _step38, _m3, v, dates, _iterator39, _step39, d, raw;
+    var FLAG, f, now, months, read, put, src, _i19, _months, m, entries, out, outOf, _iterator39, _step39, _m3, v, dates, _iterator40, _step40, d, raw;
     return _regeneratorRuntime().wrap(function _callee156$(_context169) {
       while (1) switch (_context169.prev = _context169.next) {
         case 0:
@@ -29141,7 +29141,7 @@ function _migrateEmdeliShiftOnce() {
                 }
               }, _callee155, null, [[0, 7]]);
             }));
-            return function read(_x236) {
+            return function read(_x237) {
               return _ref420.apply(this, arguments);
             };
           }();
@@ -29219,15 +29219,15 @@ function _migrateEmdeliShiftOnce() {
             });
             if (meta) o.meta[nd] = meta;
           });
-          _iterator38 = _createForOfIteratorHelper(new Set([].concat(months, _toConsumableArray(Object.keys(out)))));
+          _iterator39 = _createForOfIteratorHelper(new Set([].concat(months, _toConsumableArray(Object.keys(out)))));
           _context169.prev = 36;
-          _iterator38.s();
+          _iterator39.s();
         case 38:
-          if ((_step38 = _iterator38.n()).done) {
+          if ((_step39 = _iterator39.n()).done) {
             _context169.next = 46;
             break;
           }
-          _m3 = _step38.value;
+          _m3 = _step39.value;
           v = out[_m3] || {
             sups: [],
             days: {},
@@ -29246,24 +29246,24 @@ function _migrateEmdeliShiftOnce() {
         case 48:
           _context169.prev = 48;
           _context169.t1 = _context169["catch"](36);
-          _iterator38.e(_context169.t1);
+          _iterator39.e(_context169.t1);
         case 51:
           _context169.prev = 51;
-          _iterator38.f();
+          _iterator39.f();
           return _context169.finish(51);
         case 54:
           dates = entries.map(function (x) {
             return x[0];
           }).sort().reverse();
-          _iterator39 = _createForOfIteratorHelper(dates);
+          _iterator40 = _createForOfIteratorHelper(dates);
           _context169.prev = 56;
-          _iterator39.s();
+          _iterator40.s();
         case 58:
-          if ((_step39 = _iterator39.n()).done) {
+          if ((_step40 = _iterator40.n()).done) {
             _context169.next = 71;
             break;
           }
-          d = _step39.value;
+          d = _step40.value;
           _context169.next = 62;
           return read(emdeliRawKey(d));
         case 62:
@@ -29291,10 +29291,10 @@ function _migrateEmdeliShiftOnce() {
         case 73:
           _context169.prev = 73;
           _context169.t2 = _context169["catch"](56);
-          _iterator39.e(_context169.t2);
+          _iterator40.e(_context169.t2);
         case 76:
           _context169.prev = 76;
-          _iterator39.f();
+          _iterator40.f();
           return _context169.finish(76);
         case 79:
           return _context169.abrupt("return", true);
@@ -34860,7 +34860,7 @@ function buildUploadReport(_x182) {
 }
 function _buildUploadReport() {
   _buildUploadReport = _asyncToGenerator(_regeneratorRuntime().mark(function _callee161(_ref264) {
-    var channel, newOrders, prevOrders, _ref264$dupLines, dupLines, _ref264$skipped, skipped, unmatchedSkus, label, dates, allOrders, tplSupK, newSv, prevDates, items, push, _iterator40, _step40, _loop30, counts;
+    var channel, newOrders, prevOrders, _ref264$dupLines, dupLines, _ref264$skipped, skipped, unmatchedSkus, label, dates, allOrders, tplSupK, newSv, prevDates, items, push, _iterator41, _step41, _loop30, counts;
     return _regeneratorRuntime().wrap(function _callee161$(_context175) {
       while (1) switch (_context175.prev = _context175.next) {
         case 0:
@@ -34899,14 +34899,14 @@ function _buildUploadReport() {
               note: note
             });
           };
-          _iterator40 = _createForOfIteratorHelper(dates);
+          _iterator41 = _createForOfIteratorHelper(dates);
           _context175.prev = 10;
           _loop30 = _regeneratorRuntime().mark(function _loop30() {
             var date, dayAll, dayNew, products, bySku, _agg, _prev, todayNames, kept, frozen, sevenFrz, bgfCh, bgfFrz, seven, chKey, cfg, tpl, orderCfg, emInfo, pickCfgNow, supOf, rowsOf, dayRows, vendorHasPivot, hasPivotFor, canCloneVendor, firstByName, oldNew, agg, prev, _todayNames, seenPrev;
             return _regeneratorRuntime().wrap(function _loop30$(_context174) {
               while (1) switch (_context174.prev = _context174.next) {
                 case 0:
-                  date = _step40.value;
+                  date = _step41.value;
                   dayAll = allOrders.filter(function (o) {
                     return o.createdAt === date;
                   });
@@ -35171,9 +35171,9 @@ function _buildUploadReport() {
               }
             }, _loop30, null, [[21, 55]]);
           });
-          _iterator40.s();
+          _iterator41.s();
         case 13:
-          if ((_step40 = _iterator40.n()).done) {
+          if ((_step41 = _iterator41.n()).done) {
             _context175.next = 19;
             break;
           }
@@ -35193,10 +35193,10 @@ function _buildUploadReport() {
         case 21:
           _context175.prev = 21;
           _context175.t1 = _context175["catch"](10);
-          _iterator40.e(_context175.t1);
+          _iterator41.e(_context175.t1);
         case 24:
           _context175.prev = 24;
-          _iterator40.f();
+          _iterator41.f();
           return _context175.finish(24);
         case 27:
           counts = {};
@@ -35853,7 +35853,14 @@ function BrandOrderSettingsModal(_ref266) {
         fontWeight: detNames.includes(n) ? 600 : 500,
         color: detNames.includes(n) ? T.ink : T.inkSoft
       }
-    }, n), React.createElement("button", {
+    }, n, detNames.includes(n) && React.createElement("span", {
+      style: {
+        marginLeft: 6,
+        fontSize: 11,
+        color: T.teal,
+        fontWeight: 600
+      }
+    }, "\uBC1C\uC8FC \uC788\uC74C")), React.createElement("button", {
       style: rowBtn,
       onClick: function onClick() {
         return moveProd(i, 0);
@@ -45844,6 +45851,39 @@ function pyeonsuDangchakExtras(products) {
   });
   return _toConsumableArray(m.values());
 }
+function pyeonsuOldExtras(extras, date, history) {
+  var old = new Set();
+  if (!extras.length || !Array.isArray(history)) return old;
+  var want = new Set(extras.map(function (x) {
+    return pyeonsuNorm(x.label);
+  }));
+  var earlier = history.filter(function (g) {
+    return g && g.date && g.date < date && daysBetween(g.date, date) >= 2;
+  }).sort(function (a, b) {
+    return a.date < b.date ? 1 : -1;
+  });
+  var _iterator22 = _createForOfIteratorHelper(earlier),
+    _step22;
+  try {
+    for (_iterator22.s(); !(_step22 = _iterator22.n()).done;) {
+      var g = _step22.value;
+      if (_toConsumableArray(want).every(function (k) {
+        return old.has(k);
+      })) break;
+      try {
+        pyeonsuDangchakExtras(buildProductsForDate(g.orders, g.date)).forEach(function (x) {
+          var k = pyeonsuNorm(x.label);
+          if (want.has(k)) old.add(k);
+        });
+      } catch (e) {}
+    }
+  } catch (err) {
+    _iterator22.e(err);
+  } finally {
+    _iterator22.f();
+  }
+  return old;
+}
 function pyeonsuInsertRows(ws, at, n, lastRow) {
   var cp = function cp(o) {
     return JSON.parse(JSON.stringify(o || {}));
@@ -45886,12 +45926,12 @@ function pyeonsuInsertRows(ws, at, n, lastRow) {
     return pre + (Number(d) + n);
   });
 }
-function downloadPyeonsuList(_x201, _x202, _x203) {
+function downloadPyeonsuList(_x201, _x202, _x203, _x204) {
   return _downloadPyeonsuList.apply(this, arguments);
 }
 function _downloadPyeonsuList() {
-  _downloadPyeonsuList = _asyncToGenerator(_regeneratorRuntime().mark(function _callee164(ordersForDate, date, setBusy) {
-    var products, counts, bin, bytes, i, _workbook, ws, _date$split$map9, _date$split$map10, y, m, d, a1, center, extras, lastDk, lastAll, buffer, blob, url, a;
+  _downloadPyeonsuList = _asyncToGenerator(_regeneratorRuntime().mark(function _callee164(ordersForDate, date, setBusy, history) {
+    var products, counts, bin, bytes, i, _workbook, ws, _date$split$map9, _date$split$map10, y, m, d, a1, center, extras, oldExtra, lastDk, lastAll, buffer, blob, url, a;
     return _regeneratorRuntime().wrap(function _callee164$(_context178) {
       while (1) switch (_context178.prev = _context178.next) {
         case 0:
@@ -45928,6 +45968,7 @@ function _downloadPyeonsuList() {
             ws.getCell("F".concat(row)).value = null;
           });
           extras = pyeonsuDangchakExtras(products);
+          oldExtra = pyeonsuOldExtras(extras, date, history);
           if (extras.length) {
             lastDk = Math.max.apply(Math, _toConsumableArray(PYEONSU_DANGCHAK_ROWS.map(function (x) {
               return x.row;
@@ -45949,13 +45990,13 @@ function _downloadPyeonsuList() {
               c.value = x.n;
               c.alignment = center;
               c.numFmt = "0";
-              ws.getCell("F".concat(r)).value = "목록에 없던 당착 공급사";
+              ws.getCell("F".concat(r)).value = oldExtra.has(pyeonsuNorm(x.label)) ? null : "목록에 없던 당착 공급사";
               counts["extra:" + x.label] = x.n;
             });
           }
-          _context178.next = 22;
+          _context178.next = 23;
           return _workbook.xlsx.writeBuffer();
-        case 22:
+        case 23:
           buffer = _context178.sent;
           blob = new Blob([buffer], {
             type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -45969,15 +46010,15 @@ function _downloadPyeonsuList() {
           document.body.removeChild(a);
           URL.revokeObjectURL(url);
           return _context178.abrupt("return", counts);
-        case 33:
-          _context178.prev = 33;
+        case 34:
+          _context178.prev = 34;
           if (setBusy) setBusy(false);
-          return _context178.finish(33);
-        case 36:
+          return _context178.finish(34);
+        case 37:
         case "end":
           return _context178.stop();
       }
-    }, _callee164, null, [[1,, 33, 36]]);
+    }, _callee164, null, [[1,, 34, 37]]);
   }));
   return _downloadPyeonsuList.apply(this, arguments);
 }
@@ -45996,7 +46037,7 @@ function emartPyeonsuKeys(label) {
   if (hit) return hit.keys;
   return [t.replace(/\(.*$/, "")].filter(Boolean);
 }
-function downloadEmartPyeonsuList(_x204, _x205, _x206) {
+function downloadEmartPyeonsuList(_x205, _x206, _x207) {
   return _downloadEmartPyeonsuList.apply(this, arguments);
 }
 function _downloadEmartPyeonsuList() {
@@ -46187,7 +46228,7 @@ function _downloadEmartPyeonsuList() {
   }));
   return _downloadEmartPyeonsuList.apply(this, arguments);
 }
-function downloadOrderInfoExcel(_x207, _x208, _x209, _x210) {
+function downloadOrderInfoExcel(_x208, _x209, _x210, _x211) {
   return _downloadOrderInfoExcel.apply(this, arguments);
 }
 function _downloadOrderInfoExcel() {
@@ -46530,11 +46571,11 @@ function isDcProduct(name) {
 }
 function dcGroupOfBase(name) {
   var n = String(name || "").replace(/\n/g, "").trim();
-  var _iterator22 = _createForOfIteratorHelper(DC_VENDOR_GROUPS),
-    _step22;
+  var _iterator23 = _createForOfIteratorHelper(DC_VENDOR_GROUPS),
+    _step23;
   try {
-    for (_iterator22.s(); !(_step22 = _iterator22.n()).done;) {
-      var g = _step22.value;
+    for (_iterator23.s(); !(_step23 = _iterator23.n()).done;) {
+      var g = _step23.value;
       var idx = g.prefixes.findIndex(function (p) {
         return n.startsWith(p);
       });
@@ -46544,9 +46585,9 @@ function dcGroupOfBase(name) {
       };
     }
   } catch (err) {
-    _iterator22.e(err);
+    _iterator23.e(err);
   } finally {
-    _iterator22.f();
+    _iterator23.f();
   }
   return null;
 }
@@ -47606,7 +47647,7 @@ function addInvoiceSummarySheet(workbook, data, date, part, usedNames) {
   ws.getColumn(1).width = 34;
   for (var _c12 = 2; _c12 <= totalCol; _c12++) ws.getColumn(_c12).width = 16;
 }
-function downloadSupplierInvoicePart(_x211, _x212, _x213, _x214, _x215) {
+function downloadSupplierInvoicePart(_x212, _x213, _x214, _x215, _x216) {
   return _downloadSupplierInvoicePart.apply(this, arguments);
 }
 function _downloadSupplierInvoicePart() {
@@ -47737,7 +47778,7 @@ function PickingProductSettingModal(_ref325) {
   var sameDk = function sameDk(a, b) {
     return !a && !b || a && b && a.style === b.style && (a.style === "full" || String(a.group) === String(b.group) && _toConsumableArray(a.regions || []).sort().join() === _toConsumableArray(b.regions || []).sort().join());
   };
-  function save(_x216, _x217) {
+  function save(_x217, _x218) {
     return _save10.apply(this, arguments);
   }
   function _save10() {
@@ -48953,7 +48994,7 @@ function PickingOrderSettings(_ref329) {
   var supplierList = [].concat(_toConsumableArray(baseList), _toConsumableArray(extra)).filter(function (k) {
     return !hiddenCfg.suppliers.includes(k);
   });
-  function hideOrRestore(_x218) {
+  function hideOrRestore(_x219) {
     return _hideOrRestore.apply(this, arguments);
   }
   function _hideOrRestore() {
@@ -49448,7 +49489,14 @@ function PickingOrderSettings(_ref329) {
         fontWeight: today ? 600 : 500,
         color: today ? T.ink : T.inkSoft
       }
-    }, n, !today && React.createElement("span", {
+    }, n, today && React.createElement("span", {
+      style: {
+        marginLeft: 6,
+        fontSize: 11,
+        color: T.teal,
+        fontWeight: 600
+      }
+    }, "\uBC1C\uC8FC \uC788\uC74C"), !today && React.createElement("span", {
       style: {
         marginLeft: 6,
         fontSize: 11
@@ -49759,7 +49807,7 @@ function PickingInspection(_ref333) {
           }
         }, _callee104);
       }));
-      return function (_x219, _x220, _x221, _x222) {
+      return function (_x220, _x221, _x222, _x223) {
         return _ref334.apply(this, arguments);
       };
     }();
@@ -50649,7 +50697,7 @@ function InvoiceSettingsModal(_ref340) {
   var products = allProducts.filter(function (pr) {
     return !(hiddenCfg.products[selKey] || []).includes(pr.name);
   });
-  function hideOrRestore(_x223) {
+  function hideOrRestore(_x224) {
     return _hideOrRestore2.apply(this, arguments);
   }
   function _hideOrRestore2() {
@@ -50831,7 +50879,7 @@ function InvoiceSettingsModal(_ref340) {
       f.products[name][field] = v;
     });
   };
-  function persist(_x224) {
+  function persist(_x225) {
     return _persist.apply(this, arguments);
   }
   function _persist() {
@@ -50913,11 +50961,11 @@ function InvoiceSettingsModal(_ref340) {
     if (Object.keys(info).length) entry.info = info;
     {
       var regions = {};
-      var _iterator23 = _createForOfIteratorHelper(invoiceSettingsParts(sel, products)),
-        _step23;
+      var _iterator24 = _createForOfIteratorHelper(invoiceSettingsParts(sel, products)),
+        _step24;
       try {
         var _loop13 = function _loop13() {
-            var p = _step23.value;
+            var p = _step24.value;
             var r = form.regions[p];
             if (r.mode === "selected" && r.codes.length === 0) return {
               v: setMsg("".concat(INV_PART_LABEL[p], " \uBC1C\uD589 \uC9C0\uC5ED\uC744 \uD558\uB098 \uC774\uC0C1 \uACE0\uB974\uAC70\uB098 \"\uBC1C\uC8FC \uC788\uB294 \uC9C0\uC5ED \uC804\uBD80\"\uB85C \uBC14\uAFD4\uC8FC\uC138\uC694."))
@@ -50937,24 +50985,24 @@ function InvoiceSettingsModal(_ref340) {
             };
           },
           _ret5;
-        for (_iterator23.s(); !(_step23 = _iterator23.n()).done;) {
+        for (_iterator24.s(); !(_step24 = _iterator24.n()).done;) {
           _ret5 = _loop13();
           if (_ret5) return _ret5.v;
         }
       } catch (err) {
-        _iterator23.e(err);
+        _iterator24.e(err);
       } finally {
-        _iterator23.f();
+        _iterator24.f();
       }
       if (Object.keys(regions).length) entry.regions = regions;
     }
     var prodOut = {};
-    var _iterator24 = _createForOfIteratorHelper(products),
-      _step24;
+    var _iterator25 = _createForOfIteratorHelper(products),
+      _step25;
     try {
-      for (_iterator24.s(); !(_step24 = _iterator24.n()).done;) {
+      for (_iterator25.s(); !(_step25 = _iterator25.n()).done;) {
         var _v$packQty4, _v$expiryDays4;
-        var pr = _step24.value;
+        var pr = _step25.value;
         var v = form.products[pr.name];
         if (!v) continue;
         var o = {};
@@ -50973,9 +51021,9 @@ function InvoiceSettingsModal(_ref340) {
         if (Object.keys(o).length) prodOut[pr.name] = o;
       }
     } catch (err) {
-      _iterator24.e(err);
+      _iterator25.e(err);
     } finally {
-      _iterator24.f();
+      _iterator25.f();
     }
     if (Object.keys(prodOut).length) entry.products = prodOut;
     persist(entry);
@@ -51957,7 +52005,7 @@ function InvoiceView(_ref346) {
       excluded: []
     };
   }, [invoiceProducts, activeInvoiceSupplier]);
-  function handleGenerateInvoicePart(_x225) {
+  function handleGenerateInvoicePart(_x226) {
     return _handleGenerateInvoicePart.apply(this, arguments);
   }
   function _handleGenerateInvoicePart() {
@@ -52101,7 +52149,7 @@ function InvoiceView(_ref346) {
           }
         }, _callee110);
       }));
-      return function (_x226, _x227) {
+      return function (_x227, _x228) {
         return _ref349.apply(this, arguments);
       };
     }()),
@@ -53423,7 +53471,7 @@ function ProductInfoPage(_ref358) {
     _useState744 = _slicedToArray(_useState743, 2),
     pageMsg = _useState744[0],
     setPageMsg = _useState744[1];
-  function updateStatus(_x228, _x229, _x230) {
+  function updateStatus(_x229, _x230, _x231) {
     return _updateStatus.apply(this, arguments);
   }
   function _updateStatus() {
@@ -53546,7 +53594,7 @@ function ProductInfoPage(_ref358) {
   var supTargets = supplier === "all" ? [] : rows.filter(function (r) {
     return r.brand === "GS" && r.supplier === supplier && r.deleted === showDeleted;
   });
-  function bulkSupplier(_x231) {
+  function bulkSupplier(_x232) {
     return _bulkSupplier2.apply(this, arguments);
   }
   function _bulkSupplier2() {
@@ -53965,7 +54013,7 @@ function ProductInfoModal(_ref359) {
       return window.removeEventListener("keydown", onKey);
     };
   }, []);
-  function persist(_x232) {
+  function persist(_x233) {
     return _persist2.apply(this, arguments);
   }
   function _persist2() {
@@ -54824,7 +54872,7 @@ function ProductMaster(_ref362) {
   var inBrand = items.filter(function (i) {
     return inTab(i, brandFilter) && (showDelItems ? isGone(i, brandFilter) : !isGone(i, brandFilter));
   });
-  function excludeItem(_x233) {
+  function excludeItem(_x234) {
     return _excludeItem.apply(this, arguments);
   }
   function _excludeItem() {
@@ -54919,7 +54967,7 @@ function ProductMaster(_ref362) {
     }));
     return _excludeItem.apply(this, arguments);
   }
-  function restoreItem(_x234) {
+  function restoreItem(_x235) {
     return _restoreItem.apply(this, arguments);
   }
   function _restoreItem() {
