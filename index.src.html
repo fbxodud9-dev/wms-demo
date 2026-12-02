@@ -10513,7 +10513,11 @@ function matchEmartProduct(tpl, name, code) {
   // 단, "(사전예약)"·"증정"·"기획"처럼 다른 상품이라는 표시가 이 상품명에만 붙어 있으면 기존 상품 시트에 합치지 않음
   //   (2026-10-18 그린)더빅클래식불고기버거2편(사전예약) - 상품코드도 다른 별개 상품인데 일반 상품 시트에 합쳐져 엑셀에 따로 안 나왔음)
   const distinctOk = (p) => !regular || !EMART_DISTINCT_RE.test(name || "") || p.keys.some((k) => EMART_DISTINCT_RE.test(k));
-  hit = tpl.products.find((p) => p.keys.some((k) => k.length >= 8 && (n.startsWith(k) || k.startsWith(n))) && distinctOk(p));
+  // 앞부분 일치: 시트 이름이 31자에서 잘린 경우(길이 28 이상)는 그대로 허용. 짧은 이름은 뒤에 붙은 게 용량·입수·편 같은 표기일 때만
+  //   (2026-12-02 참조은)생초코파이고구마 신제품이 참조은)생초코파이 시트에 합쳐지던 문제 - 맛 이름이 붙은 건 다른 상품)
+  const tailOk = (rest) => /^[\s\d.,x×*/+\-]*(g|kg|ml|l|ea|입|개|팩|p|pcs|편|g\d+입|ml\d+입)?[\s\d.,x×*/+\-]*$/i.test(rest);
+  const prefixOk = (k) => k.length >= 8 && ((n.startsWith(k) && (k.length >= 28 || tailOk(n.slice(k.length)))) || (k.startsWith(n) && (n.length >= 28 || tailOk(k.slice(n.length)))));
+  hit = tpl.products.find((p) => p.keys.some(prefixOk) && distinctOk(p));
   if (hit || !regular) return hit || null;
   // 느슨한 비교 (딱 한 상품만 맞을 때만): 괄호·기호 무시 → 브랜드 접두어까지 무시
   const one = (f) => {
@@ -16945,8 +16949,15 @@ const centerOrderOf = (cfg, names) => {
   return Array.isArray(cfg.all) && cfg.all.length ? cfg.all : null;
 };
 // 센터 순서 설정 창: 범위(전체 상품 / 상품 하나) + 센터 목록 ▲▼ (권역 합계 줄은 고정 칸막이)
-function CenterOrderModal({ pv, tplInfo, productNames, productList = [], authToken, onClose }) {
+function CenterOrderModal({ pv, tplInfo, productNames, productList = [], newNames = null, authToken, onClose }) {
+  const NEW_GROUP = "🆕 신제품 (원본 피킹지에 아직 없는 상품)";
+  const pivotKey = (pv0) => String(pv0 || "").replace(/^[★☆]\s*/, "").replace(/\s*피벗.*$/, "").replace(/\(.*$/, "").trim();
   const saved = useSetting(pv.centerOrderKey, authToken) || {};
+  // 상품 하나만 센터 빼기 (✕): 피킹지 설정(지역 빼기)과 같은 저장소 - 그 상품 시트에서 그 센터 수량이 빠져요
+  const pickKey = (pv.pick && pv.pick.pickKey) || null;
+  const codeOfL = (pv.pick && pv.pick.codeOf) || ((l) => String(l).trim());
+  const pickSaved = useSetting(pickKey || "pick_settings_none", authToken);
+  const [rmDraft, setRmDraft] = useState(null);
   const [scope, setScope] = useState("all");
   const [list, setList] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -16954,7 +16965,13 @@ function CenterOrderModal({ pv, tplInfo, productNames, productList = [], authTok
   // 기준 줄 모양: 상품이면 그 상품 시트, 전체면 원본 첫 상품 시트
   const baseRows = useMemo(() => {
     if (!tplInfo) return [];
-    const tp = scope !== "all" ? matchEmartProduct(tplInfo, scope) : null;
+    let tp = scope !== "all" ? matchEmartProduct(tplInfo, scope) : null;
+    // 신제품(원본에 시트 없음): 같은 공급사의 원본 상품 시트 모양을 기준으로 (피킹지에서도 같은 공급사 시트를 복사해 만들어요)
+    if (!tp && scope !== "all") {
+      const pl = productList.find((p) => p.name === scope);
+      const v = pivotKey(pl && pl.vendor).replace(/\s/g, "");
+      if (v) tp = tplInfo.products.find((x) => { const k = pivotKey(x.pivot).replace(/\s/g, ""); return k && (k.includes(v) || v.includes(k)); }) || null;
+    }
     const cnt = (x) => (x.regionRows || []).filter((r) => !r.subtotal).length;
     const p = tp || tplInfo.products.reduce((m, x) => (cnt(x) > (m ? cnt(m) : 0) ? x : m), null) || tplInfo.products[0]; // 전체: 센터 줄이 가장 많은 시트 기준
     return (p && p.regionRows) || [];
@@ -16964,7 +16981,19 @@ function CenterOrderModal({ pv, tplInfo, productNames, productList = [], authTok
     const want = scope === "all" ? saved.all : (saved.products || {})[scope] || saved.all;
     return centerOrderApply(baseLabels, want, rrBlocks(baseRows));
   }, [baseRows, saved, scope]); // eslint-disable-line
-  useEffect(() => setList(null), [scope]);
+  useEffect(() => (setList(null), setRmDraft(null)), [scope]);
+  const tpScope = scope !== "all" && tplInfo ? matchEmartProduct(tplInfo, scope) : null;
+  const pKey = scope === "all" || !pickKey ? null : tpScope ? tpScope.sheet : "new:" + scope;
+  const savedRm = pKey ? ((((pickSaved && pickSaved.products) || {})[pKey] || {}).remove || []).map(String) : [];
+  const rmCodes = rmDraft || savedRm;
+  const rmChanged = !!rmDraft && [...rmDraft].sort().join("|") !== [...savedRm].sort().join("|");
+  const isRm = (l) => rmCodes.includes(codeOfL(l));
+  const toggleRm = (l) => {
+    const c = codeOfL(l);
+    if (!isRm(l) && !window.confirm(`${scope}\n이 상품만 ${l} 센터를 뺄까요?\n저장하면 이 상품 피킹지에서 ${l} 센터 수량이 빠져요 (다른 상품은 그대로). 다시 [복구]할 수 있어요.`)) return;
+    setRmDraft(isRm(l) ? rmCodes.filter((x) => x !== c) : [...rmCodes, c]);
+    setMsg("");
+  };
   const labels = list || cur;
   const shortOf = (l) => (baseRows.find((r) => r.label === l) || {}).short || l;
   const changed = labels.some((l, i) => l !== baseLabels[i]);
@@ -17004,6 +17033,7 @@ function CenterOrderModal({ pv, tplInfo, productNames, productList = [], authTok
   // 공급사별로 묶어서 보여줌 (오늘 발주 공급사 → 없으면 원본 피킹지 피벗 이름)
   const vendorOfName = new Map(productList.map((p) => [p.name, p.vendor]));
   const vendorOf = (n) => {
+    if (newNames && newNames.has(n) && !(saved.products || {})[n]) return NEW_GROUP;
     if (vendorOfName.has(n)) return vendorOfName.get(n) || "기타";
     const tp = tplInfo ? matchEmartProduct(tplInfo, n) : null;
     return tp ? String(tp.pivot).replace(/^[★☆]\s*/, "").replace(/\s*피벗.*$/, "").trim() || "기타" : "기타";
@@ -17015,7 +17045,7 @@ function CenterOrderModal({ pv, tplInfo, productNames, productList = [], authTok
     if (!g) groups.push((g = { vendor: v, names: [] }));
     g.names.push(n);
   });
-  groups.sort((a, b) => a.vendor.localeCompare(b.vendor, "ko"));
+  groups.sort((a, b) => (a.vendor === NEW_GROUP ? -1 : b.vendor === NEW_GROUP ? 1 : a.vendor.localeCompare(b.vendor, "ko")));
   return (
     <BrandModalFrame title={`센터 순서 설정 · ${pv.label}`} sub="센터 줄 자리를 바꿔요. 수량은 센터를 그대로 따라가요 (이름만 바뀌는 일 없음). 권역 합계 줄은 그대로고, 합계는 바뀐 자리 기준으로 다시 계산돼요." onClose={onClose} maxWidth={720} height="86vh">
       <div style={{ padding: "12px 20px", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", borderBottom: `1px solid ${T.border}` }}>
@@ -17043,6 +17073,57 @@ function CenterOrderModal({ pv, tplInfo, productNames, productList = [], authTok
         {!tplInfo ? (
           <div style={{ color: T.inkSoft }}>피킹지 원본 읽는 중...</div>
         ) : (
+          (() => {
+            // 꾹 눌러 끌어서 옮기기 (2026-12-02). 권역 합계 줄은 고정 칸막이 - 센터는 같은 권역 안에서만
+            const SUB = "§합계:";
+            const items = rows.map((r, i) => (r.sub ? SUB + i : r.label));
+            const blockOf = (arr, x) => arr.slice(0, arr.indexOf(x)).filter((y) => String(y).startsWith(SUB)).length;
+            const onDrag = (a) => {
+              const subs = (arr) => arr.filter((y) => String(y).startsWith(SUB)).join();
+              if (subs(a) !== subs(items) || labels.some((x) => blockOf(a, x) !== blockOf(items, x))) {
+                setMsg("센터는 같은 권역(합계 줄 사이) 안에서만 옮길 수 있어요.");
+                return;
+              }
+              setMsg("");
+              setList(a.filter((y) => !String(y).startsWith(SUB)));
+            };
+            return (
+              <GsDragList
+                items={items}
+                onChange={onDrag}
+                renderItem={(it) => {
+                  if (String(it).startsWith(SUB)) {
+                    const r = rows[Number(String(it).slice(SUB.length))];
+                    return <span style={{ display: "block", fontWeight: 800, background: "#D9D9D9", margin: "-4px -8px", padding: "6px 10px", borderRadius: 6 }}>{r.label} (고정)</span>;
+                  }
+                  const r = rows.find((x) => x.label === it) || {};
+                  const off = scope !== "all" && pickKey && isRm(it);
+                  return (
+                    <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span style={{ width: 22, fontSize: 11.5, color: T.inkSoft, fontFamily: "'JetBrains Mono', monospace" }}>{(r.idx ?? 0) + 1}</span>
+                      <span style={{ flex: 1, fontWeight: 600, textDecoration: off ? "line-through" : "none", color: off ? T.inkSoft : T.ink, background: r.label !== r.orig ? "#FCF1DD" : "transparent", borderRadius: 4, padding: "1px 4px" }}>
+                        {it} <span style={{ color: T.inkSoft, fontWeight: 400 }}>({shortOf(it)})</span>
+                        {r.label !== r.orig && <span style={{ fontSize: 11, color: T.amberDeep, marginLeft: 6 }}>원래 자리: {shortOf(r.orig)}</span>}
+                        {off && <span style={{ fontSize: 11, color: T.danger, fontWeight: 700, marginLeft: 6, textDecoration: "none", display: "inline-block" }}>이 상품만 빠짐</span>}
+                      </span>
+                      {scope !== "all" && pickKey && (
+                        <button
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onClick={(e) => (e.stopPropagation(), toggleRm(it))}
+                          title={off ? "이 상품에 다시 넣기" : "이 상품만 이 센터 빼기"}
+                          style={{ ...smallBtnStyle, padding: "1px 8px", fontSize: 12, fontWeight: 700, color: off ? T.teal : T.danger, borderColor: off ? T.teal : T.danger + "66" }}
+                        >
+                          {off ? "↺ 복구" : "✕"}
+                        </button>
+                      )}
+                    </span>
+                  );
+                }}
+              />
+            );
+          })()
+        )}
+        {false && tplInfo && (
           rows.map((r, i) =>
             r.sub ? (
               <div key={"s" + i} style={{ fontSize: 11.5, fontWeight: 700, color: T.inkSoft, padding: "6px 8px", margin: "4px 0 8px", borderBottom: `2px solid ${T.border}` }}>
@@ -17075,7 +17156,32 @@ function CenterOrderModal({ pv, tplInfo, productNames, productList = [], authTok
         >
           {scope === "all" ? "원본 순서로" : "전체 설정 따라가기"}
         </button>
-        <button onClick={() => save(labels)} disabled={busy || (!list && !(scope !== "all" && !hasOwn && changed))} className="primary-btn" style={{ ...primaryBtnStyle, opacity: busy || !list ? 0.7 : 1 }}>
+        <button
+          onClick={async () => {
+            if (list || (scope !== "all" && !hasOwn && changed)) await save(labels);
+            if (rmChanged) {
+              setBusy(true);
+              const r = await updateSetting(pickKey, authToken, (v) => {
+                const products = { ...((v && v.products) || {}) };
+                const c = { ...(products[pKey] || {}) };
+                if (rmDraft.length) c.remove = [...rmDraft];
+                else delete c.remove;
+                if (Object.keys(c).length) products[pKey] = c;
+                else delete products[pKey];
+                return { ...(v || {}), products };
+              });
+              setBusy(false);
+              if (r && r.ok === false) setMsg(`저장하지 못했어요: ${r.error || "오류"}`);
+              else {
+                setRmDraft(null);
+                setMsg("저장했어요. 다음 피킹지 다운로드부터 이 순서로 나가요.");
+              }
+            }
+          }}
+          disabled={busy || (!list && !(scope !== "all" && !hasOwn && changed) && !rmChanged)}
+          className="primary-btn"
+          style={{ ...primaryBtnStyle, opacity: busy || (!list && !rmChanged) ? 0.7 : 1 }}
+        >
           {busy ? "저장 중..." : "저장"}
         </button>
       </div>
@@ -22191,13 +22297,17 @@ function TplCenterSettingsModal({ mode, brand, label, orders = [], invInfo = nul
               </div>
             ) : (
               <>
-                <div style={{ fontSize: 12.5, color: T.inkSoft, marginBottom: 8 }}>
-                  ⠿ 를 꾹 눌러 끌어서 옮기거나 ▲▼로 옮겨요.{isPick ? " 권역 합계 줄은 원본 자리 그대로 있고, 센터 줄만 순서가 바뀌어요 (전체 상품 공통)." : ""}
-                  {isPick && coKey && tplInfo && (
-                    <button onClick={() => setShowOne(true)} style={{ ...smallBtnStyle, padding: "2px 9px", fontSize: 12, marginLeft: 8 }}>
+                {isPick && coKey && tplInfo && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10, padding: "10px 12px", borderRadius: 10, background: "#EEF7F3", border: `1px solid ${T.teal}55` }}>
+                    <span style={{ fontSize: 13, fontWeight: 700, color: T.tealDeep }}>아래 순서는 <u>전체 상품 공통</u>이에요.</span>
+                    <span style={{ fontSize: 12.5, color: T.inkSoft }}>상품 하나(신제품 포함)만 다르게 하려면 →</span>
+                    <button onClick={() => setShowOne(true)} style={{ ...smallBtnStyle, padding: "6px 12px", fontSize: 13, fontWeight: 700, color: "#fff", background: T.teal, borderColor: T.teal }}>
                       상품 하나만 따로 순서 정하기
                     </button>
-                  )}
+                  </div>
+                )}
+                <div style={{ fontSize: 12.5, color: T.inkSoft, marginBottom: 8 }}>
+                  ⠿ 를 꾹 눌러 끌어서 옮기거나 ▲▼로 옮겨요.{isPick ? " 권역 합계 줄은 원본 자리 그대로 있고, 센터 줄만 순서가 바뀌어요 (전체 상품 공통)." : ""}
                   {isPick && coKey && savedCO && Array.isArray(savedCO.all) && savedCO.all.length > 0 && (
                     <button
                       onClick={async () => {
@@ -22334,7 +22444,23 @@ function TplCenterSettingsModal({ mode, brand, label, orders = [], invInfo = nul
       </div>
       {showOne && pickCfg && tplInfo && (
         <div onMouseDown={(e) => e.stopPropagation()}>
-          <CenterOrderModal pv={pickCfg} tplInfo={tplInfo} productNames={(tplInfo.products || []).map((x) => frozenTitleOf(x))} productList={(tplInfo.products || []).map((x) => ({ name: frozenTitleOf(x), vendor: x.pivot }))} authToken={authToken} onClose={() => setShowOne(false)} />
+          {(() => {
+            // 원본 피킹지에 시트가 있는 상품 + 최근 발주에 들어온 신제품(원본에 아직 시트 없음) (2026-12-02 참조은 생초코파이고구마가 목록에 없던 문제)
+            const tplList = (tplInfo.products || []).map((x) => ({ name: frozenTitleOf(x), vendor: x.pivot }));
+            const seen = new Set(tplList.map((x) => x.name));
+            const fresh = [];
+            (orders || []).forEach((o) =>
+              (o.lines || []).forEach((l) => {
+                const n = String(l.name || "").trim();
+                if (!n || seen.has(n)) return;
+                seen.add(n);
+                if (matchEmartProduct(tplInfo, n, l.sku)) return;
+                fresh.push({ name: n, vendor: o.supplier || "" });
+              })
+            );
+            const all = [...tplList, ...fresh];
+            return <CenterOrderModal pv={pickCfg} tplInfo={tplInfo} productNames={all.map((x) => x.name)} productList={all} newNames={new Set(fresh.map((x) => x.name))} authToken={authToken} onClose={() => setShowOne(false)} />;
+          })()}
         </div>
       )}
     </div>,
