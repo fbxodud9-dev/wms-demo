@@ -11294,10 +11294,17 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
       if (t && srcProd.pivot && t.includes(srcProd.pivot)) return t.replace(srcProd.pivot, key);
       // "데어리젠 피벗" → 시트 위 "데어리젠 - 이마트24" 에서 "데어리젠"만 바꿈
       const base = String(srcProd.pivot || "").replace(/^[★☆]\s*/, "").replace(/\([^)]*\)/g, "").replace(/(이마트)?\s*피벗/g, "").replace(/[)\s]+$/, "").trim();
-      let out = t && base.length >= 2 && t.includes(base) ? t.replace(base, key) : opts.newTitleOf ? opts.newTitleOf(key) : item.formSrc ? key : emartVendorKey(item.vendor);
+      // 원래 공급사 이름 낱말 전체를 바꿈 ("은성파머스_ 세븐"의 "은성"만 바꾸면 "○○파머스파머스"가 되던 문제)
+      const baseWord = new RegExp(base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[^_\\s\\-<>()□]*");
+      let out = t && base.length >= 2 && t.includes(base) ? t.replace(baseWord, key) : opts.newTitleOf ? opts.newTitleOf(key) : item.formSrc ? key : emartVendorKey(item.vendor);
       // 세븐 "<1편>" 같은 편 표시는 원래 시트 것으로
       const ownPart = /<\s*\d\s*편\s*>/.exec(item.formOwnTitle || "");
       if (item.formSrc && ownPart && /<\s*\d\s*편\s*>/.test(out)) out = out.replace(/<\s*\d\s*편\s*>/, ownPart[0]);
+      // 그 외(새 공급사·다른 공급사 폼): 복사해 온 시트의 "<2편>"을 그대로 두지 않고 이 공급사의 실제 편으로 (2026-12-02 네이처몬스터 1편인데 <2편>으로 나오던 문제)
+      else if (opts.partOf && /<\s*\d\s*편\s*>/.test(out)) {
+        const pt = opts.partOf(item.name, item.vendor);
+        if (pt === 1 || pt === 2) out = out.replace(/<\s*\d\s*편\s*>/, `<${pt}편>`);
+      }
       return out;
     };
     const mutate = (sheet) => {
@@ -15237,8 +15244,15 @@ function getSevenTemplateInfo() {
   return SEVEN_TPL_CACHE;
 }
 // 세븐 1편/2편 (일별 집계): 원본 표기 → 기본값 → 1편
+// 화주사가 알려준 세븐 공급사 편 (원본·편수리스트 양식보다 우선)
+const SEVEN_PART_FIXED = [{ keys: ["네이처몬스터"], part: 1 }]; // 2026-12-02 네이처몬스터코리아파머스 = 1편
 function sevenPartOf(name, supplier) {
   const k = sevenSupKey(supplier);
+  {
+    const v = String(supplier || "").replace(/\s/g, "");
+    const fx = SEVEN_PART_FIXED.find((x) => x.keys.some((kk) => v.includes(kk) || String(k).includes(kk)));
+    if (fx) return fx.part;
+  }
   // 직원이 등록한 세븐 편수리스트 양식의 편이 있으면 그게 우선
   const reg = (SETTING_CACHE.seven_parts && SETTING_CACHE.seven_parts.parts) || null;
   if (reg) {
@@ -15279,6 +15293,7 @@ async function downloadSevenPickingFile(rows, date, customTpl, activeName, opts 
     wideLookup: true,
     pivotForVendor: sevenPivotOfVendor,
     supKey: sevenSupKey,
+    partOf: (name, vendor) => sevenPartOf(name, vendor), // 새 공급사 시트 위 "<N편>" 표시
     cloneNewVendor: true,
     pivotSumFormula: true, // 피벗 총합계 = SUM 수식 (빈 칸에 수량 추가해도 총합계 반영)
     colorKind: "seven_picking",

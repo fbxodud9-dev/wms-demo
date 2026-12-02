@@ -21842,9 +21842,13 @@ function _buildEmartPickingWorkbook() {
                     var t = String(srcProd.sheetTitle || "");
                     if (t && srcProd.pivot && t.includes(srcProd.pivot)) return t.replace(srcProd.pivot, key);
                     var base = String(srcProd.pivot || "").replace(/^[★☆]\s*/, "").replace(/\([^)]*\)/g, "").replace(/(이마트)?\s*피벗/g, "").replace(/[)\s]+$/, "").trim();
-                    var out = t && base.length >= 2 && t.includes(base) ? t.replace(base, key) : opts.newTitleOf ? opts.newTitleOf(key) : item.formSrc ? key : emartVendorKey(item.vendor);
+                    var baseWord = new RegExp(base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[^_\\s\\-<>()□]*");
+                    var out = t && base.length >= 2 && t.includes(base) ? t.replace(baseWord, key) : opts.newTitleOf ? opts.newTitleOf(key) : item.formSrc ? key : emartVendorKey(item.vendor);
                     var ownPart = /<\s*\d\s*편\s*>/.exec(item.formOwnTitle || "");
-                    if (item.formSrc && ownPart && /<\s*\d\s*편\s*>/.test(out)) out = out.replace(/<\s*\d\s*편\s*>/, ownPart[0]);
+                    if (item.formSrc && ownPart && /<\s*\d\s*편\s*>/.test(out)) out = out.replace(/<\s*\d\s*편\s*>/, ownPart[0]);else if (opts.partOf && /<\s*\d\s*편\s*>/.test(out)) {
+                      var pt = opts.partOf(item.name, item.vendor);
+                      if (pt === 1 || pt === 2) out = out.replace(/<\s*\d\s*편\s*>/, "<".concat(pt, "\uD3B8>"));
+                    }
                     return out;
                   };
                   mutate = function mutate(sheet) {
@@ -29494,15 +29498,28 @@ function getSevenTemplateInfo() {
   });
   return SEVEN_TPL_CACHE;
 }
+var SEVEN_PART_FIXED = [{
+  keys: ["네이처몬스터"],
+  part: 1
+}];
 function sevenPartOf(name, supplier) {
   var k = sevenSupKey(supplier);
+  {
+    var v = String(supplier || "").replace(/\s/g, "");
+    var fx = SEVEN_PART_FIXED.find(function (x) {
+      return x.keys.some(function (kk) {
+        return v.includes(kk) || String(k).includes(kk);
+      });
+    });
+    if (fx) return fx.part;
+  }
   var reg = SETTING_CACHE.seven_parts && SETTING_CACHE.seven_parts.parts || null;
   if (reg) {
-    var v = sevenVendorName(supplier).replace(/\s/g, "");
+    var _v10 = sevenVendorName(supplier).replace(/\s/g, "");
     var hit = Object.entries(reg).find(function (_ref201) {
       var _ref202 = _slicedToArray(_ref201, 1),
         n = _ref202[0];
-      return k && n.includes(k) || v && (n.includes(v) || v.includes(n));
+      return k && n.includes(k) || _v10 && (n.includes(_v10) || _v10.includes(n));
     });
     if (hit) return hit[1];
   }
@@ -29577,6 +29594,9 @@ function _downloadSevenPickingFile() {
             wideLookup: true,
             pivotForVendor: sevenPivotOfVendor,
             supKey: sevenSupKey,
+            partOf: function partOf(name, vendor) {
+              return sevenPartOf(name, vendor);
+            },
             cloneNewVendor: true,
             pivotSumFormula: true,
             colorKind: "seven_picking",
