@@ -20532,12 +20532,12 @@ var EMART_DISTINCT_RE = /(사전\s*예약|예약판매|증정|기획|행사|1\s*
 function matchEmartProduct(tpl, name, code) {
   var n = emartNorm(name);
   var regular = !tpl.frozen;
+  var bySheet = function bySheet(sh) {
+    return sh && tpl.products.find(function (p) {
+      return p.sheet === sh;
+    });
+  };
   if (regular) {
-    var bySheet = function bySheet(sh) {
-      return sh && tpl.products.find(function (p) {
-        return p.sheet === sh;
-      });
-    };
     var byNm = bySheet(EMART_ALIAS.byName[String(name || "").trim()]);
     if (byNm) return byNm;
     var byCd = code && bySheet(EMART_ALIAS.byCode[String(code).trim()]);
@@ -20545,25 +20545,24 @@ function matchEmartProduct(tpl, name, code) {
       return EMART_DISTINCT_RE.test(k);
     }))) return byCd;
   }
+  var cd = String(code == null ? "" : code).trim();
+  var otherCoded = function otherCoded(p) {
+    if (!regular || !cd || !p) return false;
+    var m = EMART_ALIAS && EMART_ALIAS.byCode || {};
+    if (m[cd] === p.sheet) return false;
+    return Object.keys(m).some(function (c) {
+      return c !== cd && m[c] === p.sheet;
+    });
+  };
   var hit = tpl.products.find(function (p) {
     return p.keys.includes(n);
   });
-  if (hit) return hit;
+  if (hit) return otherCoded(hit) ? null : hit;
   var distinctOk = function distinctOk(p) {
     return !regular || !EMART_DISTINCT_RE.test(name || "") || p.keys.some(function (k) {
       return EMART_DISTINCT_RE.test(k);
     });
   };
-  var tailOk = function tailOk(rest) {
-    return /^[\s\d.,x×*/+\-]*(g|kg|ml|l|ea|입|개|팩|p|pcs|편|g\d+입|ml\d+입)?[\s\d.,x×*/+\-]*$/i.test(rest);
-  };
-  var prefixOk = function prefixOk(k) {
-    return k.length >= 8 && (n.startsWith(k) && (k.length >= 28 || tailOk(n.slice(k.length))) || k.startsWith(n) && (n.length >= 28 || tailOk(k.slice(n.length))));
-  };
-  hit = tpl.products.find(function (p) {
-    return p.keys.some(prefixOk) && distinctOk(p);
-  });
-  if (hit || !regular) return hit || null;
   var one = function one(f) {
     var c = tpl.products.filter(f);
     return c.length === 1 ? c[0] : null;
@@ -20575,15 +20574,35 @@ function matchEmartProduct(tpl, name, code) {
         return emartLoose(k) === l;
       }) && distinctOk(p);
     });
-    if (hit) return hit;
+    if (hit && !otherCoded(hit)) return hit;
   }
-  var nb = emartNoBrand(name);
-  if (nb.length >= 6) hit = one(function (p) {
+  hit = one(function (p) {
     return p.keys.some(function (k) {
-      return emartNoBrand(k) === nb;
+      return k.length >= 28 && n.startsWith(k) || n.length >= 28 && k.startsWith(n);
     }) && distinctOk(p);
   });
-  return hit || null;
+  if (hit && !otherCoded(hit)) return hit;
+  return null;
+}
+function similarEmartProduct(tpl, name) {
+  var n = emartNorm(name);
+  if (!tpl || !n) return null;
+  var hit = tpl.products.find(function (p) {
+    return p.keys.some(function (k) {
+      return k.length >= 8 && (n.startsWith(k) || k.startsWith(n));
+    });
+  });
+  if (hit) return hit;
+  var nb = emartNoBrand(name);
+  if (nb.length >= 6) {
+    var c = tpl.products.filter(function (p) {
+      return p.keys.some(function (k) {
+        return emartNoBrand(k) === nb;
+      });
+    });
+    if (c.length === 1) return c[0];
+  }
+  return null;
 }
 function setCellXml(sheet, ref, value) {
   var opts = arguments.length > 3 && arguments[3] !== undefined ? arguments[3] : {};
@@ -21755,7 +21774,7 @@ function _buildEmartPickingWorkbook() {
             return s.name.toLowerCase();
           }));
           _loop16 = _regeneratorRuntime().mark(function _loop16() {
-            var item, frozenMode, pvName, m0, pivot, srcPv, _pvName, _m2, sameP, k, lastD, srcProd, escRe, pvRe, showName, wantName, newName, newTitleOf, mutate, boxQ0, np, plain;
+            var item, frozenMode, pvName, m0, pivot, srcPv, _pvName, _m2, sameP, k, lastD, srcProd, escRe, pvRe, showName, wantName, newName, newTitleOf, mutate, boxQ0, np, plain, sim;
             return _regeneratorRuntime().wrap(function _loop16$(_context148) {
               while (1) switch (_context148.prev = _context148.next) {
                 case 0:
@@ -21913,13 +21932,26 @@ function _buildEmartPickingWorkbook() {
                     prod: np,
                     item: item
                   });
+                  sim = function () {
+                    try {
+                      var s0 = similarEmartProduct({
+                        products: tpl.products.filter(function (x) {
+                          return !x.isNew;
+                        })
+                      }, item.name);
+                      return s0 ? s0.sheet : null;
+                    } catch (e) {
+                      return null;
+                    }
+                  }();
                   report.added.push({
                     name: item.name,
                     code: item.code,
                     sheet: newName,
-                    pivot: pivot
+                    pivot: pivot,
+                    similar: sim
                   });
-                case 45:
+                case 46:
                 case "end":
                   return _context148.stop();
               }
@@ -32905,7 +32937,14 @@ function EmartPickReportModal(_ref229) {
       style: {
         color: T.inkSoft
       }
-    }, "\u2192 ", a.pivot), linker(a.name, a.code, a.pivot));
+    }, "\u2192 ", a.pivot), a.similar && React.createElement("div", {
+      style: {
+        fontSize: 12,
+        color: T.amberDeep,
+        fontWeight: 700,
+        marginTop: 3
+      }
+    }, "\u26A0 \uC774\uB984\uC774 \uBE44\uC2B7\uD55C \uAE30\uC874 \uC2DC\uD2B8: \"", a.similar, "\" \u2014 \uB2E4\uB978 \uC0C1\uD488\uC774\uB77C \uB530\uB85C \uB9CC\uB4E4\uC5C8\uC5B4\uC694. \uC815\uB9D0 \uAC19\uC740 \uC0C1\uD488(\uC774\uB984\uB9CC \uBC14\uB01C)\uC77C \uB54C\uB9CC \uC544\uB798\uC5D0\uC11C \uC5F0\uACB0\uD558\uC138\uC694."), linker(a.name, a.code, a.pivot));
   })), report.missingRegions.length > 0 && sec(red, "\uD53C\uD0B9\uC9C0 \uC2DC\uD2B8\uC5D0 \uC5C6\uB294 \uC13C\uD130\uB85C \uB4E4\uC5B4\uC628 \uBC1C\uC8FC ".concat(report.missingRegions.length, "\uC904"), "그 시트에 해당 센터 줄이 없어서 엑셀에 안 보여요 (예: 우리가 납품하지 않는 센터).", React.createElement("div", {
     style: {
       fontSize: 12.5,

@@ -10496,42 +10496,64 @@ const emartLoose = (s) => String(s == null ? "" : s).toLowerCase().replace(/[\s/
 const emartNoBrand = (s) => emartLoose(String(s == null ? "" : s).replace(/^[^)]{1,12}\)/, ""));
 // 이름 앞부분이 같아도 별개 상품으로 봐야 하는 표시 (사전예약 상품 등은 상품코드도 따로라 시트를 따로 만듦)
 const EMART_DISTINCT_RE = /(사전\s*예약|예약판매|증정|기획|행사|1\s*\+\s*1|2\s*\+\s*1)/;
+// 상품 → 원본 피킹지 시트 연결 (템플릿 채널: 이마트·세븐·BGF·GS냉동·이마트냉동)
+// 2026-12-03 안전 모드: 수량이 다른 상품과 합쳐지지 않게 "확실한 경우"에만 기존 시트에 붙임
+//   1) 직원이 [기존 시트에 연결]한 상품명/상품코드 (기억)
+//   2) 이 상품코드가 기억된 시트 (상품명이 시트와 정확히 같았던 날 자동으로 기억됨)
+//   3) 상품명이 시트와 정확히 같음 (띄어쓰기·대소문자만 무시)
+//   4) 띄어쓰기·괄호·기호만 다른 이름 (글자는 똑같음, 딱 한 시트만 맞을 때)
+//   5) 시트 이름이 엑셀 31자 제한으로 잘린 경우 (28자 이상 앞부분이 같음)
+//   3)·4)·5)는 그 시트에 이미 "다른 상품코드"가 기억돼 있으면 붙이지 않음 (코드가 다르면 다른 상품)
+//   그 밖에 이름이 비슷하기만 한 상품(앞부분만 같음, 브랜드만 다름 등)은 붙이지 않고 새 시트로 → 피킹지 결과 창에서 "기존 시트에 연결"로 직접 연결
 function matchEmartProduct(tpl, name, code) {
   const n = emartNorm(name);
-  const regular = !tpl.frozen; // 냉동 템플릿은 예전 방식 그대로
+  const regular = !tpl.frozen; // 냉동 템플릿은 상품 연결 기억을 쓰지 않음
+  const bySheet = (sh) => sh && tpl.products.find((p) => p.sheet === sh);
   if (regular) {
-    const bySheet = (sh) => sh && tpl.products.find((p) => p.sheet === sh);
     const byNm = bySheet(EMART_ALIAS.byName[String(name || "").trim()]);
     if (byNm) return byNm;
     // 코드로 기억된 연결: "(사전예약)" 같은 별개 상품 표시가 이 상품명에만 있으면 무시 (예전에 잘못 기억된 연결 방지)
     const byCd = code && bySheet(EMART_ALIAS.byCode[String(code).trim()]);
     if (byCd && !(EMART_DISTINCT_RE.test(name || "") && !byCd.keys.some((k) => EMART_DISTINCT_RE.test(k)))) return byCd;
   }
+  // 상품코드도 같이 봄 (2026-12-03): 시트에 이미 "다른 상품코드"가 기억돼 있으면 이름이 같거나 비슷해도 붙이지 않음 → 새 시트 (다른 상품 수량이 한 시트에 들어가는 일 방지)
+  const cd = String(code == null ? "" : code).trim();
+  const otherCoded = (p) => {
+    if (!regular || !cd || !p) return false;
+    const m = (EMART_ALIAS && EMART_ALIAS.byCode) || {};
+    if (m[cd] === p.sheet) return false;
+    return Object.keys(m).some((c) => c !== cd && m[c] === p.sheet);
+  };
   let hit = tpl.products.find((p) => p.keys.includes(n));
-  if (hit) return hit;
-  // 시트 이름은 31자 제한/특수문자 때문에 잘려 있을 수 있어 앞부분 일치도 허용 (8자 이상)
-  // 단, "(사전예약)"·"증정"·"기획"처럼 다른 상품이라는 표시가 이 상품명에만 붙어 있으면 기존 상품 시트에 합치지 않음
-  //   (2026-10-18 그린)더빅클래식불고기버거2편(사전예약) - 상품코드도 다른 별개 상품인데 일반 상품 시트에 합쳐져 엑셀에 따로 안 나왔음)
+  if (hit) return otherCoded(hit) ? null : hit;
   const distinctOk = (p) => !regular || !EMART_DISTINCT_RE.test(name || "") || p.keys.some((k) => EMART_DISTINCT_RE.test(k));
-  // 앞부분 일치: 시트 이름이 31자에서 잘린 경우(길이 28 이상)는 그대로 허용. 짧은 이름은 뒤에 붙은 게 용량·입수·편 같은 표기일 때만
-  //   (2026-12-02 참조은)생초코파이고구마 신제품이 참조은)생초코파이 시트에 합쳐지던 문제 - 맛 이름이 붙은 건 다른 상품)
-  const tailOk = (rest) => /^[\s\d.,x×*/+\-]*(g|kg|ml|l|ea|입|개|팩|p|pcs|편|g\d+입|ml\d+입)?[\s\d.,x×*/+\-]*$/i.test(rest);
-  const prefixOk = (k) => k.length >= 8 && ((n.startsWith(k) && (k.length >= 28 || tailOk(n.slice(k.length)))) || (k.startsWith(n) && (n.length >= 28 || tailOk(k.slice(n.length)))));
-  hit = tpl.products.find((p) => p.keys.some(prefixOk) && distinctOk(p));
-  if (hit || !regular) return hit || null;
-  // 느슨한 비교 (딱 한 상품만 맞을 때만): 괄호·기호 무시 → 브랜드 접두어까지 무시
   const one = (f) => {
     const c = tpl.products.filter(f);
     return c.length === 1 ? c[0] : null;
   };
+  // 4) 띄어쓰기·괄호·기호만 다름
   const l = emartLoose(name);
   if (l.length >= 4) {
     hit = one((p) => p.keys.some((k) => emartLoose(k) === l) && distinctOk(p));
-    if (hit) return hit;
+    if (hit && !otherCoded(hit)) return hit;
   }
+  // 5) 엑셀 시트 이름 31자 제한으로 잘린 이름
+  hit = one((p) => p.keys.some((k) => (k.length >= 28 && n.startsWith(k)) || (n.length >= 28 && k.startsWith(n))) && distinctOk(p));
+  if (hit && !otherCoded(hit)) return hit;
+  return null;
+}
+// 예전 방식(이름이 비슷하기만 해도 연결)으로 찾은 후보 - 자동으로 붙이지 않고 "비슷한 기존 시트" 안내에만 씀
+function similarEmartProduct(tpl, name) {
+  const n = emartNorm(name);
+  if (!tpl || !n) return null;
+  const hit = tpl.products.find((p) => p.keys.some((k) => k.length >= 8 && (n.startsWith(k) || k.startsWith(n))));
+  if (hit) return hit;
   const nb = emartNoBrand(name);
-  if (nb.length >= 6) hit = one((p) => p.keys.some((k) => emartNoBrand(k) === nb) && distinctOk(p));
-  return hit || null;
+  if (nb.length >= 6) {
+    const c = tpl.products.filter((p) => p.keys.some((k) => emartNoBrand(k) === nb));
+    if (c.length === 1) return c[0];
+  }
+  return null;
 }
 
 // ---------- 메모리 안의 셀 쓰기 ----------
@@ -11351,7 +11373,16 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
     }
     tpl.products.push(np);
     links.push({ prod: np, item });
-    report.added.push({ name: item.name, code: item.code, sheet: newName, pivot });
+    // 이름이 비슷한 원본 시트 (예전엔 자동으로 합쳐지던 경우) - 자동으로 붙이지 않고 결과 창에서 안내만
+    const sim = (() => {
+      try {
+        const s0 = similarEmartProduct({ products: tpl.products.filter((x) => !x.isNew) }, item.name);
+        return s0 ? s0.sheet : null;
+      } catch (e) {
+        return null;
+      }
+    })();
+    report.added.push({ name: item.name, code: item.code, sheet: newName, pivot, similar: sim });
   }
 
   // 센터 순서 설정 (opts.centerOrder): 상품 시트의 센터 줄 자리 바꾸기 - A열(센터)·E열(센터명)만 옮기고 수량 수식은 A열을 따라감
@@ -16886,6 +16917,11 @@ function EmartPickReportModal({ report, tplInfo, authToken, onClose, aliasKey = 
           sec(yel, `🆕 템플릿에 없던 상품 ${report.added.length}개 — 시트를 새로 만들었어요`, "같은 공급사 첫 시트를 복사했어요. 입수를 확인해 주세요. 이름만 다른 기존 상품이면 그 시트에 연결해 주세요.", report.added.map((a) => (
             <div key={a.name} style={row}>
               <b>{a.name}</b> <span style={{ color: T.inkSoft }}>→ {a.pivot}</span>
+              {a.similar && (
+                <div style={{ fontSize: 12, color: T.amberDeep, fontWeight: 700, marginTop: 3 }}>
+                  ⚠ 이름이 비슷한 기존 시트: "{a.similar}" — 다른 상품이라 따로 만들었어요. 정말 같은 상품(이름만 바뀜)일 때만 아래에서 연결하세요.
+                </div>
+              )}
               {linker(a.name, a.code, a.pivot)}
             </div>
           )))}
