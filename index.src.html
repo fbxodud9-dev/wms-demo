@@ -21447,7 +21447,7 @@ function GsCenterSettingsModal({ initial, authToken, orders, onSaved, onInvoiceS
       if (a !== b) lines.push(`${L.label} 순서 바뀜`);
     });
     const dkSig = (x) => (Array.isArray(x) ? [...x].sort().join() : "(1편 따라감)");
-    if (isPick && dkSig(R.dangchakCp) !== dkSig(R0.dangchakCp)) lines.push(Array.isArray(R.dangchakCp) ? `당착 피킹지 체크포인트: ${R.dangchakCp.length ? R.dangchakCp.map(nameOf).join(", ") : "없음"}` : "당착 피킹지 체크포인트: 1편 체크 따라가기");
+    if (isPick && dkSig(R.dangchakCp) !== dkSig(R0.dangchakCp)) lines.push(Array.isArray(R.dangchakCp) ? `당착 피킹지 체크포인트: ${R.dangchakCp.length ? R.dangchakCp.map(nameOf).join(", ") : "없음"}` : "당착 피킹지 체크포인트: 되돌리기 (1편과 같게)");
     const invPicks = isPick ? [] : selectedRegionCfgs.filter((x) => invAdd[x.sup + "|" + x.part]);
     if (invPicks.length && newCodes.length) lines.push(`발행 지역에 새 센터 추가: ${invPicks.map((x) => `${x.sup} ${partName(x.part)}`).join(", ")}`);
     if (!lines.length && settingSig(v) === settingSig(GS_CENTER_CFG)) return setMsg("바뀐 게 없어요.");
@@ -21526,10 +21526,12 @@ function GsCenterSettingsModal({ initial, authToken, orders, onSaved, onInvoiceS
   const pickPreview = (k) => {
     let zone = "A";
     const rows = [];
+    const dk = k === "dangchak"; // 당착: 영남→호남→수도권으로 묶고 그 안에서 목록 순서 (엑셀과 같음)
     lists[k].forEach((c) => {
       if (c === "|B|") return (zone = "B");
-      rows.push({ code: c, zone, cp: cps[k].includes(c) });
+      rows.push({ code: c, zone: dk ? infoOf(c).realZone || "수도권" : zone, cp: cpOf(k).includes(c) });
     });
+    const zones = dk ? ["영남", "호남", "수도권"] : ["A", "B"];
     const cell = { padding: "3px 6px", border: "1px solid #BFC5CA", fontSize: 11.5, whiteSpace: "nowrap" };
     let band = 0;
     return (
@@ -21542,9 +21544,9 @@ function GsCenterSettingsModal({ initial, authToken, orders, onSaved, onInvoiceS
           </tr>
         </thead>
         <tbody>
-          {["A", "B"].map((z) => [
+          {zones.filter((z) => !dk || rows.some((r) => r.zone === z)).map((z) => [
             <tr key={"z" + z}>
-              <td colSpan={7} style={{ ...cell, fontWeight: 800, background: "#E6EAEE" }}>{z}구역</td>
+              <td colSpan={7} style={{ ...cell, fontWeight: 800, background: "#E6EAEE" }}>{dk ? z : z + "구역"}</td>
             </tr>,
             ...rows
               .filter((r) => r.zone === z)
@@ -21825,8 +21827,8 @@ function GsCenterSettingsModal({ initial, authToken, orders, onSaved, onInvoiceS
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12.5, marginBottom: 8, padding: "8px 10px", borderRadius: 8, background: Array.isArray(cps.dangchak) ? "#EEF7F3" : "#FFF8E8", border: `1px solid ${Array.isArray(cps.dangchak) ? T.teal + "55" : T.amber}` }}>
                     {Array.isArray(cps.dangchak) ? (
                       <>
-                        <span><b>당착 피킹지 체크포인트를 따로 정했어요</b> — 체크한 센터 줄 오른쪽 G·H칸에 '그 다음 줄부터 끝까지 남은 낱개를 모으면 몇 박스·몇 개'가 나와요 (1편 체크와 따로).</span>
-                        <button onClick={() => setCps((x) => ({ ...x, dangchak: null }))} style={{ ...smallBtnStyle, padding: "2px 9px", fontSize: 12, color: T.danger, borderColor: "#E8B4AE" }}>1편 체크 따라가기로 되돌리기</button>
+                        <span style={{ flex: 1 }}><b>당착 피킹지 체크포인트를 따로 정했어요</b> — 체크한 센터 줄 오른쪽 G·H칸에 '그 다음 줄부터 끝까지 남은 낱개를 모으면 몇 박스·몇 개'가 나와요 (1편 체크와 따로).</span>
+                        <button onClick={() => setCps((x) => ({ ...x, dangchak: null }))} title="당착 체크를 지우고 1편 피킹지 체크와 같게 되돌려요" style={{ ...smallBtnStyle, padding: "5px 12px", fontSize: 12.5, fontWeight: 700 }}>↺ 되돌리기</button>
                       </>
                     ) : (
                       <span><b>지금은 1편 피킹지 체크를 그대로 따라가요.</b> [체크]를 누르면 당착 피킹지만 따로 정해져요.</span>
@@ -21849,7 +21851,7 @@ function GsCenterSettingsModal({ initial, authToken, orders, onSaved, onInvoiceS
                           <button
                             onMouseDown={(e) => e.stopPropagation()}
                             onClick={() => toggleCp(listKey, c)}
-                            style={{ ...smallBtnStyle, padding: "1px 8px", fontSize: 11.5, fontWeight: 700, ...(cpOf(listKey).includes(c) ? { background: T.ink, color: "#fff", borderColor: T.ink } : { color: T.inkSoft }) }}
+                            style={{ ...smallBtnStyle, padding: "1px 8px", fontSize: 11.5, fontWeight: 700, ...(cpOf(listKey).includes(c) ? { background: T.ink, color: "#fff", borderColor: T.ink } : { background: "#fff", color: T.inkSoft, borderColor: T.border }) }}
                           >
                             체크
                           </button>
@@ -21890,9 +21892,9 @@ function GsCenterSettingsModal({ initial, authToken, orders, onSaved, onInvoiceS
                   <div style={{ fontSize: 13, color: T.inkSoft }}>왼쪽에서 센터를 누르면 거래명세서 공급받는자 칸이 어떻게 찍히는지 보여줘요.</div>
                 )
               )
-            ) : curList.kind === "table" ? (
+            ) : curList.kind === "table" || listKey === "dangchak" ? (
               <>
-                <div style={{ fontSize: 12, color: T.inkSoft, marginBottom: 6 }}>{curList.label} 지역 줄 순서 (● = 발주 있는 센터, 굵은 선 = 체크포인트)</div>
+                <div style={{ fontSize: 12, color: T.inkSoft, marginBottom: 6 }}>{curList.label} 지역 줄 순서 (● = 발주 있는 센터, 굵은 선 = 체크포인트){listKey === "dangchak" ? " · 영남→호남→수도권으로 묶여요" : ""}</div>
                 {pickPreview(listKey)}
               </>
             ) : listKey === "dangchak" || listKey === "pivot" ? (

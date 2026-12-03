@@ -42335,7 +42335,7 @@ function GsCenterSettingsModal(_ref302) {
             dkSig = function dkSig(x) {
               return Array.isArray(x) ? _toConsumableArray(x).sort().join() : "(1편 따라감)";
             };
-            if (isPick && dkSig(R.dangchakCp) !== dkSig(R0.dangchakCp)) lines.push(Array.isArray(R.dangchakCp) ? "\uB2F9\uCC29 \uD53C\uD0B9\uC9C0 \uCCB4\uD06C\uD3EC\uC778\uD2B8: ".concat(R.dangchakCp.length ? R.dangchakCp.map(nameOf).join(", ") : "없음") : "당착 피킹지 체크포인트: 1편 체크 따라가기");
+            if (isPick && dkSig(R.dangchakCp) !== dkSig(R0.dangchakCp)) lines.push(Array.isArray(R.dangchakCp) ? "\uB2F9\uCC29 \uD53C\uD0B9\uC9C0 \uCCB4\uD06C\uD3EC\uC778\uD2B8: ".concat(R.dangchakCp.length ? R.dangchakCp.map(nameOf).join(", ") : "없음") : "당착 피킹지 체크포인트: 되돌리기 (1편과 같게)");
             invPicks = isPick ? [] : selectedRegionCfgs.filter(function (x) {
               return invAdd[x.sup + "|" + x.part];
             });
@@ -42477,14 +42477,16 @@ function GsCenterSettingsModal(_ref302) {
   var pickPreview = function pickPreview(k) {
     var zone = "A";
     var rows = [];
+    var dk = k === "dangchak";
     lists[k].forEach(function (c) {
       if (c === "|B|") return zone = "B";
       rows.push({
         code: c,
-        zone: zone,
-        cp: cps[k].includes(c)
+        zone: dk ? infoOf(c).realZone || "수도권" : zone,
+        cp: cpOf(k).includes(c)
       });
     });
+    var zones = dk ? ["영남", "호남", "수도권"] : ["A", "B"];
     var cell = {
       padding: "3px 6px",
       border: "1px solid #BFC5CA",
@@ -42510,7 +42512,11 @@ function GsCenterSettingsModal(_ref302) {
           textAlign: "center"
         })
       }, h);
-    }))), React.createElement("tbody", null, ["A", "B"].map(function (z) {
+    }))), React.createElement("tbody", null, zones.filter(function (z) {
+      return !dk || rows.some(function (r) {
+        return r.zone === z;
+      });
+    }).map(function (z) {
       return [React.createElement("tr", {
         key: "z" + z
       }, React.createElement("td", {
@@ -42519,7 +42525,7 @@ function GsCenterSettingsModal(_ref302) {
           fontWeight: 800,
           background: "#E6EAEE"
         })
-      }, z, "\uAD6C\uC5ED"))].concat(_toConsumableArray(rows.filter(function (r) {
+      }, dk ? z : z + "구역"))].concat(_toConsumableArray(rows.filter(function (r) {
         return r.zone === z;
       }).map(function (r) {
         var gray = band++ % 2 === 0;
@@ -43197,7 +43203,11 @@ function GsCenterSettingsModal(_ref302) {
       background: Array.isArray(cps.dangchak) ? "#EEF7F3" : "#FFF8E8",
       border: "1px solid ".concat(Array.isArray(cps.dangchak) ? T.teal + "55" : T.amber)
     }
-  }, Array.isArray(cps.dangchak) ? React.createElement(React.Fragment, null, React.createElement("span", null, React.createElement("b", null, "\uB2F9\uCC29 \uD53C\uD0B9\uC9C0 \uCCB4\uD06C\uD3EC\uC778\uD2B8\uB97C \uB530\uB85C \uC815\uD588\uC5B4\uC694"), " \u2014 \uCCB4\uD06C\uD55C \uC13C\uD130 \uC904 \uC624\uB978\uCABD G\xB7H\uCE78\uC5D0 '\uADF8 \uB2E4\uC74C \uC904\uBD80\uD130 \uB05D\uAE4C\uC9C0 \uB0A8\uC740 \uB0B1\uAC1C\uB97C \uBAA8\uC73C\uBA74 \uBA87 \uBC15\uC2A4\xB7\uBA87 \uAC1C'\uAC00 \uB098\uC640\uC694 (1\uD3B8 \uCCB4\uD06C\uC640 \uB530\uB85C)."), React.createElement("button", {
+  }, Array.isArray(cps.dangchak) ? React.createElement(React.Fragment, null, React.createElement("span", {
+    style: {
+      flex: 1
+    }
+  }, React.createElement("b", null, "\uB2F9\uCC29 \uD53C\uD0B9\uC9C0 \uCCB4\uD06C\uD3EC\uC778\uD2B8\uB97C \uB530\uB85C \uC815\uD588\uC5B4\uC694"), " \u2014 \uCCB4\uD06C\uD55C \uC13C\uD130 \uC904 \uC624\uB978\uCABD G\xB7H\uCE78\uC5D0 '\uADF8 \uB2E4\uC74C \uC904\uBD80\uD130 \uB05D\uAE4C\uC9C0 \uB0A8\uC740 \uB0B1\uAC1C\uB97C \uBAA8\uC73C\uBA74 \uBA87 \uBC15\uC2A4\xB7\uBA87 \uAC1C'\uAC00 \uB098\uC640\uC694 (1\uD3B8 \uCCB4\uD06C\uC640 \uB530\uB85C)."), React.createElement("button", {
     onClick: function onClick() {
       return setCps(function (x) {
         return _objectSpread(_objectSpread({}, x), {}, {
@@ -43205,13 +43215,13 @@ function GsCenterSettingsModal(_ref302) {
         });
       });
     },
+    title: "\uB2F9\uCC29 \uCCB4\uD06C\uB97C \uC9C0\uC6B0\uACE0 1\uD3B8 \uD53C\uD0B9\uC9C0 \uCCB4\uD06C\uC640 \uAC19\uAC8C \uB418\uB3CC\uB824\uC694",
     style: _objectSpread(_objectSpread({}, smallBtnStyle), {}, {
-      padding: "2px 9px",
-      fontSize: 12,
-      color: T.danger,
-      borderColor: "#E8B4AE"
+      padding: "5px 12px",
+      fontSize: 12.5,
+      fontWeight: 700
     })
-  }, "1\uD3B8 \uCCB4\uD06C \uB530\uB77C\uAC00\uAE30\uB85C \uB418\uB3CC\uB9AC\uAE30")) : React.createElement("span", null, React.createElement("b", null, "\uC9C0\uAE08\uC740 1\uD3B8 \uD53C\uD0B9\uC9C0 \uCCB4\uD06C\uB97C \uADF8\uB300\uB85C \uB530\uB77C\uAC00\uC694."), " [\uCCB4\uD06C]\uB97C \uB204\uB974\uBA74 \uB2F9\uCC29 \uD53C\uD0B9\uC9C0\uB9CC \uB530\uB85C \uC815\uD574\uC838\uC694.")), React.createElement(GsDragList, {
+  }, "\u21BA \uB418\uB3CC\uB9AC\uAE30")) : React.createElement("span", null, React.createElement("b", null, "\uC9C0\uAE08\uC740 1\uD3B8 \uD53C\uD0B9\uC9C0 \uCCB4\uD06C\uB97C \uADF8\uB300\uB85C \uB530\uB77C\uAC00\uC694."), " [\uCCB4\uD06C]\uB97C \uB204\uB974\uBA74 \uB2F9\uCC29 \uD53C\uD0B9\uC9C0\uB9CC \uB530\uB85C \uC815\uD574\uC838\uC694.")), React.createElement(GsDragList, {
     items: lists[listKey],
     highlight: [].concat(_toConsumableArray(newCodes), _toConsumableArray(allCodes.filter(isAdded))),
     onChange: function onChange(a) {
@@ -43256,7 +43266,9 @@ function GsCenterSettingsModal(_ref302) {
           color: "#fff",
           borderColor: T.ink
         } : {
-          color: T.inkSoft
+          background: "#fff",
+          color: T.inkSoft,
+          borderColor: T.border
         })
       }, "\uCCB4\uD06C"));
     }
@@ -43298,13 +43310,13 @@ function GsCenterSettingsModal(_ref302) {
       fontSize: 13,
       color: T.inkSoft
     }
-  }, "\uC67C\uCABD\uC5D0\uC11C \uC13C\uD130\uB97C \uB204\uB974\uBA74 \uAC70\uB798\uBA85\uC138\uC11C \uACF5\uAE09\uBC1B\uB294\uC790 \uCE78\uC774 \uC5B4\uB5BB\uAC8C \uCC0D\uD788\uB294\uC9C0 \uBCF4\uC5EC\uC918\uC694.") : curList.kind === "table" ? React.createElement(React.Fragment, null, React.createElement("div", {
+  }, "\uC67C\uCABD\uC5D0\uC11C \uC13C\uD130\uB97C \uB204\uB974\uBA74 \uAC70\uB798\uBA85\uC138\uC11C \uACF5\uAE09\uBC1B\uB294\uC790 \uCE78\uC774 \uC5B4\uB5BB\uAC8C \uCC0D\uD788\uB294\uC9C0 \uBCF4\uC5EC\uC918\uC694.") : curList.kind === "table" || listKey === "dangchak" ? React.createElement(React.Fragment, null, React.createElement("div", {
     style: {
       fontSize: 12,
       color: T.inkSoft,
       marginBottom: 6
     }
-  }, curList.label, " \uC9C0\uC5ED \uC904 \uC21C\uC11C (\u25CF = \uBC1C\uC8FC \uC788\uB294 \uC13C\uD130, \uAD75\uC740 \uC120 = \uCCB4\uD06C\uD3EC\uC778\uD2B8)"), pickPreview(listKey)) : listKey === "dangchak" || listKey === "pivot" ? React.createElement("div", {
+  }, curList.label, " \uC9C0\uC5ED \uC904 \uC21C\uC11C (\u25CF = \uBC1C\uC8FC \uC788\uB294 \uC13C\uD130, \uAD75\uC740 \uC120 = \uCCB4\uD06C\uD3EC\uC778\uD2B8)", listKey === "dangchak" ? " · 영남→호남→수도권으로 묶여요" : ""), pickPreview(listKey)) : listKey === "dangchak" || listKey === "pivot" ? React.createElement("div", {
     style: {
       display: "flex",
       flexDirection: "column",
