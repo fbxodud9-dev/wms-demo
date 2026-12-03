@@ -1651,6 +1651,7 @@ const GS_CENTER_KEY = "gs_centers";
 const PICK_PIVOT_ORDER = [...INVOICE_PIVOT_ORDER]; // 피킹지 공급사 피벗 줄 순서 (센터 설정 전엔 요약표와 같음)
 const GS_CENTER_DEFAULT = {};
 let GS_CENTER_CFG = {};
+let DANGCHAK_CP = null; // 당착(전 지역) 피킹지 체크포인트 센터 코드 목록 (null = 1편·2편 체크 따라감)
 function gsCenterDefaults() {
   const D = GS_CENTER_DEFAULT;
   if (!D.ready) {
@@ -1736,6 +1737,8 @@ function gsCenterResolve(cfg) {
     pick1: table(D.pick1, orders.pick1),
     pick2: table(D.pick2, orders.pick2),
     dangchak: list(D.dangchak, orders.dangchak),
+    // 당착(전 지역) 피킹지 체크포인트 (2026-12-03): 저장한 적 없으면 null → 예전처럼 1편·2편 체크를 그대로 따라감
+    dangchakCp: Array.isArray(orders.dangchakCp) ? Array.from(new Set(orders.dangchakCp.map(String))) : null,
     inv1: list(D.inv1, orders.inv1, true),
     inv2: list(D.inv2, orders.inv2, true),
     pivot: list(D.pivot, orders.pivot, true),
@@ -1776,6 +1779,7 @@ function applyGsCenterCfg(v) {
   fill(INVOICE_PIVOT_ORDER, R.pivot);
   fill(PICK_PIVOT_ORDER, R.pickPivot);
   fill(DANGCHAK_REGION_ORDER, R.dangchak);
+  DANGCHAK_CP = R.dangchakCp;
   fillObj(REGION_ADDRESS_MAP, R.addr);
   fillObj(REGION_REAL_ZONE, R.realZone);
   return R;
@@ -21260,7 +21264,15 @@ function GsCenterSettingsModal({ initial, authToken, orders, onSaved, onInvoiceS
   // 순서 목록 (표 모양은 A구역 코드들, "|B|", B구역 코드들) + 체크포인트
   const toItems = (rows) => [...rows.filter((r) => r.zone === "A").map((r) => r.code), "|B|", ...rows.filter((r) => r.zone !== "A").map((r) => r.code)];
   const [lists, setLists] = useState(() => ({ pick1: toItems(R0.pick1), pick2: toItems(R0.pick2), dangchak: [...R0.dangchak], inv1: [...R0.inv1], inv2: [...R0.inv2], pivot: [...R0.pivot] }));
-  const [cps, setCps] = useState(() => ({ pick1: R0.pick1.filter((r) => r.checkpoint).map((r) => r.code), pick2: R0.pick2.filter((r) => r.checkpoint).map((r) => r.code) }));
+  const [cps, setCps] = useState(() => ({ pick1: R0.pick1.filter((r) => r.checkpoint).map((r) => r.code), pick2: R0.pick2.filter((r) => r.checkpoint).map((r) => r.code), dangchak: R0.dangchakCp }));
+  // 당착 체크: 따로 정한 적 없으면(null) 1편 체크를 따라감
+  const dkCps = Array.isArray(cps.dangchak) ? cps.dangchak : cps.pick1.filter((c) => lists.dangchak.includes(c));
+  const cpOf = (k) => (k === "dangchak" ? dkCps : cps[k] || []);
+  const toggleCp = (k, c) =>
+    setCps((x) => {
+      const cur = k === "dangchak" ? (Array.isArray(x.dangchak) ? x.dangchak : x.pick1.filter((y) => lists.dangchak.includes(y))) : x[k];
+      return { ...x, [k]: cur.includes(c) ? cur.filter((y) => y !== c) : [...cur, c] };
+    });
   const [tab, setTab] = useState((initial && initial.tab) || "info");
   const [listKey, setListKey] = useState(() => (MY_LISTS.some((L) => L.key === (initial && initial.listKey)) ? initial.listKey : MY_LISTS[0].key));
   const [editCode, setEditCode] = useState(null);
@@ -21402,6 +21414,7 @@ function GsCenterSettingsModal({ initial, authToken, orders, onSaved, onInvoiceS
       if (!sameTable(r, D[k])) ordersV[k] = r;
     });
     ["dangchak", "inv1", "inv2", "pivot"].forEach((k) => !sameList(lists[k], D[k]) && (ordersV[k] = lists[k]));
+    if (Array.isArray(cps.dangchak)) ordersV.dangchakCp = [...cps.dangchak];
     const cleanCenters = {};
     Object.entries(centers).forEach(([k, o]) => {
       if (!o) return;
@@ -21433,6 +21446,8 @@ function GsCenterSettingsModal({ initial, authToken, orders, onSaved, onInvoiceS
       const b = L.kind === "table" ? R0[L.key].map((r) => r.code + r.zone + (r.checkpoint ? "*" : "")).join() : R0[L.key].join();
       if (a !== b) lines.push(`${L.label} 순서 바뀜`);
     });
+    const dkSig = (x) => (Array.isArray(x) ? [...x].sort().join() : "(1편 따라감)");
+    if (isPick && dkSig(R.dangchakCp) !== dkSig(R0.dangchakCp)) lines.push(Array.isArray(R.dangchakCp) ? `당착 피킹지 체크포인트: ${R.dangchakCp.length ? R.dangchakCp.map(nameOf).join(", ") : "없음"}` : "당착 피킹지 체크포인트: 1편 체크 따라가기");
     const invPicks = isPick ? [] : selectedRegionCfgs.filter((x) => invAdd[x.sup + "|" + x.part]);
     if (invPicks.length && newCodes.length) lines.push(`발행 지역에 새 센터 추가: ${invPicks.map((x) => `${x.sup} ${partName(x.part)}`).join(", ")}`);
     if (!lines.length && settingSig(v) === settingSig(GS_CENTER_CFG)) return setMsg("바뀐 게 없어요.");
@@ -21806,6 +21821,18 @@ function GsCenterSettingsModal({ initial, authToken, orders, onSaved, onInvoiceS
                 <div style={{ fontSize: 12.5, color: T.inkSoft, marginBottom: 8 }}>
                   ⠿ 를 꾹 눌러 끌어서 옮기거나 ▲▼로 옮겨요.{curList.kind === "table" ? " 'B구역' 줄 위는 A구역, 아래는 B구역이에요. 체크를 누르면 그 센터 줄에 체크포인트가 들어가요 (그 줄 오른쪽 G·H칸에 '그 다음 줄부터 끝까지 남은 낱개를 모으면 몇 박스·몇 개'가 나와요)." : ""}
                 </div>
+                {listKey === "dangchak" && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12.5, marginBottom: 8, padding: "8px 10px", borderRadius: 8, background: Array.isArray(cps.dangchak) ? "#EEF7F3" : "#FFF8E8", border: `1px solid ${Array.isArray(cps.dangchak) ? T.teal + "55" : T.amber}` }}>
+                    {Array.isArray(cps.dangchak) ? (
+                      <>
+                        <span><b>당착 피킹지 체크포인트를 따로 정했어요</b> — 체크한 센터 줄 오른쪽 G·H칸에 '그 다음 줄부터 끝까지 남은 낱개를 모으면 몇 박스·몇 개'가 나와요 (1편 체크와 따로).</span>
+                        <button onClick={() => setCps((x) => ({ ...x, dangchak: null }))} style={{ ...smallBtnStyle, padding: "2px 9px", fontSize: 12, color: T.danger, borderColor: "#E8B4AE" }}>1편 체크 따라가기로 되돌리기</button>
+                      </>
+                    ) : (
+                      <span><b>지금은 1편 피킹지 체크를 그대로 따라가요.</b> [체크]를 누르면 당착 피킹지만 따로 정해져요.</span>
+                    )}
+                  </div>
+                )}
                 <GsDragList
                   items={lists[listKey]}
                   highlight={[...newCodes, ...allCodes.filter(isAdded)]}
@@ -21818,11 +21845,11 @@ function GsCenterSettingsModal({ initial, authToken, orders, onSaved, onInvoiceS
                         <b style={{ width: 70 }}>{nameOf(c)}</b>
                         <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12, color: T.inkSoft }}>{c}</span>
                         <span style={{ flex: 1 }} />
-                        {curList.kind === "table" && (
+                        {(curList.kind === "table" || listKey === "dangchak") && (
                           <button
                             onMouseDown={(e) => e.stopPropagation()}
-                            onClick={() => setCps((x) => ({ ...x, [listKey]: x[listKey].includes(c) ? x[listKey].filter((y) => y !== c) : [...x[listKey], c] }))}
-                            style={{ ...smallBtnStyle, padding: "1px 8px", fontSize: 11.5, fontWeight: 700, ...(cps[listKey].includes(c) ? { background: T.ink, color: "#fff", borderColor: T.ink } : { color: T.inkSoft }) }}
+                            onClick={() => toggleCp(listKey, c)}
+                            style={{ ...smallBtnStyle, padding: "1px 8px", fontSize: 11.5, fontWeight: 700, ...(cpOf(listKey).includes(c) ? { background: T.ink, color: "#fff", borderColor: T.ink } : { color: T.inkSoft }) }}
                           >
                             체크
                           </button>
@@ -21876,6 +21903,7 @@ function GsCenterSettingsModal({ initial, authToken, orders, onSaved, onInvoiceS
                     {z && <span style={{ width: 44, color: T.inkSoft }}>{z}</span>}
                     <b>{nameOf(c)}</b>
                     <span style={{ color: T.inkSoft }}>{infoOf(c).vvLabel}</span>
+                    {listKey === "dangchak" && dkCps.includes(c) && <span style={{ marginLeft: "auto", fontSize: 11, fontWeight: 800, color: "#fff", background: T.ink, borderRadius: 4, padding: "0 6px" }}>✔ 검수칸</span>}
                   </div>
                 ))}
               </div>
@@ -23485,7 +23513,8 @@ function addStyledInspectionSheet(workbook, product, usedNames, date, skipZero, 
     const rows = regionRowsUsed.filter((r) => zoneOf(r) === zone);
     // 당착은 1편 순서가 아니라 화주사 당착 피킹지 순서대로
     if (skipZero) rows.sort((a, b) => dangchakRegionRank(a.key) - dangchakRegionRank(b.key));
-    rows.forEach((r) => flat.push({ ...r, zone }));
+    // 당착 체크포인트를 따로 정해뒀으면 그걸로 (1편·2편 체크와 따로, 2026-12-03)
+    rows.forEach((r) => flat.push(skipZero && Array.isArray(DANGCHAK_CP) ? { ...r, zone, checkpoint: DANGCHAK_CP.includes(r.key) } : { ...r, zone }));
   });
   // 체크포인트: 이 지역 "다음"부터 전체 끝까지 남은 낱개(소분) 합계를 박스로 환산 (엑셀 수식의 초기 캐시값 계산용)
   const remAfter = new Array(flat.length + 1).fill(0);
@@ -23565,7 +23594,8 @@ function addStyledInspectionSheet(workbook, product, usedNames, date, skipZero, 
     row.getCell("D").value = { formula: `IF(B${rn}=0,0,INT(C${rn}/B${rn}))`, result: box };
     row.getCell("F").value = { formula: `IF(B${rn}=0,C${rn},C${rn}-D${rn}*B${rn})`, result: rem };
     // 체크포인트: 화주사가 지정한 특정 지역에서만 표시 (1편: 강릉·신광주2·아신A·김포3·도화2·신오산3 / 2편: 김해2·신제주·익산·경산3·공주2·아신A·신오산3·포천2)
-    if (pack > 0 && r.checkpoint && flatIdx < flat.length - 1) {
+    const cpOn = flat[flatIdx] && flat[flatIdx].key === r.key ? flat[flatIdx].checkpoint : r.checkpoint; // 당착은 따로 정한 체크 (flat에 반영됨)
+    if (pack > 0 && cpOn && flatIdx < flat.length - 1) {
       ["G", "H"].forEach((col) => {
         const c = row.getCell(col);
         c.font = { name: XLFONT, size: 15, bold: true };
