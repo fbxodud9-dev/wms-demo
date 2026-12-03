@@ -43669,6 +43669,28 @@ function TplCenterSettingsModal(_ref313) {
     setForm(null);
     setEdit(nm);
   }
+  function addUnknown(u) {
+    setMsg("");
+    setTab("list");
+    setForm(null);
+    setC(u, {
+      added: true
+    });
+    if (!L.includes(u)) setList([].concat(_toConsumableArray(L), [u]));
+    setNewOnes(function (x) {
+      return x.includes(u) ? x : [].concat(_toConsumableArray(x), [u]);
+    });
+    setEdit(u);
+    setTimeout(function () {
+      try {
+        var el = document.querySelector("[data-center-row=\"".concat(CSS.escape(u), "\"]"));
+        if (el) el.scrollIntoView({
+          block: "center",
+          behavior: "smooth"
+        });
+      } catch (e) {}
+    }, 60);
+  }
   function removeC(l) {
     var q = orderQty[l] || 0;
     if (!window.confirm("".concat(l, " \uC13C\uD130\uB97C ").concat(isPick ? "피킹지에서" : "거래명세서에서", " \uC0AD\uC81C\uD560\uAE4C\uC694?\n\uC800\uC7A5\uD558\uBA74 ").concat(isPick ? "피킹지" : "거래명세서", "\uC5D0\uC11C \uC774 \uC13C\uD130\uAC00 \uBE60\uC838\uC694 (").concat(isPick ? "거래명세서" : "피킹지", "\uB294 \uADF8\uB300\uB85C).") + (q ? "\n\u203B \uC9C0\uAE08 \uBC1C\uC8FC\uC5D0 \uC774 \uC13C\uD130 \uC218\uB7C9\uC774 ".concat(q.toLocaleString(), "\uAC1C \uC788\uC5B4\uC694. \uC0AD\uC81C\uD558\uBA74 \uADF8 \uC218\uB7C9\uC774 ").concat(isPick ? "피킹지" : "거래명세서", "\uC5D0 \uC548 \uB098\uAC00\uC694.") : "") + "\n(아래 '삭제한 센터'에서 복구할 수 있어요)")) return;
@@ -43702,11 +43724,26 @@ function TplCenterSettingsModal(_ref313) {
   }
   function _save7() {
     _save7 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee102() {
-      var lines, off0, offNow, del, back, r, addCodes, allOut, r2;
+      var lines, noPos, off0, offNow, del, back, r, addCodes, allOut, r2;
       return _regeneratorRuntime().wrap(function _callee102$(_context104) {
         while (1) switch (_context104.prev = _context104.next) {
           case 0:
             lines = [];
+            if (!isPick) {
+              _context104.next = 7;
+              break;
+            }
+            noPos = L.filter(function (l) {
+              return isAddedL(l) && !(C[l] || {}).after && !(C[l] || {}).before;
+            });
+            if (!noPos.length) {
+              _context104.next = 7;
+              break;
+            }
+            setTab("list");
+            setEdit(noPos[0]);
+            return _context104.abrupt("return", setMsg("\uC0C8 \uC13C\uD130 \uC704\uCE58\uB97C \uBA3C\uC800 \uC815\uD574\uC8FC\uC138\uC694: ".concat(noPos.join(", "), " (\uC704\uCE58\uAC00 \uC5C6\uC73C\uBA74 \uD53C\uD0B9\uC9C0\uC5D0 \uC904\uC774 \uC548 \uC0DD\uACA8\uC11C \uC218\uB7C9\uC774 \uBE60\uC838\uC694)")));
+          case 7:
             if (newOnes.length) lines.push("\uC0C8 \uC13C\uD130: ".concat(newOnes.join(", ")));
             off0 = Object.keys(savedCC && savedCC.centers || {}).filter(function (l) {
               return savedCC.centers[l] && (savedCC.centers[l].removed || savedCC.centers[l][offKey]);
@@ -43723,25 +43760,25 @@ function TplCenterSettingsModal(_ref313) {
             if (list && (!isPick || orderTouched)) lines.push("센터 순서 바뀜");
             if (centers && !lines.length) lines.push("센터 정보 변경");
             if (lines.length) {
-              _context104.next = 12;
+              _context104.next = 18;
               break;
             }
             return _context104.abrupt("return", setMsg("바뀐 게 없어요."));
-          case 12:
+          case 18:
             if (window.confirm("".concat(label, " ").concat(isPick ? "피킹지" : "거래명세서", " \uC13C\uD130 \uC124\uC815\uC744 \uC800\uC7A5\uD560\uAE4C\uC694?\n\n").concat(lines.join("\n"), "\n\n\uC800\uC7A5\uD558\uBA74 ").concat(isPick ? "피킹지" : "거래명세서", "\uC5D0 \uBC14\uB85C \uBC18\uC601\uB3FC\uC694."))) {
-              _context104.next = 14;
+              _context104.next = 20;
               break;
             }
             return _context104.abrupt("return");
-          case 14:
+          case 20:
             setBusy(true);
             setMsg("");
-            _context104.prev = 16;
+            _context104.prev = 22;
             if (!(centers || !isPick && list)) {
-              _context104.next = 23;
+              _context104.next = 29;
               break;
             }
-            _context104.next = 20;
+            _context104.next = 26;
             return updateSetting(key, authToken, function (v) {
               var o = _objectSpread({}, v || {});
               if (centers) {
@@ -43764,16 +43801,16 @@ function TplCenterSettingsModal(_ref313) {
               if (!isPick && list) o.invOrder = L;
               return o;
             });
-          case 20:
+          case 26:
             r = _context104.sent;
             if (!(r && r.ok === false)) {
-              _context104.next = 23;
+              _context104.next = 29;
               break;
             }
             throw new Error(r.error || "저장 실패");
-          case 23:
+          case 29:
             if (!(isPick && list && coKey && orderTouched)) {
-              _context104.next = 31;
+              _context104.next = 37;
               break;
             }
             addCodes = new Set(L.filter(isAddedL).map(function (x) {
@@ -43782,7 +43819,7 @@ function TplCenterSettingsModal(_ref313) {
             allOut = L.filter(function (x) {
               return !isAddedL(x) && !(addCodes.has((/VV\d{2}/.exec(x) || [])[0]) && !(C[x] && !C[x].added));
             });
-            _context104.next = 28;
+            _context104.next = 34;
             return updateSetting(coKey, authToken, function (v) {
               return {
                 all: allOut,
@@ -43790,34 +43827,34 @@ function TplCenterSettingsModal(_ref313) {
                 v: 2
               };
             });
-          case 28:
+          case 34:
             r2 = _context104.sent;
             if (!(r2 && r2.ok === false)) {
-              _context104.next = 31;
+              _context104.next = 37;
               break;
             }
             throw new Error(r2.error || "저장 실패");
-          case 31:
+          case 37:
             setMsg("\uC800\uC7A5\uD588\uC5B4\uC694. ".concat(isPick ? "피킹지" : "거래명세서", "\uC5D0 \uBC14\uB85C \uBC18\uC601\uB3FC\uC694."));
             setNewOnes([]);
             setList(null);
             setCenters(null);
             setOrderTouched(false);
-            _context104.next = 41;
+            _context104.next = 47;
             break;
-          case 38:
-            _context104.prev = 38;
-            _context104.t0 = _context104["catch"](16);
-            setMsg("\uC800\uC7A5\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694: ".concat(_context104.t0.message));
-          case 41:
-            _context104.prev = 41;
-            setBusy(false);
-            return _context104.finish(41);
           case 44:
+            _context104.prev = 44;
+            _context104.t0 = _context104["catch"](22);
+            setMsg("\uC800\uC7A5\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694: ".concat(_context104.t0.message));
+          case 47:
+            _context104.prev = 47;
+            setBusy(false);
+            return _context104.finish(47);
+          case 50:
           case "end":
             return _context104.stop();
         }
-      }, _callee102, null, [[16, 38, 41, 44]]);
+      }, _callee102, null, [[22, 44, 47, 50]]);
     }));
     return _save7.apply(this, arguments);
   }
@@ -44182,12 +44219,12 @@ function TplCenterSettingsModal(_ref313) {
     return React.createElement("button", {
       key: u,
       onClick: function onClick() {
-        return setTab("list"), setEdit(null), setForm({
+        return isPick ? addUnknown(u) : (setTab("list"), setEdit(null), setForm({
           name: u,
           centerName: "",
           address: "",
           after: L[L.length - 1] || ""
-        });
+        }));
       },
       style: _objectSpread(_objectSpread({}, smallBtnStyle), {}, {
         padding: "2px 8px",
@@ -44286,6 +44323,7 @@ function TplCenterSettingsModal(_ref313) {
     var i = infoOf(l);
     return React.createElement("div", {
       key: l,
+      "data-center-row": l,
       style: {
         border: "1px solid ".concat(on ? T.teal : T.border),
         borderRadius: 8,
@@ -44325,7 +44363,13 @@ function TplCenterSettingsModal(_ref313) {
         fontWeight: 700,
         color: T.teal
       }
-    }, "\uC0C8 \uC13C\uD130"), isPick && isAddedL(l) && !(C[l] || {}).after && React.createElement("span", {
+    }, "\uC0C8 \uC13C\uD130"), isPick && !isAddedL(l) && unknown.includes(l) && React.createElement("span", {
+      style: {
+        fontSize: 11,
+        fontWeight: 700,
+        color: T.amber
+      }
+    }, "\uC6D0\uBCF8\uC5D0 \uC5C6\uC74C \xB7 \uB20C\uB7EC\uC11C \uCD94\uAC00 \u25B8"), isPick && isAddedL(l) && !(C[l] || {}).after && React.createElement("span", {
       style: {
         fontSize: 11,
         fontWeight: 700,
@@ -44346,7 +44390,29 @@ function TplCenterSettingsModal(_ref313) {
         color: T.danger,
         borderColor: T.danger + "55"
       })
-    }, "\uC0AD\uC81C")), on && isPick && isAddedL(l) && React.createElement("div", {
+    }, "\uC0AD\uC81C")), on && isPick && !isAddedL(l) && unknown.includes(l) && React.createElement("div", {
+      style: {
+        padding: "4px 12px 12px",
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
+        flexWrap: "wrap",
+        fontSize: 12.5,
+        color: T.inkSoft
+      }
+    }, "\uC6D0\uBCF8 \uD53C\uD0B9\uC9C0\uC5D0 \uC5C6\uB294 \uC13C\uD130\uC608\uC694. \uCD94\uAC00\uD558\uBA74 \uC13C\uD130\uBA85\xB7\uC704\uCE58\uB97C \uC815\uD560 \uC218 \uC788\uC5B4\uC694.", React.createElement("button", {
+      onClick: function onClick() {
+        return addUnknown(l);
+      },
+      style: _objectSpread(_objectSpread({}, smallBtnStyle), {}, {
+        padding: "5px 12px",
+        fontSize: 13,
+        fontWeight: 700,
+        color: "#fff",
+        background: T.teal,
+        borderColor: T.teal
+      })
+    }, "\uC774 \uC13C\uD130 \uCD94\uAC00")), on && isPick && isAddedL(l) && React.createElement("div", {
       style: {
         padding: "4px 12px 12px",
         display: "flex",

@@ -22061,6 +22061,22 @@ function TplCenterSettingsModal({ mode, brand, label, orders = [], invInfo = nul
     setForm(null);
     setEdit(nm);
   }
+  // 발주에만 있는 센터(원본 피킹지에 없음)를 그 자리에서 바로 '새 센터'로 — 줄이 펼쳐져서 센터명·위치를 고름 (2026-12-03)
+  function addUnknown(u) {
+    setMsg("");
+    setTab("list");
+    setForm(null);
+    setC(u, { added: true });
+    if (!L.includes(u)) setList([...L, u]);
+    setNewOnes((x) => (x.includes(u) ? x : [...x, u]));
+    setEdit(u);
+    setTimeout(() => {
+      try {
+        const el = document.querySelector(`[data-center-row="${CSS.escape(u)}"]`);
+        if (el) el.scrollIntoView({ block: "center", behavior: "smooth" });
+      } catch (e) {}
+    }, 60);
+  }
   function removeC(l) {
     const q = orderQty[l] || 0;
     if (!window.confirm(`${l} 센터를 ${isPick ? "피킹지에서" : "거래명세서에서"} 삭제할까요?\n저장하면 ${isPick ? "피킹지" : "거래명세서"}에서 이 센터가 빠져요 (${isPick ? "거래명세서" : "피킹지"}는 그대로).` + (q ? `\n※ 지금 발주에 이 센터 수량이 ${q.toLocaleString()}개 있어요. 삭제하면 그 수량이 ${isPick ? "피킹지" : "거래명세서"}에 안 나가요.` : "") + "\n(아래 '삭제한 센터'에서 복구할 수 있어요)")) return;
@@ -22090,6 +22106,14 @@ function TplCenterSettingsModal({ mode, brand, label, orders = [], invInfo = nul
   }
   async function save() {
     const lines = [];
+    if (isPick) {
+      const noPos = L.filter((l) => isAddedL(l) && !(C[l] || {}).after && !(C[l] || {}).before);
+      if (noPos.length) {
+        setTab("list");
+        setEdit(noPos[0]);
+        return setMsg(`새 센터 위치를 먼저 정해주세요: ${noPos.join(", ")} (위치가 없으면 피킹지에 줄이 안 생겨서 수량이 빠져요)`);
+      }
+    }
     if (newOnes.length) lines.push(`새 센터: ${newOnes.join(", ")}`);
     const off0 = Object.keys((savedCC && savedCC.centers) || {}).filter((l) => savedCC.centers[l] && (savedCC.centers[l].removed || savedCC.centers[l][offKey]));
     const offNow = removedList;
@@ -22267,7 +22291,7 @@ function TplCenterSettingsModal({ mode, brand, label, orders = [], invInfo = nul
           <div style={{ margin: "10px 22px", padding: "10px 12px", borderRadius: 10, background: "#FFF8E8", border: `1px solid ${T.amber}`, fontSize: 13, flexShrink: 0 }}>
             <b>원본에 없는 센터로 발주가 있어요</b> — 지금은 다른 센터 시트를 복사해서 만들어요. 위치·{isPick ? "순서" : "상호·주소"}를 정하려면 추가하세요:
             {unknown.map((u) => (
-              <button key={u} onClick={() => (setTab("list"), setEdit(null), setForm({ name: u, centerName: "", address: "", after: L[L.length - 1] || "" }))} style={{ ...smallBtnStyle, padding: "2px 8px", fontSize: 12, marginLeft: 8, color: T.teal, borderColor: T.teal }}>
+              <button key={u} onClick={() => (isPick ? addUnknown(u) : (setTab("list"), setEdit(null), setForm({ name: u, centerName: "", address: "", after: L[L.length - 1] || "" })))} style={{ ...smallBtnStyle, padding: "2px 8px", fontSize: 12, marginLeft: 8, color: T.teal, borderColor: T.teal }}>
                 {u} 추가
               </button>
             ))}
@@ -22302,17 +22326,24 @@ function TplCenterSettingsModal({ mode, brand, label, orders = [], invInfo = nul
                   const on = edit === l;
                   const i = infoOf(l);
                   return (
-                    <div key={l} style={{ border: `1px solid ${on ? T.teal : T.border}`, borderRadius: 8, background: on ? "#F4FBF8" : isAddedL(l) ? "#E4F2EE" : T.surface }}>
+                    <div key={l} data-center-row={l} style={{ border: `1px solid ${on ? T.teal : T.border}`, borderRadius: 8, background: on ? "#F4FBF8" : isAddedL(l) ? "#E4F2EE" : T.surface }}>
                       <div onClick={() => setEdit(on ? null : l)} style={{ display: "flex", gap: 10, alignItems: "center", padding: "7px 10px", cursor: "pointer", fontSize: 13 }}>
                         <b style={{ minWidth: 120 }}>{l}</b>
                         <span style={{ flex: 1, color: T.inkSoft, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                           {isPick ? (orderQty[l] ? `발주 ${orderQty[l].toLocaleString()}개` : "") : <>{i.name || "-"} · {i.addr || <b style={{ color: T.danger }}>주소 없음</b>}</>}
                         </span>
                         {isAddedL(l) && <span style={{ fontSize: 11, fontWeight: 700, color: T.teal }}>새 센터</span>}
+                        {isPick && !isAddedL(l) && unknown.includes(l) && <span style={{ fontSize: 11, fontWeight: 700, color: T.amber }}>원본에 없음 · 눌러서 추가 ▸</span>}
                         {isPick && isAddedL(l) && !(C[l] || {}).after && <span style={{ fontSize: 11, fontWeight: 700, color: T.danger }}>위치 정하기 ▸</span>}
                         {isPick && isAddedL(l) && (C[l] || {}).after && <span style={{ fontSize: 11, color: T.inkSoft }}>{shortOf((C[l] || {}).after)} 다음</span>}
                         <button onClick={(e) => (e.stopPropagation(), removeC(l))} style={{ ...smallBtnStyle, padding: "2px 9px", fontSize: 12, color: T.danger, borderColor: T.danger + "55" }}>삭제</button>
                       </div>
+                      {on && isPick && !isAddedL(l) && unknown.includes(l) && (
+                        <div style={{ padding: "4px 12px 12px", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 12.5, color: T.inkSoft }}>
+                          원본 피킹지에 없는 센터예요. 추가하면 센터명·위치를 정할 수 있어요.
+                          <button onClick={() => addUnknown(l)} style={{ ...smallBtnStyle, padding: "5px 12px", fontSize: 13, fontWeight: 700, color: "#fff", background: T.teal, borderColor: T.teal }}>이 센터 추가</button>
+                        </div>
+                      )}
                       {on && isPick && isAddedL(l) && (
                         <div style={{ padding: "4px 12px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
                           {fieldRow("센터명 (피킹지 E열)", (C[l] || {}).centerName ?? "", (v) => setC(l, { centerName: v }), "예: 신평택", "비워두면 센터 이름에서 자동으로 (예: 지에스리테일신평택저온물류 → 신평택)")}
