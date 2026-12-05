@@ -18597,7 +18597,7 @@ function gsZeroReason(p, key) {
   const name = p.name;
   const dk = getDangchakInfo(name);
   if (dk && dk.style === "combined" && dangchakHasRegion(dk, key)) return "당착 지역 → 당착(오전현장) 시트로 따로 나감";
-  if (PICKING_QTY_ZERO_BY_NAME.some((o) => o.name === name && o.regionCode === key)) return "상품 0고정 (이 지역은 0으로 고정)";
+  if (PICKING_QTY_ZERO_BY_NAME.some((o) => o.name === name && o.regionCode === key) || isQtyZeroByNorm(name, key)) return "상품 0고정 (이 지역은 0으로 고정)";
   const zk = dcVendorKey(name) || supplierGroupKey(p.supplier || "");
   if (isQtyZeroOverride(zk, key)) return `공급사 0고정 (${zk} · 이 지역은 0으로 고정)`;
   return null;
@@ -23958,7 +23958,7 @@ function withZeroDangchakProducts(products) {
 function hasZeroFixedRegion(p) {
   const sk = dcVendorKey(p.name) || supplierGroupKey(p.supplier || "");
   if (PICKING_QTY_ZERO_OVERRIDES.some((o) => o.supplierKey === sk)) return true;
-  return PICKING_QTY_ZERO_BY_NAME.some((o) => o.name === p.name);
+  return PICKING_QTY_ZERO_BY_NAME.some((o) => o.name === p.name) || isQtyZeroByNorm(p.name, null);
 }
 function prevOrderDate(orders, date) {
   let best = null;
@@ -24952,8 +24952,13 @@ function getInvoiceInfo(key) {
 // DC는 DC_PRODUCT_PREFIXES에 걸리는 상품만, 업로드 순서대로.
 // 실제로는 그 공급사가 납품하지 않는 상품이라, 카탈로그에 없어도 명세서에 자동으로 끼워넣으면 안 되는 것들 (건별 요청)
 const INVOICE_EXCLUDED_PRODUCTS = [{ supplierKey: "대광푸드", name: "SET)오븐에구운도너츠버터맛10입" }];
+// 거래명세서를 아예 안 만드는 상품 (1편·2편·DC·당착 모두, 띄어쓰기·대소문자 무시) - 2026-12-05 요청
+const INVOICE_NEVER_PRODUCTS = ["대광)참나무바베큐삼겹195G"].map((n) => String(n).replace(/\s+/g, "").toUpperCase());
+function isInvoiceNeverProduct(name) {
+  return INVOICE_NEVER_PRODUCTS.includes(String(name || "").replace(/\s+/g, "").toUpperCase());
+}
 function isInvoiceExcludedProduct(supplierKey, name) {
-  return INVOICE_EXCLUDED_PRODUCTS.some((o) => o.supplierKey === supplierKey && o.name === name);
+  return isInvoiceNeverProduct(name) || INVOICE_EXCLUDED_PRODUCTS.some((o) => o.supplierKey === supplierKey && o.name === name);
 }
 
 // 카탈로그(소비기한 자료)에 없는 상품을 두 종류로 나눈다: 명세서에 자동 추가되는 "신제품"과, PB/TC(또는 건별 제외 요청)라서 아예 안 나가는 "제외 상품"
@@ -25070,7 +25075,7 @@ function buildInvoiceDataForSupplier(products, supplierKey, part) {
     });
     names = [...catalogNames, ...extraNames];
   }
-  names = names.filter((n) => !isInvHidden(supplierKey, n)); // 발행 안 함으로 뺀 상품
+  names = names.filter((n) => !isInvHidden(supplierKey, n) && !isInvoiceNeverProduct(n)); // 발행 안 함으로 뺀 상품 · 명세서 안 만드는 상품
   const items = names.map((name) => {
     const p = byName.get(name) || null;
     return {
@@ -25937,15 +25942,27 @@ const PICKING_QTY_ZERO_BY_NAME = [
     ["VV57", "VV58", "VV25", "VV20", "VV83", "VV84", "VV97"].map((r) => ({ name, regionCode: r }))
   ),
 ];
+// 띄어쓰기·대소문자가 조금 달라도 같은 상품으로 보는 0고정 (2026-12-05 요청: 이 상품만)
+const zeroNameKey = (n) => String(n || "").replace(/\s+/g, "").toUpperCase();
+const PICKING_QTY_ZERO_BY_NORM = [
+  // 대광)참나무바베큐삼겹195G (GS 일반, 8809243177485) - 김해·김해2·진주·해인(CVS)·경산·경산2·경산3 0고정, 거래명세서는 안 만듦
+  { key: zeroNameKey("대광)참나무바베큐삼겹195G"), regions: ["VV57", "VV58", "VV25", "VV20", "VV83", "VV84", "VV97"] },
+];
+function isQtyZeroByNorm(name, regionCode) {
+  const k = zeroNameKey(name);
+  return PICKING_QTY_ZERO_BY_NORM.some((o) => o.key === k && (regionCode == null || o.regions.includes(regionCode)));
+}
 function isQtyZeroByNameInv(name, regionCode) {
   const dk = getInvDangchakInfo(name);
   if (dk && dk.style === "combined" && dangchakHasRegion(dk, regionCode)) return true;
+  if (isQtyZeroByNorm(name, regionCode)) return true;
   return PICKING_QTY_ZERO_BY_NAME.some((o) => o.name === name && o.regionCode === regionCode);
 }
 function isQtyZeroByName(name, regionCode) {
   // 당착(오전현장)으로 따로 빠지는 지역은 평소 피킹지시서에서도 0으로 고정 (중복 집계 방지) - 상품마스터에서 바꾼 당착 분류도 그대로 따름
   const dk = getDangchakInfo(name);
   if (dk && dk.style === "combined" && dangchakHasRegion(dk, regionCode)) return true;
+  if (isQtyZeroByNorm(name, regionCode)) return true;
   return PICKING_QTY_ZERO_BY_NAME.some((o) => o.name === name && o.regionCode === regionCode);
 }
 

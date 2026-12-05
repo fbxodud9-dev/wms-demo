@@ -36193,7 +36193,7 @@ function gsZeroReason(p, key) {
   if (dk && dk.style === "combined" && dangchakHasRegion(dk, key)) return "당착 지역 → 당착(오전현장) 시트로 따로 나감";
   if (PICKING_QTY_ZERO_BY_NAME.some(function (o) {
     return o.name === name && o.regionCode === key;
-  })) return "상품 0고정 (이 지역은 0으로 고정)";
+  }) || isQtyZeroByNorm(name, key)) return "상품 0고정 (이 지역은 0으로 고정)";
   var zk = dcVendorKey(name) || supplierGroupKey(p.supplier || "");
   if (isQtyZeroOverride(zk, key)) return "\uACF5\uAE09\uC0AC 0\uACE0\uC815 (".concat(zk, " \xB7 \uC774 \uC9C0\uC5ED\uC740 0\uC73C\uB85C \uACE0\uC815)");
   return null;
@@ -47835,7 +47835,7 @@ function hasZeroFixedRegion(p) {
   })) return true;
   return PICKING_QTY_ZERO_BY_NAME.some(function (o) {
     return o.name === p.name;
-  });
+  }) || isQtyZeroByNorm(p.name, null);
 }
 function prevOrderDate(orders, date) {
   var best = null;
@@ -49396,8 +49396,14 @@ var INVOICE_EXCLUDED_PRODUCTS = [{
   supplierKey: "대광푸드",
   name: "SET)오븐에구운도너츠버터맛10입"
 }];
+var INVOICE_NEVER_PRODUCTS = ["대광)참나무바베큐삼겹195G"].map(function (n) {
+  return String(n).replace(/\s+/g, "").toUpperCase();
+});
+function isInvoiceNeverProduct(name) {
+  return INVOICE_NEVER_PRODUCTS.includes(String(name || "").replace(/\s+/g, "").toUpperCase());
+}
 function isInvoiceExcludedProduct(supplierKey, name) {
-  return INVOICE_EXCLUDED_PRODUCTS.some(function (o) {
+  return isInvoiceNeverProduct(name) || INVOICE_EXCLUDED_PRODUCTS.some(function (o) {
     return o.supplierKey === supplierKey && o.name === name;
   });
 }
@@ -49550,7 +49556,7 @@ function buildInvoiceDataForSupplier(products, supplierKey, part) {
     names = [].concat(_toConsumableArray(catalogNames), extraNames);
   }
   names = names.filter(function (n) {
-    return !isInvHidden(supplierKey, n);
+    return !isInvHidden(supplierKey, n) && !isInvoiceNeverProduct(n);
   });
   var items = names.map(function (name) {
     var p = byName.get(name) || null;
@@ -51314,9 +51320,23 @@ var PICKING_QTY_ZERO_BY_NAME = _toConsumableArray(["대광)미니파베초콜릿
     };
   });
 }));
+var zeroNameKey = function zeroNameKey(n) {
+  return String(n || "").replace(/\s+/g, "").toUpperCase();
+};
+var PICKING_QTY_ZERO_BY_NORM = [{
+  key: zeroNameKey("대광)참나무바베큐삼겹195G"),
+  regions: ["VV57", "VV58", "VV25", "VV20", "VV83", "VV84", "VV97"]
+}];
+function isQtyZeroByNorm(name, regionCode) {
+  var k = zeroNameKey(name);
+  return PICKING_QTY_ZERO_BY_NORM.some(function (o) {
+    return o.key === k && (regionCode == null || o.regions.includes(regionCode));
+  });
+}
 function isQtyZeroByNameInv(name, regionCode) {
   var dk = getInvDangchakInfo(name);
   if (dk && dk.style === "combined" && dangchakHasRegion(dk, regionCode)) return true;
+  if (isQtyZeroByNorm(name, regionCode)) return true;
   return PICKING_QTY_ZERO_BY_NAME.some(function (o) {
     return o.name === name && o.regionCode === regionCode;
   });
@@ -51324,6 +51344,7 @@ function isQtyZeroByNameInv(name, regionCode) {
 function isQtyZeroByName(name, regionCode) {
   var dk = getDangchakInfo(name);
   if (dk && dk.style === "combined" && dangchakHasRegion(dk, regionCode)) return true;
+  if (isQtyZeroByNorm(name, regionCode)) return true;
   return PICKING_QTY_ZERO_BY_NAME.some(function (o) {
     return o.name === name && o.regionCode === regionCode;
   });
