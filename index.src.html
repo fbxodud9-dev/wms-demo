@@ -17342,6 +17342,45 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
     [allRows, emInfo, tplInfo, orderCfg] // eslint-disable-line
   );
   const hiddenCount = useMemo(() => new Set(allRows.map((r) => r.name)).size - new Set(rows.map((r) => r.name)).size, [allRows, rows]);
+  // 취급 안 하는(상품 정보 관리에서 일시중지·삭제) 상품에 들어온 발주 → 강한 알림 (2026-12-08)
+  const inactiveItems = useMemo(
+    () =>
+      inactiveOrderItems(
+        allRows.map((r) => ({ ...r, sup: emartVendorKey(r.vendor) })),
+        (r) => {
+          const ov = infoOf(r.name, tplInfo ? matchEmartProduct(tplInfo, r.name, r.code) : null, r.code);
+          if (!ov || (ov.brand && ov.brand !== pv.brand)) return null;
+          return ov.discontinued ? "삭제" : ov.paused ? "일시중지" : null;
+        }
+      ).map((x) => {
+        const tp = tplInfo ? matchEmartProduct(tplInfo, x.name, x.code) : null;
+        const title = tp ? String(tp.title || "").replace(/\s*\n\s*/g, "").trim() : "";
+        const r0 = allRows.find((r) => r.name === x.name);
+        return { ...x, infoKeys: [x.name, title].filter(Boolean), pickSup: r0 ? pv.supKey(r0.vendor) : null };
+      }),
+    [allRows, emInfo, tplInfo] // eslint-disable-line
+  );
+  // [발행하기]: 상품 정보 관리 삭제·일시중지 해제 + 피킹 안 함·명세서 발행 안 함에서 복구 (2026-12-08)
+  const restoreInactive = async (list) => {
+    const keys = new Set(list.flatMap((x) => x.infoKeys || [x.name]));
+    const codes = new Set(list.map((x) => String(x.code || "").trim()).filter(Boolean));
+    const r1 = await updateSetting(pv.infoKey, authToken, (v) => {
+      const out = { ...(v || {}) };
+      Object.keys(out).forEach((k) => {
+        const e = out[k];
+        if (!e || !(e.discontinued || e.paused)) return;
+        if (keys.has(k) || (e.sku && codes.has(String(e.sku).trim()))) out[k] = activateInfoEntry(e);
+      });
+      return out;
+    });
+    if (!r1.ok) throw new Error(r1.error || "상품 정보 저장 실패");
+    const names = Array.from(keys);
+    await unhideProductNames(pv.orderKey, authToken, names);
+    await unhideProductNames(brandSettingKey("invoice_settings", pv.brand), authToken, names);
+    const wholly = Array.from(new Set(list.map((x) => x.pickSup).filter((sp) => sp && supplierWhollyHidden(orderCfg, sp))));
+    if (wholly.length) window.alert(`복구했어요. 다만 피킹지 순서 설정에서 공급사 전체(${wholly.join(", ")})를 '피킹 안 함'으로 빼 둬서, 그 공급사는 순서 설정에서 직접 복구해야 피킹지에 나와요.`);
+    return { note: `${list.length}개 상품을 복구했어요. 피킹지·거래명세서에 나가요.` };
+  };
   const removedByOrderCfg = useMemo(() => new Set(allRows.filter((r) => isBrandHidden(orderCfg, pv.supKey(r.vendor), r.name)).map((r) => r.name)).size, [allRows, orderCfg]);
   // 상품 목록: 템플릿 시트 순서(공급사별)대로, 템플릿에 없는 상품은 맨 뒤
   const products = useMemo(() => {
@@ -17712,6 +17751,7 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
   return (
     <div>
       <NewProductAlert channel={pv.channelKey} label={pv.label} orders={emartOrders} activeDate={activeDate} authToken={authToken} />
+      <InactiveOrderAlert channel={pv.channelKey} label={pv.label} activeDate={activeDate} authToken={authToken} items={inactiveItems} onRestore={restoreInactive} />
       <PageHeader
         title="피킹지시서 출력"
         sub={pv.sub}
@@ -19103,6 +19143,231 @@ function NewProductAlert({ channel, label, orders, activeDate, authToken }) {
   );
 }
 
+/* ================= 취급 안 하는 상품(일시중지·삭제)에 발주가 들어왔을 때 알림 ================= */
+// 2026-12-08 신성 호두타르트·크림슈 이틀 통미납 이후: 상품 정보 관리에서 삭제(단종)·일시중지한 상품은 피킹지·거래명세서에
+// 안 나가는데, 그 상품에 발주가 들어오면 직원이 모르고 지나쳐 미납이 났다 → 피킹지 화면을 열면 강하게 알린다.
+// - [확인했어요]는 모든 PC 공통 저장 (inactive_order_ack_<채널> = { d: { 날짜: { 상품코드: 수량 } } })
+// - 확인한 뒤 같은 날 수량이 늘면(추가 업로드) 다시 뜬다. [나중에]는 이 화면을 다시 열면 또 뜬다
+// [피킹지·명세서 발행하기]를 누르면 onRestore(상품들): 상품 정보 관리 삭제·일시중지 해제 + 피킹 안 함·명세서 발행 안 함에서도 복구
+function InactiveOrderAlert({ channel, label, activeDate, authToken, items, onRestore }) {
+  const key = `inactive_order_ack_${channel}`;
+  const saved = useSetting(key, authToken);
+  const [snoozed, setSnoozed] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [agree, setAgree] = useState(false);
+  const [done, setDone] = useState("");
+  const [needCheck, setNeedCheck] = useState(false); // 체크 안 하고 [발행 안 함]을 누르면 체크칸을 강조
+  const found = useMemo(() => {
+    if (!activeDate || !items || !items.length) return [];
+    const ack = (saved && saved.d && saved.d[activeDate]) || {};
+    return items.filter((x) => !(Number(ack[x.code]) >= x.qty));
+  }, [items, saved, activeDate]);
+  useEffect(() => (setAgree(false), setNeedCheck(false)), [activeDate, found.length]);
+  if (done && !found.length)
+    return createPortal(
+      <div style={{ position: "fixed", right: 20, bottom: 20, zIndex: 1510, background: "#0F7A4F", color: "#fff", padding: "12px 16px", borderRadius: 10, fontSize: 13.5, fontWeight: 700, boxShadow: "0 8px 24px rgba(0,0,0,.2)", display: "flex", gap: 12, alignItems: "center", fontFamily: "'IBM Plex Sans KR', sans-serif" }}>
+        ✓ {done}
+        <button onClick={() => setDone("")} style={{ background: "transparent", border: "1px solid rgba(255,255,255,.6)", color: "#fff", borderRadius: 6, padding: "2px 8px", cursor: "pointer" }}>
+          닫기
+        </button>
+      </div>,
+      document.body
+    );
+  if (!found.length || snoozed[activeDate]) return null;
+  const total = found.reduce((a, x) => a + x.qty, 0);
+  const confirm = async () => {
+    setBusy(true);
+    try {
+      await updateSetting(key, authToken, (v) => {
+        const d = { ...((v && v.d) || {}) };
+        const day = { ...(d[activeDate] || {}) };
+        found.forEach((x) => (day[x.code] = x.qty));
+        d[activeDate] = day;
+        const cut = addDaysStr(localDateStr(), -40); // 오래된 확인 기록은 정리
+        Object.keys(d).forEach((k) => k < cut && delete d[k]);
+        return { ...(v || {}), d };
+      });
+      logUi("inactive_order_confirm", `${label} ${activeDate}`, { count: found.length, qty: total, items: found.slice(0, 30).map((x) => `${x.state} ${x.name} (${x.code}) ${x.qty}개`) });
+    } catch (e) {
+      window.alert(`저장하지 못했어요: ${e.message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const restore = async (list) => {
+    if (!onRestore) return;
+    const names = list.map((x) => `· ${x.name} (${x.qty.toLocaleString()}개)`).join("\n");
+    if (
+      !window.confirm(
+        `아래 ${list.length}개 상품을 피킹지·거래명세서에 발행할까요?\n\n${names}\n\n· 상품 정보 관리의 삭제(단종)·일시중지가 풀려요 (복구)\n· 피킹지 순서 설정 '피킹 안 함', 거래명세서 설정 '발행 안 함'에 들어 있으면 거기서도 복구돼요\n· 이 날짜부터 피킹지·명세서에 바로 나가요`
+      )
+    )
+      return;
+    setBusy(true);
+    try {
+      const r = await onRestore(list);
+      logUi("inactive_order_restore", `${label} ${activeDate}`, { count: list.length, items: list.slice(0, 30).map((x) => `${x.name} (${x.code}) ${x.qty}개`) });
+      setDone(r && r.note ? r.note : `${list.length}개 상품을 복구했어요. 피킹지·거래명세서에 나가요.`);
+    } catch (e) {
+      window.alert(`복구하지 못했어요: ${e.message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const groups = [];
+  found.forEach((x) => {
+    const g = groups.find((y) => y.sup === x.sup) || (groups.push({ sup: x.sup, items: [] }), groups[groups.length - 1]);
+    g.items.push(x);
+  });
+  const AMB = "#B4540A";
+  return createPortal(
+    <div style={{ position: "fixed", inset: 0, background: "rgba(20,22,20,0.62)", zIndex: 1510, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "'IBM Plex Sans KR', sans-serif", color: T.ink }}>
+      <style>{`@keyframes ioaRing{0%,100%{transform:rotate(0)}10%{transform:rotate(14deg)}20%{transform:rotate(-12deg)}30%{transform:rotate(9deg)}40%{transform:rotate(-6deg)}50%{transform:rotate(0)}}
+@keyframes ioaIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes ioaGlow{0%,100%{box-shadow:0 18px 50px rgba(0,0,0,.28),0 0 0 0 rgba(214,104,20,.55)}50%{box-shadow:0 18px 50px rgba(0,0,0,.28),0 0 0 10px rgba(214,104,20,0)}}`}</style>
+      <div style={{ background: T.surface, borderRadius: 16, width: "100%", maxWidth: 820, maxHeight: "88vh", display: "flex", flexDirection: "column", overflow: "hidden", border: `2px solid ${AMB}`, animation: "ioaIn .25s ease-out, ioaGlow 2s ease-in-out .3s 3" }}>
+        <div style={{ background: "linear-gradient(135deg,#C2410C,#9A3412)", color: "#fff", padding: "18px 24px", display: "flex", gap: 16, alignItems: "center" }}>
+          <div style={{ width: 48, height: 48, borderRadius: "50%", background: "rgba(255,255,255,0.18)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 26, flexShrink: 0, animation: "ioaRing 1.6s ease-in-out 3" }}>🔔</div>
+          <div>
+            <div style={{ fontSize: 19, fontWeight: 800, letterSpacing: "-0.01em" }}>취급 안 하는 상품에 발주가 들어왔어요 · 피킹지·거래명세서 발행할까요?</div>
+            <div style={{ fontSize: 13, marginTop: 4, opacity: 0.95 }}>
+              {label} · {fmtDate(activeDate)} 발주 · <b>{found.length}개 상품, 총 {total.toLocaleString()}개</b>
+            </div>
+          </div>
+        </div>
+        <div style={{ background: "#FFF4E8", borderBottom: "1px solid #F3D3B0", padding: "11px 24px", fontSize: 13.5, lineHeight: 1.6, color: "#7A3A0B" }}>
+          상품 정보 관리에서 <b>삭제(단종)·일시중지</b>로 정해 둔 상품이라 <b>피킹지와 거래명세서에 나가지 않아요.</b>
+          <br />
+          그대로 두면 이 수량은 <b>출고되지 않고 미납</b>이 돼요. 담당자에게 꼭 확인해주세요.
+        </div>
+        <div style={{ overflow: "auto", flex: 1, padding: "6px 24px 14px" }}>
+          {groups.map((g) => (
+            <div key={g.sup} style={{ marginTop: 12 }}>
+              <div style={{ fontWeight: 800, fontSize: 14, padding: "5px 0", borderBottom: `2px solid ${T.ink}` }}>{g.sup}</div>
+              {g.items.map((x) => (
+                <div key={x.code} style={{ display: "grid", gridTemplateColumns: "88px 1fr 76px 86px 96px", gap: 10, alignItems: "center", padding: "9px 0", borderBottom: `1px solid ${T.border}`, fontSize: 13.5 }}>
+                  <span style={{ textAlign: "center", borderRadius: 6, padding: "3px 6px", fontSize: 12, fontWeight: 800, background: x.state === "삭제" ? "#FDECEA" : "#FFF2CC", color: x.state === "삭제" ? "#A0281B" : "#8A5A00", border: `1px solid ${x.state === "삭제" ? "#E6A9A2" : "#F2D27A"}` }}>
+                    {x.state === "삭제" ? "삭제(단종)" : "일시중지"}
+                  </span>
+                  <span>
+                    <b>{x.name}</b>
+                    <div style={{ fontSize: 11.5, color: T.inkSoft, fontFamily: "'JetBrains Mono', monospace" }}>{x.code}</div>
+                  </span>
+                  <span style={{ fontSize: 12.5, color: T.inkSoft, textAlign: "right" }}>{x.centers ? `센터 ${x.centers}곳` : ""}</span>
+                  <span style={{ textAlign: "right", fontWeight: 800, fontSize: 15, fontFamily: "'JetBrains Mono', monospace", color: "#9A3412" }}>{x.qty.toLocaleString()}개</span>
+                  {onRestore ? (
+                    <button disabled={busy} onClick={() => restore([x])} title="이 상품만 복구해서 피킹지·거래명세서에 발행" style={{ ...smallBtnStyle, padding: "5px 8px", fontSize: 12, fontWeight: 700, color: "#0F7A4F", borderColor: "#8CCFB0", background: "#F0FAF5", whiteSpace: "nowrap" }}>
+                      발행하기
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                </div>
+              ))}
+            </div>
+          ))}
+          <div style={{ marginTop: 14, fontSize: 12.5, color: T.inkSoft, lineHeight: 1.6 }}>
+            <b style={{ color: T.ink }}>발행해야 하는 상품이면</b> [발행하기]를 누르세요. 상품 정보 관리 삭제·일시중지와 피킹 안 함·명세서 발행 안 함이 한 번에 복구되고, 피킹지·거래명세서에 바로 나가요.
+            <br />
+            <b style={{ color: T.ink }}>정말 취급 안 하는 상품이면</b> 아래 체크 후 [발행 안 함]을 누르세요. 모든 PC에 확인한 것으로 저장돼요.
+          </div>
+        </div>
+        <div style={{ padding: "12px 24px", borderTop: `1px solid ${T.border}`, display: "flex", gap: 10, justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap", background: "#FCFBF8" }}>
+          <label
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 7,
+              fontSize: 13,
+              fontWeight: 600,
+              marginRight: "auto",
+              cursor: "pointer",
+              padding: "5px 9px",
+              borderRadius: 8,
+              border: `1.5px solid ${needCheck && !agree ? "#C2410C" : "transparent"}`,
+              background: needCheck && !agree ? "#FFF1E6" : "transparent",
+              color: needCheck && !agree ? "#9A3412" : T.ink,
+              transition: "all .15s",
+            }}
+          >
+            <input type="checkbox" checked={agree} onChange={(e) => (setAgree(e.target.checked), setNeedCheck(false))} style={{ width: 16, height: 16 }} />
+            정말 취급 안 하는 상품이라 발행하지 않아요 (미납)
+          </label>
+          <button onClick={() => setSnoozed((s0) => ({ ...s0, [activeDate]: true }))} style={smallBtnStyle} title="이 화면을 다시 열면 또 떠요">
+            나중에
+          </button>
+          <button
+            disabled={busy}
+            onClick={() => (agree ? confirm() : setNeedCheck(true))}
+            title={agree ? "이번 발주는 발행하지 않아요 (모든 PC에 저장)" : "왼쪽 체크칸에 먼저 체크해주세요"}
+            className="primary-btn"
+            style={{ ...primaryBtnStyle, background: "#C2410C", opacity: busy ? 0.6 : 1 }}
+          >
+            {busy ? "저장 중..." : "발행 안 함"}
+          </button>
+          {needCheck && !agree && <span style={{ width: "100%", textAlign: "right", fontSize: 12, fontWeight: 700, color: "#C2410C", order: 9 }}>발행 안 함은 왼쪽 체크칸에 먼저 체크해야 눌려요.</span>}
+          {onRestore && (
+            <button disabled={busy} onClick={() => restore(found)} className="primary-btn" style={{ ...primaryBtnStyle, background: "#0F7A4F", opacity: busy ? 0.6 : 1 }}>
+              <Check size={15} /> {busy ? "처리 중..." : `피킹지·거래명세서 발행하기 (${found.length}개)`}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+// 피킹 안 함·명세서 발행 안 함 목록에서 상품 이름으로 빼기 (공급사 키를 몰라도 모든 공급사에서 그 이름을 지움). 공급사 전체 빼기는 건드리지 않음
+async function unhideProductNames(key, authToken, names) {
+  const set = new Set(names.filter(Boolean).map((n) => String(n).trim()));
+  const cur = brandHiddenOf(SETTING_CACHE[key]);
+  const touched = Object.values(cur.products).some((a) => (a || []).some((n) => set.has(String(n).trim())));
+  if (!touched && key in SETTING_CACHE) return { ok: true, value: SETTING_CACHE[key], skipped: true };
+  return updateSetting(key, authToken, (v) => {
+    const h = brandHiddenOf(v);
+    const products = {};
+    const at = { ...h.at };
+    Object.entries(h.products).forEach(([sup, arr]) => {
+      const keep = (arr || []).filter((n) => {
+        if (!set.has(String(n).trim())) return true;
+        delete at[`${sup}|${n}`];
+        return false;
+      });
+      if (keep.length) products[sup] = keep;
+    });
+    return { ...(v || {}), hidden: { suppliers: [...h.suppliers], products, at } };
+  });
+}
+// 공급사 전체가 빠져 있는지 (자동 복구 안 함 - 안내만)
+const supplierWhollyHidden = (cfg, sup) => brandHiddenOf(cfg).suppliers.includes(sup);
+// 상품 정보 관리 항목을 발행 가능 상태로 (삭제·일시중지 해제, 기간 기록은 닫음)
+const activateInfoEntry = (e) => {
+  const n = { ...e };
+  closeInactiveRange(n);
+  delete n.discontinued;
+  delete n.paused;
+  delete n.delSup;
+  return n;
+};
+// 그날 발주 중 취급 안 하는(일시중지·삭제) 상품 모으기: rows = [{ name, code, sup, center, qty }], stateOf(row) = "삭제" | "일시중지" | null
+function inactiveOrderItems(rows, stateOf) {
+  const m = new Map();
+  rows.forEach((r) => {
+    const q = Number(r.qty) || 0;
+    if (q <= 0) return;
+    const st = stateOf(r);
+    if (!st) return;
+    const code = String(r.code || r.name || "").trim();
+    const x = m.get(code) || { code, name: String(r.name || "").trim(), sup: r.sup || "-", state: st, qty: 0, centerSet: new Set() };
+    x.qty += q;
+    if (r.center) x.centerSet.add(r.center);
+    m.set(code, x);
+  });
+  return Array.from(m.values())
+    .map(({ centerSet, ...x }) => ({ ...x, centers: centerSet.size }))
+    .sort((a, b) => a.sup.localeCompare(b.sup, "ko") || a.name.localeCompare(b.name, "ko"));
+}
+
 /* ================= 발주 업로드 결과 팝업 ================= */
 // 발주파일을 올리면 "이번에 올린 상품이 피킹지에 어떻게 나오는지"를 공급사·상품별로 바로 보여준다 (2026-10-15 버터빵 중복 피킹 이후)
 // 상태: ok 정상 / new 새 상품(자동 추가) / none 발주없음(전 발주일엔 있었는데 오늘 없음) / warn 확인 필요(이상 있음)
@@ -19167,7 +19432,7 @@ async function buildUploadReport({ channel, newOrders, prevOrders, dupLines = 0,
         const brand = productBrandOf(x.name);
         const p = bySku.get(x.sku);
         if (brand && brand !== "GS") return push(date, x.sup, x.name, x.qty, "ok", `${BRAND_LABEL[brand] || brand} 상품이라 ${BRAND_LABEL[brand] || brand} 피킹지로 가요 (GS 피킹지엔 안 나옴)`);
-        if (isProductInactive(x.name)) return push(date, x.sup, x.name, x.qty, "ok", "일시중지·삭제(단종)로 정해둔 상품이라 피킹지에서 빠져요");
+        if (isProductInactive(x.name)) return push(date, x.sup, x.name, x.qty, "warn", "취급 안 하는 상품(일시중지·삭제)인데 발주가 들어왔어요! 피킹지·명세서에 안 나가서 미납돼요. 발행해야 하면 상품 정보 관리에서 복구하세요");
         if (!p) return push(date, x.sup, x.name, x.qty, "warn", "피킹지 목록에 안 잡혀요. 상품마스터·브랜드 설정을 확인해주세요");
         if (isGsPickHidden(p)) return push(date, x.sup, x.name, x.qty, "ok", "순서 설정에서 '피킹 안 함'으로 뺀 상품이라 피킹지에서 빠져요");
         const dk = getDangchakInfo(x.name);
@@ -19243,7 +19508,7 @@ async function buildUploadReport({ channel, newOrders, prevOrders, dupLines = 0,
       const hidden = tp && frozen ? isBrandHidden(orderCfg, tp.pivot, frozenTitleOf(tp)) : isBrandHidden(orderCfg, sup, x.name);
       if (hidden) return push(date, sup, x.name, x.qty, "ok", "순서 설정에서 '피킹 안 함'으로 뺀 상품이라 피킹지에서 빠져요");
       const ov = emInfo[x.name] || (tp ? emInfo[frozenTitleOf(tp)] : null);
-      if (ov && (ov.paused || ov.discontinued)) return push(date, sup, x.name, x.qty, "ok", "일시중지·삭제로 정해둔 상품이라 피킹지에서 빠져요");
+      if (ov && (ov.paused || ov.discontinued)) return push(date, sup, x.name, x.qty, "warn", "취급 안 하는 상품(일시중지·삭제)인데 발주가 들어왔어요! 피킹지·명세서에 안 나가서 미납돼요. 발행해야 하면 상품 정보 관리에서 복구하세요");
       if (tp) {
         const c = frozen ? ((pickCfgNow && pickCfgNow.products) || {})[tp.sheet] || {} : {};
         const extra = (c.zero || []).length || (c.remove || []).length ? ` · 0 처리 ${(c.zero || []).length}곳, 지역 빼기 ${(c.remove || []).length}곳` : "";
@@ -26484,6 +26749,31 @@ function PickingInspection({ orders, orderCfg, productInfo, authToken, onOrderCf
   }, [products, supplierFilter, searchQuery]);
 
   const selected = products.find((p) => p.sku === selectedSku) || filteredProducts[0] || products[0] || null;
+  // 취급 안 하는(상품 정보 관리에서 일시중지·삭제) 상품에 들어온 발주 → 강한 알림 (2026-12-08)
+  const gsInactiveItems = useMemo(() => {
+    const rows = [];
+    orders.forEach((o) => {
+      if (o.createdAt !== activeDate) return;
+      o.lines.forEach((l) => rows.push({ name: l.name, code: l.sku, sup: pickingSupplierKey(o.supplier || ""), center: o.storeCode || o.customer, qty: Number(l.changedQty ?? l.qty) || 0 }));
+    });
+    return inactiveOrderItems(rows, (r) => {
+      if (productBrandOf(r.name) !== "GS") return null; // 다른 브랜드(GS슈퍼 등)는 원래 여기서 안 나감
+      const ov = productInfoOf(r.name);
+      return ov && ov.discontinued ? "삭제" : ov && ov.paused ? "일시중지" : null;
+    });
+  }, [orders, activeDate, productInfo]); // eslint-disable-line
+  // [발행하기]: 상품 정보 관리 삭제·일시중지 해제 + 피킹 안 함·명세서 발행 안 함에서 복구 (2026-12-08)
+  const restoreGsInactive = async (list) => {
+    const names = list.map((x) => x.name);
+    const r1 = await saveProductInfoBulk(authToken, productInfo, names, activateInfoEntry);
+    if (!r1.ok) throw new Error(r1.error || "상품 정보 저장 실패");
+    if (onProductInfoSaved) onProductInfoSaved(r1.value);
+    const r2 = await unhideProductNames("picking_order", authToken, names);
+    if (r2 && r2.ok && !r2.skipped && onOrderCfgSaved) onOrderCfgSaved(r2.value);
+    const r3 = await unhideProductNames("invoice_settings", authToken, names);
+    if (r3 && r3.ok && !r3.skipped) setInvoiceSettings(r3.value);
+    return { note: `${list.length}개 상품을 복구했어요. 피킹지·거래명세서에 나가요.` };
+  };
   // 2차 검증: 오류가 있으면 바로 내려받지 않고 결과 창을 먼저 띄움. 확인 필요(⚠)만 있으면 내려받고 결과 창을 띄움
   const runVerify = (fullExport) => async (buffer, sheetLog, prods, filename) => {
     const result = verifyGsPicking({ orders, date: activeDate, buffer, sheetLog, products: prods, fullExport });
@@ -26497,6 +26787,7 @@ function PickingInspection({ orders, orderCfg, productInfo, authToken, onOrderCf
   return (
     <div>
       <NewProductAlert channel="gs" label="GS" orders={orders} activeDate={activeDate} authToken={authToken} />
+      <InactiveOrderAlert channel="gs" label="GS 일반" activeDate={activeDate} authToken={authToken} items={gsInactiveItems} onRestore={restoreGsInactive} />
       {verify && verifyOpen && (
         <PickVerifyModal
           result={verify.result}
