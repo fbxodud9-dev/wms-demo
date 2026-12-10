@@ -20322,7 +20322,7 @@ function _loadEmartTemplate() {
                 }
               }, _callee146);
             }));
-            return function readXml(_x254) {
+            return function readXml(_x255) {
               return _ref414.apply(this, arguments);
             };
           }();
@@ -31196,7 +31196,7 @@ function _migrateEmdeliShiftOnce() {
                 }
               }, _callee170, null, [[0, 7]]);
             }));
-            return function read(_x255) {
+            return function read(_x256) {
               return _ref451.apply(this, arguments);
             };
           }();
@@ -49891,7 +49891,9 @@ function dangchakOvOf(name, field) {
   var ov = productInfoOf(name);
   if (!ov) return undefined;
   if (ov[field] !== undefined) return ov[field];
-  return ov.dangchak;
+  if (ov.dangchak !== undefined) return ov.dangchak;
+  if (field === "pickDangchak" && ov.invDangchak !== undefined) return ov.invDangchak;
+  return undefined;
 }
 function getInvDangchakInfo(name) {
   var d = dangchakOvOf(name, "invDangchak");
@@ -50977,7 +50979,8 @@ function PickingProductSettingModal(_ref344) {
         if (e.invDangchak === undefined) e.invDangchak = e.dangchak;
         delete e.dangchak;
       }
-      if (sameDk(want, baseDk)) delete e.pickDangchak;else e.pickDangchak = want;
+      var follow = e.invDangchak !== undefined ? e.invDangchak ? parseDangchakOv(name, e.invDangchak) : null : baseDk;
+      if (sameDk(want, follow)) delete e.pickDangchak;else e.pickDangchak = want || null;
       return e;
     }, done);
   };
@@ -56898,7 +56901,7 @@ function _partnerSupplierHistory() {
                         }
                       }, _callee185, null, [[1, 9]]);
                     }));
-                    return function (_x256) {
+                    return function (_x257) {
                       return _ref474.apply(this, arguments);
                     };
                   }()));
@@ -58026,6 +58029,14 @@ function ProductInfoModal(_ref387) {
       return _objectSpread(_objectSpread({}, x), {}, _defineProperty({}, k, v));
     });
   };
+  var dkSig = function dkSig(d) {
+    return !d ? "-" : d.style === "full" ? "full" : "c:".concat(d.group, ":").concat(_toConsumableArray(d.regions || [d.region]).sort().join());
+  };
+  var pickSeparate = (cur.pickDangchak !== undefined || cur.dangchak !== undefined) && dkSig(getDangchakInfo(key)) !== dkSig(effDk);
+  var _useState807 = useState(!pickSeparate),
+    _useState808 = _slicedToArray(_useState807, 2),
+    syncPick = _useState808[0],
+    setSyncPick = _useState808[1];
   useEffect(function () {
     var onKey = function onKey(e) {
       return e.key === "Escape" && onClose();
@@ -58035,11 +58046,11 @@ function ProductInfoModal(_ref387) {
       return window.removeEventListener("keydown", onKey);
     };
   }, []);
-  function persist(_x250) {
+  function persist(_x250, _x251) {
     return _persist2.apply(this, arguments);
   }
   function _persist2() {
-    _persist2 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee130(entry) {
+    _persist2 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee130(entry, pickOv) {
       var keep, latest, res, next;
       return _regeneratorRuntime().wrap(function _callee130$(_context132) {
         while (1) switch (_context132.prev = _context132.next) {
@@ -58052,54 +58063,55 @@ function ProductInfoModal(_ref387) {
               if (!["packQty", "expiryDays", "displayName", "dc", "dangchak", "invDangchak", "pickDangchak"].includes(k)) keep[k] = v;
             });
             if (cur.pickDangchak !== undefined) keep.pickDangchak = cur.pickDangchak;else if (cur.dangchak !== undefined) keep.pickDangchak = cur.dangchak;
+            if (pickOv === "follow") delete keep.pickDangchak;else if (pickOv && pickOv.set) keep.pickDangchak = pickOv.value;
             entry = _objectSpread(_objectSpread({}, keep), entry || {});
             latest = productInfo || {};
-            _context132.prev = 5;
-            _context132.next = 8;
+            _context132.prev = 6;
+            _context132.next = 9;
             return apiFetch("/settings/product_info", authToken);
-          case 8:
+          case 9:
             res = _context132.sent;
             if (res && res.value && _typeof(res.value) === "object") latest = res.value;
-            _context132.next = 14;
+            _context132.next = 15;
             break;
-          case 12:
-            _context132.prev = 12;
-            _context132.t0 = _context132["catch"](5);
-          case 14:
+          case 13:
+            _context132.prev = 13;
+            _context132.t0 = _context132["catch"](6);
+          case 15:
             next = _objectSpread({}, latest);
             if (entry && Object.keys(entry).length) next[key] = entry;else delete next[key];
             setBusy(true);
             setMsg("");
-            _context132.prev = 18;
-            _context132.next = 21;
+            _context132.prev = 19;
+            _context132.next = 22;
             return apiFetch("/settings/product_info", authToken, {
               method: "PUT",
               body: {
                 value: next
               }
             });
-          case 21:
+          case 22:
             onSaved(next);
             onClose();
-            _context132.next = 30;
+            _context132.next = 31;
             break;
-          case 25:
-            _context132.prev = 25;
-            _context132.t1 = _context132["catch"](18);
+          case 26:
+            _context132.prev = 26;
+            _context132.t1 = _context132["catch"](19);
             try {
               localStorage.setItem("wms-product-info", JSON.stringify(next));
             } catch (e2) {}
             onSaved(next);
             setMsg("\uC11C\uBC84\uC5D0 \uC800\uC7A5\uD558\uC9C0 \uBABB\uD574 \uC774 \uBE0C\uB77C\uC6B0\uC800\uC5D0\uB9CC \uC784\uC2DC \uC800\uC7A5\uD588\uC5B4\uC694 (".concat(_context132.t1.message, ")"));
-          case 30:
-            _context132.prev = 30;
+          case 31:
+            _context132.prev = 31;
             setBusy(false);
-            return _context132.finish(30);
-          case 33:
+            return _context132.finish(31);
+          case 34:
           case "end":
             return _context132.stop();
         }
-      }, _callee130, null, [[5, 12], [18, 25, 30, 33]]);
+      }, _callee130, null, [[6, 13], [19, 26, 31, 34]]);
     }));
     return _persist2.apply(this, arguments);
   }
@@ -58148,7 +58160,12 @@ function ProductInfoModal(_ref387) {
       var where = f.dkScope === "full" ? "당착 거래명세서는 지금처럼 당착 발행 지역으로 나가고, DC 거래명세서에도 전 지역 수량이 그대로 실려요." : "\uB2F9\uCC29\uC73C\uB85C \uACE0\uB978 \uC9C0\uC5ED(".concat(regionNamesOf(f.dkRegions), ") \uC218\uB7C9\uC740 \uB2F9\uCC29 \uAC70\uB798\uBA85\uC138\uC11C\uB85C, \uB098\uBA38\uC9C0 \uC9C0\uC5ED \uC218\uB7C9\uC740 DC \uAC70\uB798\uBA85\uC138\uC11C\uB85C \uB098\uB220\uC11C \uB098\uAC00\uC694. (\uAC19\uC740 \uC218\uB7C9\uC774 \uB450 \uBC88 \uB098\uAC00\uC9C0 \uC54A\uC544\uC694)");
       if (!window.confirm("\"".concat(String(f.displayName).trim() || key, "\" \uC0C1\uD488\uC744\nDC \uAC70\uB798\uBA85\uC138\uC11C(").concat(g ? g.label : f.dcKey, ")\uC640 \uB2F9\uCC29 \uAC70\uB798\uBA85\uC138\uC11C\uC5D0 \uB3D9\uC2DC\uC5D0 \uBC1C\uD589\uD558\uB294 \uAC8C \uB9DE\uB098\uC694?\n\n").concat(where))) return;
     }
-    persist(entry);
+    if (!syncPick) return persist(entry);
+    if (!wantDk && baseDk) return persist(entry, {
+      set: true,
+      value: null
+    });
+    persist(entry, "follow");
   }
   function resetAll() {
     if (!window.confirm("이 상품을 바꾸기 전 기본값으로 되돌릴까요?")) return;
@@ -58455,7 +58472,7 @@ function ProductInfoModal(_ref387) {
       color: T.inkSoft,
       marginBottom: 8
     }
-  }, "\uB2F9\uCC29 \uAC70\uB798\uBA85\uC138\uC11C\uB85C \uBE84 \uC9C0\uC5ED\uC744 \uB204\uB974\uC138\uC694 (", f.dkRegions.length, "\uACF3 \uC120\uD0DD). \uACE0\uB978 \uC9C0\uC5ED \uC218\uB7C9\uC740 \uB2F9\uCC29 \uAC70\uB798\uBA85\uC138\uC11C\uB85C \uB098\uAC00\uC694. \uD53C\uD0B9\uC9C0\uB294 \uBC14\uB00C\uC9C0 \uC54A\uC544\uC694."), ["A", "B"].map(function (zone) {
+  }, "\uB2F9\uCC29\uC73C\uB85C \uBE84 \uC9C0\uC5ED\uC744 \uB204\uB974\uC138\uC694 (", f.dkRegions.length, "\uACF3 \uC120\uD0DD). \uACE0\uB978 \uC9C0\uC5ED \uC218\uB7C9\uC740 \uB2F9\uCC29 \uAC70\uB798\uBA85\uC138\uC11C\uB85C \uB098\uAC00\uC694.", syncPick ? " 피킹지도 그 지역은 0이 되고, 오전당착 피킹지 시트가 따로 생겨요." : " 피킹지는 바뀌지 않아요 (피킹지 당착은 [피킹지 수정]에서 따로)."), ["A", "B"].map(function (zone) {
     return React.createElement("div", {
       key: zone,
       style: {
@@ -58522,7 +58539,36 @@ function ProductInfoModal(_ref387) {
       color: T.inkSoft,
       whiteSpace: "nowrap"
     }
-  }, "(\uC624\uC804\uD604\uC7A5", f.dkRegions.length === 1 ? "-".concat(regionNamesOf(f.dkRegions)) : "", ")")))), React.createElement("div", {
+  }, "(\uC624\uC804\uD604\uC7A5", f.dkRegions.length === 1 ? "-".concat(regionNamesOf(f.dkRegions)) : "", ")")))), (f.cat.includes("당착") || effDk || baseDk) && React.createElement("label", {
+    style: {
+      display: "flex",
+      alignItems: "flex-start",
+      gap: 8,
+      marginTop: 10,
+      padding: "9px 11px",
+      borderRadius: 8,
+      border: "1px solid ".concat(syncPick ? T.teal + "66" : T.border),
+      background: syncPick ? "#EEF7F3" : "#FBFAF7",
+      cursor: "pointer",
+      fontSize: 12.5,
+      lineHeight: 1.5
+    }
+  }, React.createElement("input", {
+    type: "checkbox",
+    checked: syncPick,
+    onChange: function onChange(e) {
+      return setSyncPick(e.target.checked);
+    },
+    style: {
+      marginTop: 2,
+      width: 15,
+      height: 15
+    }
+  }), React.createElement("span", null, React.createElement("b", null, "\uD53C\uD0B9\uC9C0\uC5D0\uB3C4 \uB611\uAC19\uC774 \uC801\uC6A9"), " \u2014 \uB2F9\uCC29\uC73C\uB85C \uBE80 \uC9C0\uC5ED\uC740 \uBCF8 \uD53C\uD0B9\uC9C0\uC5D0\uC11C 0\uC73C\uB85C \uACE0\uC815\uB418\uACE0, \uADF8 \uC218\uB7C9\uC740 \uC624\uC804\uB2F9\uCC29 \uD53C\uD0B9\uC9C0 \uC2DC\uD2B8\uB85C \uB530\uB85C \uB098\uAC00\uC694.", pickSeparate && React.createElement("span", {
+    style: {
+      color: T.danger
+    }
+  }, " (\uC9C0\uAE08\uC740 [\uD53C\uD0B9\uC9C0 \uC218\uC815]\uC5D0\uC11C \uD53C\uD0B9\uC9C0 \uB2F9\uCC29\uC744 \uB530\uB85C \uC815\uD574 \uB454 \uC0C1\uD488\uC774\uC5D0\uC694. \uCCB4\uD06C\uD558\uBA74 \uC774 \uC124\uC815\uC73C\uB85C \uB9DE\uCDB0\uC838\uC694)"))), React.createElement("div", {
     style: baseTxt
   }, "\uAE30\uBCF8: ", React.createElement("b", null, baseCat), baseCat !== "일반" ? " \xB7 ".concat(piCategoryOf(baseDc, baseDk).detail) : "", " \u2014 ", catHelp)), React.createElement("div", {
     style: {
@@ -58590,10 +58636,10 @@ function ProductMaster(_ref390) {
     onZeroLines = _ref390.onZeroLines;
   var excludedCfg = useSetting(EXCLUDED_ITEMS_KEY, authToken);
   var exMap = excludedMapOf(excludedCfg);
-  var _useState807 = useState(null),
-    _useState808 = _slicedToArray(_useState807, 2),
-    exBusy = _useState808[0],
-    setExBusy = _useState808[1];
+  var _useState809 = useState(null),
+    _useState810 = _slicedToArray(_useState809, 2),
+    exBusy = _useState810[0],
+    setExBusy = _useState810[1];
   var touched = useSetting("wms_item_touched", authToken) || {};
   var nowMs = Date.now();
   var touchedAt = function touchedAt(sku) {
@@ -58627,23 +58673,23 @@ function ProductMaster(_ref390) {
       return out;
     })["catch"](function () {});
   };
-  var _useState809 = useState(((_items$4 = items[0]) === null || _items$4 === void 0 ? void 0 : _items$4.sku) || null),
-    _useState810 = _slicedToArray(_useState809, 2),
-    selectedSku = _useState810[0],
-    setSelectedSku = _useState810[1];
-  var _useState811 = useState(""),
+  var _useState811 = useState(((_items$4 = items[0]) === null || _items$4 === void 0 ? void 0 : _items$4.sku) || null),
     _useState812 = _slicedToArray(_useState811, 2),
-    query = _useState812[0],
-    setQuery = _useState812[1];
-  var _useState813 = useState(null),
+    selectedSku = _useState812[0],
+    setSelectedSku = _useState812[1];
+  var _useState813 = useState(""),
     _useState814 = _slicedToArray(_useState813, 2),
-    form = _useState814[0],
-    setForm = _useState814[1];
-  var _useState815 = useState("edit"),
+    query = _useState814[0],
+    setQuery = _useState814[1];
+  var _useState815 = useState(null),
     _useState816 = _slicedToArray(_useState815, 2),
-    mode = _useState816[0],
-    setMode = _useState816[1];
-  var _useState817 = useState({
+    form = _useState816[0],
+    setForm = _useState816[1];
+  var _useState817 = useState("edit"),
+    _useState818 = _slicedToArray(_useState817, 2),
+    mode = _useState818[0],
+    setMode = _useState818[1];
+  var _useState819 = useState({
       sku: "",
       name: "",
       category: "",
@@ -58658,37 +58704,37 @@ function ProductMaster(_ref390) {
       safety: 0,
       brands: "GS"
     }),
-    _useState818 = _slicedToArray(_useState817, 2),
-    createForm = _useState818[0],
-    setCreateForm = _useState818[1];
-  var _useState819 = useState(""),
     _useState820 = _slicedToArray(_useState819, 2),
-    createErr = _useState820[0],
-    setCreateErr = _useState820[1];
-  var _useState821 = useState("all"),
+    createForm = _useState820[0],
+    setCreateForm = _useState820[1];
+  var _useState821 = useState(""),
     _useState822 = _slicedToArray(_useState821, 2),
-    brandFilter = _useState822[0],
-    setBrandFilter = _useState822[1];
+    createErr = _useState822[0],
+    setCreateErr = _useState822[1];
   var _useState823 = useState("all"),
     _useState824 = _slicedToArray(_useState823, 2),
-    tempFilter = _useState824[0],
-    setTempFilter = _useState824[1];
+    brandFilter = _useState824[0],
+    setBrandFilter = _useState824[1];
+  var _useState825 = useState("all"),
+    _useState826 = _slicedToArray(_useState825, 2),
+    tempFilter = _useState826[0],
+    setTempFilter = _useState826[1];
   var PI_BRANDS = ["GSFROZEN", "GSSUPER", "EMART", "EMARTFROZEN", "SEVEN", "SEVENFROZEN", "BGF", "BGFFROZEN"];
   var piInfos = PI_BRANDS.map(function (b) {
     return useSetting(brandSettingKey("product_info", b), authToken);
   });
-  var _useState825 = useState(false),
-    _useState826 = _slicedToArray(_useState825, 2),
-    showDelItems = _useState826[0],
-    setShowDelItems = _useState826[1];
   var _useState827 = useState(false),
     _useState828 = _slicedToArray(_useState827, 2),
-    fixBusy = _useState828[0],
-    setFixBusy = _useState828[1];
-  var _useState829 = useState(""),
+    showDelItems = _useState828[0],
+    setShowDelItems = _useState828[1];
+  var _useState829 = useState(false),
     _useState830 = _slicedToArray(_useState829, 2),
-    fixMsg = _useState830[0],
-    setFixMsg = _useState830[1];
+    fixBusy = _useState830[0],
+    setFixBusy = _useState830[1];
+  var _useState831 = useState(""),
+    _useState832 = _slicedToArray(_useState831, 2),
+    fixMsg = _useState832[0],
+    setFixMsg = _useState832[1];
   function fixGsBrands() {
     return _fixGsBrands.apply(this, arguments);
   }
@@ -58836,14 +58882,14 @@ function ProductMaster(_ref390) {
   var selected = items.find(function (i) {
     return i.sku === selectedSku;
   }) || null;
-  var _useState831 = useState(false),
-    _useState832 = _slicedToArray(_useState831, 2),
-    pxBusy = _useState832[0],
-    setPxBusy = _useState832[1];
-  var _useState833 = useState(""),
+  var _useState833 = useState(false),
     _useState834 = _slicedToArray(_useState833, 2),
-    pxMsg = _useState834[0],
-    setPxMsg = _useState834[1];
+    pxBusy = _useState834[0],
+    setPxBusy = _useState834[1];
+  var _useState835 = useState(""),
+    _useState836 = _slicedToArray(_useState835, 2),
+    pxMsg = _useState836[0],
+    setPxMsg = _useState836[1];
   var isGoneBrand = function isGoneBrand(i, b) {
     if (isExcludedLine(exMap, b, i.sku, i.name)) return true;
     if (b === "GS") return !!(productInfoOf(i.name) || {}).discontinued;
@@ -58927,7 +58973,7 @@ function ProductMaster(_ref390) {
                   }
                 }, _callee132, null, [[1, 8]]);
               }));
-              return function (_x253) {
+              return function (_x254) {
                 return _ref397.apply(this, arguments);
               };
             }()));
@@ -59032,7 +59078,7 @@ function ProductMaster(_ref390) {
   var inBrand = items.filter(function (i) {
     return inTab(i, brandFilter) && (showDelItems ? isGone(i, brandFilter) : !isGone(i, brandFilter));
   });
-  function excludeItem(_x251) {
+  function excludeItem(_x252) {
     return _excludeItem.apply(this, arguments);
   }
   function _excludeItem() {
@@ -59127,7 +59173,7 @@ function ProductMaster(_ref390) {
     }));
     return _excludeItem.apply(this, arguments);
   }
-  function restoreItem(_x252) {
+  function restoreItem(_x253) {
     return _restoreItem.apply(this, arguments);
   }
   function _restoreItem() {
@@ -59927,30 +59973,30 @@ function WarehouseCell(_ref399) {
   var cells = _ref399.cells,
     onAdd = _ref399.onAdd,
     onDelete = _ref399.onDelete;
-  var _useState835 = useState(""),
-    _useState836 = _slicedToArray(_useState835, 2),
-    area = _useState836[0],
-    setArea = _useState836[1];
-  var _useState837 = useState(1),
+  var _useState837 = useState(""),
     _useState838 = _slicedToArray(_useState837, 2),
-    startFloor = _useState838[0],
-    setStartFloor = _useState838[1];
-  var _useState839 = useState(4),
+    area = _useState838[0],
+    setArea = _useState838[1];
+  var _useState839 = useState(1),
     _useState840 = _slicedToArray(_useState839, 2),
-    endFloor = _useState840[0],
-    setEndFloor = _useState840[1];
-  var _useState841 = useState(10),
+    startFloor = _useState840[0],
+    setStartFloor = _useState840[1];
+  var _useState841 = useState(4),
     _useState842 = _slicedToArray(_useState841, 2),
-    cellCount = _useState842[0],
-    setCellCount = _useState842[1];
-  var _useState843 = useState(true),
+    endFloor = _useState842[0],
+    setEndFloor = _useState842[1];
+  var _useState843 = useState(10),
     _useState844 = _slicedToArray(_useState843, 2),
-    pickZoneDefault = _useState844[0],
-    setPickZoneDefault = _useState844[1];
-  var _useState845 = useState(""),
+    cellCount = _useState844[0],
+    setCellCount = _useState844[1];
+  var _useState845 = useState(true),
     _useState846 = _slicedToArray(_useState845, 2),
-    err = _useState846[0],
-    setErr = _useState846[1];
+    pickZoneDefault = _useState846[0],
+    setPickZoneDefault = _useState846[1];
+  var _useState847 = useState(""),
+    _useState848 = _slicedToArray(_useState847, 2),
+    err = _useState848[0],
+    setErr = _useState848[1];
   function submit() {
     setErr("");
     if (!area.trim()) return setErr("AREA 코드를 입력해주세요.");
@@ -60098,18 +60144,18 @@ function DeliveryCourse(_ref400) {
     vehicles = _ref400.vehicles,
     onAdd = _ref400.onAdd,
     onDelete = _ref400.onDelete;
-  var _useState847 = useState(COURSE_NAMES[0]),
-    _useState848 = _slicedToArray(_useState847, 2),
-    name = _useState848[0],
-    setName = _useState848[1];
-  var _useState849 = useState(((_vehicles$ = vehicles[0]) === null || _vehicles$ === void 0 ? void 0 : _vehicles$.id) || ""),
+  var _useState849 = useState(COURSE_NAMES[0]),
     _useState850 = _slicedToArray(_useState849, 2),
-    vehicleId = _useState850[0],
-    setVehicleId = _useState850[1];
-  var _useState851 = useState(1),
+    name = _useState850[0],
+    setName = _useState850[1];
+  var _useState851 = useState(((_vehicles$ = vehicles[0]) === null || _vehicles$ === void 0 ? void 0 : _vehicles$.id) || ""),
     _useState852 = _slicedToArray(_useState851, 2),
-    round = _useState852[0],
-    setRound = _useState852[1];
+    vehicleId = _useState852[0],
+    setVehicleId = _useState852[1];
+  var _useState853 = useState(1),
+    _useState854 = _slicedToArray(_useState853, 2),
+    round = _useState854[0],
+    setRound = _useState854[1];
   function submit() {
     if (!vehicleId) return;
     onAdd({
@@ -60224,31 +60270,31 @@ function Inbound(_ref401) {
   var _items$5;
   var items = _ref401.items,
     onSubmit = _ref401.onSubmit;
-  var _useState853 = useState("existing"),
-    _useState854 = _slicedToArray(_useState853, 2),
-    mode = _useState854[0],
-    setMode = _useState854[1];
-  var _useState855 = useState(((_items$5 = items[0]) === null || _items$5 === void 0 ? void 0 : _items$5.sku) || ""),
+  var _useState855 = useState("existing"),
     _useState856 = _slicedToArray(_useState855, 2),
-    sku = _useState856[0],
-    setSku = _useState856[1];
-  var _useState857 = useState(""),
+    mode = _useState856[0],
+    setMode = _useState856[1];
+  var _useState857 = useState(((_items$5 = items[0]) === null || _items$5 === void 0 ? void 0 : _items$5.sku) || ""),
     _useState858 = _slicedToArray(_useState857, 2),
-    qty = _useState858[0],
-    setQty = _useState858[1];
+    sku = _useState858[0],
+    setSku = _useState858[1];
   var _useState859 = useState(""),
     _useState860 = _slicedToArray(_useState859, 2),
-    location = _useState860[0],
-    setLocation = _useState860[1];
+    qty = _useState860[0],
+    setQty = _useState860[1];
   var _useState861 = useState(""),
     _useState862 = _slicedToArray(_useState861, 2),
-    memo = _useState862[0],
-    setMemo = _useState862[1];
-  var _useState863 = useState(todayStr()),
+    location = _useState862[0],
+    setLocation = _useState862[1];
+  var _useState863 = useState(""),
     _useState864 = _slicedToArray(_useState863, 2),
-    date = _useState864[0],
-    setDate = _useState864[1];
-  var _useState865 = useState({
+    memo = _useState864[0],
+    setMemo = _useState864[1];
+  var _useState865 = useState(todayStr()),
+    _useState866 = _slicedToArray(_useState865, 2),
+    date = _useState866[0],
+    setDate = _useState866[1];
+  var _useState867 = useState({
       sku: "",
       name: "",
       category: CATEGORIES[0],
@@ -60256,17 +60302,17 @@ function Inbound(_ref401) {
       unit: "개",
       safety: ""
     }),
-    _useState866 = _slicedToArray(_useState865, 2),
-    newItem = _useState866[0],
-    setNewItem = _useState866[1];
-  var _useState867 = useState(""),
     _useState868 = _slicedToArray(_useState867, 2),
-    err = _useState868[0],
-    setErr = _useState868[1];
+    newItem = _useState868[0],
+    setNewItem = _useState868[1];
   var _useState869 = useState(""),
     _useState870 = _slicedToArray(_useState869, 2),
-    toast = _useState870[0],
-    setToast = _useState870[1];
+    err = _useState870[0],
+    setErr = _useState870[1];
+  var _useState871 = useState(""),
+    _useState872 = _slicedToArray(_useState871, 2),
+    toast = _useState872[0],
+    setToast = _useState872[1];
   var selected = items.find(function (i) {
     return i.sku === sku;
   });
@@ -60509,30 +60555,30 @@ function Outbound(_ref402) {
   var _items$6;
   var items = _ref402.items,
     onSubmit = _ref402.onSubmit;
-  var _useState871 = useState(((_items$6 = items[0]) === null || _items$6 === void 0 ? void 0 : _items$6.sku) || ""),
-    _useState872 = _slicedToArray(_useState871, 2),
-    sku = _useState872[0],
-    setSku = _useState872[1];
-  var _useState873 = useState(""),
+  var _useState873 = useState(((_items$6 = items[0]) === null || _items$6 === void 0 ? void 0 : _items$6.sku) || ""),
     _useState874 = _slicedToArray(_useState873, 2),
-    qty = _useState874[0],
-    setQty = _useState874[1];
+    sku = _useState874[0],
+    setSku = _useState874[1];
   var _useState875 = useState(""),
     _useState876 = _slicedToArray(_useState875, 2),
-    memo = _useState876[0],
-    setMemo = _useState876[1];
-  var _useState877 = useState(todayStr()),
+    qty = _useState876[0],
+    setQty = _useState876[1];
+  var _useState877 = useState(""),
     _useState878 = _slicedToArray(_useState877, 2),
-    date = _useState878[0],
-    setDate = _useState878[1];
-  var _useState879 = useState(""),
+    memo = _useState878[0],
+    setMemo = _useState878[1];
+  var _useState879 = useState(todayStr()),
     _useState880 = _slicedToArray(_useState879, 2),
-    err = _useState880[0],
-    setErr = _useState880[1];
+    date = _useState880[0],
+    setDate = _useState880[1];
   var _useState881 = useState(""),
     _useState882 = _slicedToArray(_useState881, 2),
-    toast = _useState882[0],
-    setToast = _useState882[1];
+    err = _useState882[0],
+    setErr = _useState882[1];
+  var _useState883 = useState(""),
+    _useState884 = _slicedToArray(_useState883, 2),
+    toast = _useState884[0],
+    setToast = _useState884[1];
   var selected = items.find(function (i) {
     return i.sku === sku;
   });
@@ -60724,14 +60770,14 @@ function ModeToggle(_ref404) {
 }
 function HistoryView(_ref405) {
   var tx = _ref405.tx;
-  var _useState883 = useState("전체"),
-    _useState884 = _slicedToArray(_useState883, 2),
-    type = _useState884[0],
-    setType = _useState884[1];
-  var _useState885 = useState(""),
+  var _useState885 = useState("전체"),
     _useState886 = _slicedToArray(_useState885, 2),
-    q = _useState886[0],
-    setQ = _useState886[1];
+    type = _useState886[0],
+    setType = _useState886[1];
+  var _useState887 = useState(""),
+    _useState888 = _slicedToArray(_useState887, 2),
+    q = _useState888[0],
+    setQ = _useState888[1];
   var filtered = tx.filter(function (t) {
     var matchType = type === "전체" || t.type === type;
     var matchQ = !q || t.name.includes(q) || t.sku.toLowerCase().includes(q.toLowerCase());

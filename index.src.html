@@ -25088,7 +25088,11 @@ function dangchakOvOf(name, field) {
   const ov = productInfoOf(name);
   if (!ov) return undefined;
   if (ov[field] !== undefined) return ov[field];
-  return ov.dangchak;
+  if (ov.dangchak !== undefined) return ov.dangchak;
+  // 2026-12-10: 피킹지 당착을 따로 정한 적이 없으면 상품 정보 관리에서 정한 당착(지역 빼기)을 피킹지에도 그대로 적용
+  // → 본 피킹지에서 그 지역은 0, 오전당착 시트가 따로 생김 (예: 대광)참나무바베큐삼겹195G 청주를 당착으로 뺐는데 피킹지에 그대로 나가던 문제)
+  if (field === "pickDangchak" && ov.invDangchak !== undefined) return ov.invDangchak;
+  return undefined;
 }
 // 거래명세서용 당착 (상품 정보 관리 > 명세서 구분)
 function getInvDangchakInfo(name) {
@@ -25776,8 +25780,10 @@ function PickingProductSettingModal({ product, productInfo, authToken, onSaved, 
         if (e.invDangchak === undefined) e.invDangchak = e.dangchak; // 예전 값은 거래명세서 쪽에 그대로 남김
         delete e.dangchak;
       }
-      if (sameDk(want, baseDk)) delete e.pickDangchak;
-      else e.pickDangchak = want;
+      // 따로 안 정하면 피킹지는 거래명세서 당착(없으면 기본)을 따라가므로, 그 값과 같을 때만 지움 (2026-12-10)
+      const follow = e.invDangchak !== undefined ? (e.invDangchak ? parseDangchakOv(name, e.invDangchak) : null) : baseDk;
+      if (sameDk(want, follow)) delete e.pickDangchak;
+      else e.pickDangchak = want || null;
       return e;
     }, done);
   const setPart = (p) =>
@@ -29312,6 +29318,10 @@ function ProductInfoModal({ row, authToken, productInfo, onSaved, onClose }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  // 당착을 피킹지에도 똑같이 (2026-12-10): 피킹지 당착을 [피킹지 수정]에서 따로 다르게 정해 둔 상품만 기본 꺼짐
+  const dkSig = (d) => (!d ? "-" : d.style === "full" ? "full" : `c:${d.group}:${[...(d.regions || [d.region])].sort().join()}`);
+  const pickSeparate = (cur.pickDangchak !== undefined || cur.dangchak !== undefined) && dkSig(getDangchakInfo(key)) !== dkSig(effDk);
+  const [syncPick, setSyncPick] = useState(!pickSeparate);
 
   useEffect(() => {
     const onKey = (e) => e.key === "Escape" && onClose();
@@ -29319,7 +29329,7 @@ function ProductInfoModal({ row, authToken, productInfo, onSaved, onClose }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  async function persist(entry) {
+  async function persist(entry, pickOv) {
     // 이 창이 다루지 않는 값(일시중지·삭제·기간·브랜드·편·피킹지 당착 등)은 그대로 유지 (2026-11-19)
     const keep = {};
     Object.entries(cur).forEach(([k, v]) => {
@@ -29328,6 +29338,9 @@ function ProductInfoModal({ row, authToken, productInfo, onSaved, onClose }) {
     // 피킹지 당착은 이 창에서 안 바꿈: 예전 값(dangchak)이 있으면 피킹지 쪽으로 옮겨서 피킹지는 지금 그대로
     if (cur.pickDangchak !== undefined) keep.pickDangchak = cur.pickDangchak;
     else if (cur.dangchak !== undefined) keep.pickDangchak = cur.dangchak;
+    // [피킹지에도 똑같이 적용]이면 피킹지 당착은 따로 저장하지 않음 → 거래명세서 당착(없으면 기본)을 그대로 따라감
+    if (pickOv === "follow") delete keep.pickDangchak;
+    else if (pickOv && pickOv.set) keep.pickDangchak = pickOv.value;
     // 거래명세서 당착은 화면에 보이는 값(예전 값 포함)으로 다시 계산해서 invDangchak에 저장됨 - 기본과 같으면 저장 안 함
     entry = { ...keep, ...(entry || {}) };
     // 다른 직원이 그사이 다른 상품을 저장했을 수 있으니, 저장 직전에 서버 최신 값을 받아 이 상품만 바꿔서 저장한다
@@ -29400,7 +29413,10 @@ function ProductInfoModal({ row, authToken, productInfo, onSaved, onClose }) {
           : `당착으로 고른 지역(${regionNamesOf(f.dkRegions)}) 수량은 당착 거래명세서로, 나머지 지역 수량은 DC 거래명세서로 나눠서 나가요. (같은 수량이 두 번 나가지 않아요)`;
       if (!window.confirm(`"${String(f.displayName).trim() || key}" 상품을\nDC 거래명세서(${g ? g.label : f.dcKey})와 당착 거래명세서에 동시에 발행하는 게 맞나요?\n\n${where}`)) return;
     }
-    persist(entry);
+    if (!syncPick) return persist(entry);
+    // 피킹지도 똑같이: 거래명세서 당착을 따라가게 함. 단, 당착을 끄는데 기본 목록(DANGCHAK_PRODUCTS)에 있는 상품이면 피킹지도 명시적으로 끔
+    if (!wantDk && baseDk) return persist(entry, { set: true, value: null });
+    persist(entry, "follow");
   }
   function resetAll() {
     if (!window.confirm("이 상품을 바꾸기 전 기본값으로 되돌릴까요?")) return;
@@ -29542,7 +29558,8 @@ function ProductInfoModal({ row, authToken, productInfo, onSaved, onClose }) {
                 {f.dkScope === "regions" && (
                   <div style={{ marginTop: 10, border: `1px solid ${T.border}`, borderRadius: 10, padding: 12 }}>
                     <div style={{ fontSize: 12.5, color: T.inkSoft, marginBottom: 8 }}>
-                      당착 거래명세서로 뺄 지역을 누르세요 ({f.dkRegions.length}곳 선택). 고른 지역 수량은 당착 거래명세서로 나가요. 피킹지는 바뀌지 않아요.
+                      당착으로 뺄 지역을 누르세요 ({f.dkRegions.length}곳 선택). 고른 지역 수량은 당착 거래명세서로 나가요.
+                      {syncPick ? " 피킹지도 그 지역은 0이 되고, 오전당착 피킹지 시트가 따로 생겨요." : " 피킹지는 바뀌지 않아요 (피킹지 당착은 [피킹지 수정]에서 따로)."}
                     </div>
                     {["A", "B"].map((zone) => (
                       <div key={zone} style={{ marginBottom: zone === "A" ? 10 : 0 }}>
@@ -29573,6 +29590,15 @@ function ProductInfoModal({ row, authToken, productInfo, onSaved, onClose }) {
                   </div>
                 )}
               </div>
+            )}
+            {(f.cat.includes("당착") || effDk || baseDk) && (
+              <label style={{ display: "flex", alignItems: "flex-start", gap: 8, marginTop: 10, padding: "9px 11px", borderRadius: 8, border: `1px solid ${syncPick ? T.teal + "66" : T.border}`, background: syncPick ? "#EEF7F3" : "#FBFAF7", cursor: "pointer", fontSize: 12.5, lineHeight: 1.5 }}>
+                <input type="checkbox" checked={syncPick} onChange={(e) => setSyncPick(e.target.checked)} style={{ marginTop: 2, width: 15, height: 15 }} />
+                <span>
+                  <b>피킹지에도 똑같이 적용</b> — 당착으로 뺀 지역은 본 피킹지에서 0으로 고정되고, 그 수량은 오전당착 피킹지 시트로 따로 나가요.
+                  {pickSeparate && <span style={{ color: T.danger }}> (지금은 [피킹지 수정]에서 피킹지 당착을 따로 정해 둔 상품이에요. 체크하면 이 설정으로 맞춰져요)</span>}
+                </span>
+              </label>
             )}
             <div style={baseTxt}>
               기본: <b>{baseCat}</b>
