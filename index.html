@@ -3164,8 +3164,8 @@ var PERM_LIST = [{
   desc: "순서·피킹지·명세서·상품 정보·시트 색상 등 설정 저장"
 }, {
   key: "accounts",
-  label: "계정 관리",
-  desc: "직원 계정 만들기·권한 주기·비밀번호 초기화"
+  label: "계정 관리 (아이디 만들기)",
+  desc: "직원 아이디 만들기·권한 주기·비밀번호 초기화·사용 중지 (내가 가진 권한까지만 줄 수 있고, '계정 관리' 권한은 관리자만 줄 수 있음)"
 }, {
   key: "logs",
   label: "작업 기록 보기",
@@ -3175,9 +3175,15 @@ var CURRENT_USER = null;
 function setCurrentUser(u) {
   CURRENT_USER = u || null;
 }
+var isViewer = function isViewer() {
+  return !!(CURRENT_USER && CURRENT_USER.role === "viewer");
+};
+var VIEWER_TABS = ["dashboard", "gsdaily", "myaccount"];
+var VIEWER_MSG = "조회 전용 계정이라 업로드·수정·설정 변경을 할 수 없어요.";
 function canDo(perm) {
   var u = CURRENT_USER;
   if (!u || !u.role) return true;
+  if (u.role === "viewer") return false;
   return u.role === "admin" || Array.isArray(u.perms) && u.perms.includes(perm);
 }
 var QUIET_SETTING_RE = /^(known_products_|emart_vendor_codes$|emart_product_alias$|seven_product_alias$|wms_|daily_(gsfrozen|emfrozen|emart|seven|sevenfrozen|bgf|bgffrozen|emdeli)_\d{6}$|emdeli_raw_\d{8}$|emdeli_shift_v1$|sevenfrozen_product_alias$|bgf_product_alias$|bgffrozen_product_alias$|bgf_vendor_codes$)/;
@@ -3221,16 +3227,22 @@ function _apiFetch() {
       while (1) switch (_context143.prev = _context143.next) {
         case 0:
           options = _args143.length > 2 && _args143[2] !== undefined ? _args143[2] : {};
+          if (!(isViewer() && (options.method || "GET") !== "GET" && !/^\/(auth|audit$|shutdown\/redeem)/.test(path))) {
+            _context143.next = 3;
+            break;
+          }
+          throw new Error(VIEWER_MSG);
+        case 3:
           m = (options.method || "GET") === "PUT" && /^\/settings\/([a-z0-9_]+)/.exec(path);
           need = m ? settingPermOf(m[1]) : null;
           if (!(need && !canDo(need))) {
-            _context143.next = 5;
+            _context143.next = 7;
             break;
           }
           throw new Error(noPermMsgOf(need));
-        case 5:
-          _context143.prev = 5;
-          _context143.next = 8;
+        case 7:
+          _context143.prev = 7;
+          _context143.next = 10;
           return fetch(API_BASE_URL + path, {
             method: options.method || "GET",
             headers: _objectSpread({
@@ -3240,47 +3252,47 @@ function _apiFetch() {
             } : {}),
             body: options.body ? JSON.stringify(options.body) : undefined
           });
-        case 8:
+        case 10:
           res = _context143.sent;
-          _context143.next = 14;
-          break;
-        case 11:
-          _context143.prev = 11;
-          _context143.t0 = _context143["catch"](5);
-          throw new Error("서버에 연결할 수 없습니다. 인터넷 연결이나 백엔드 상태를 확인해주세요.");
-        case 14:
           _context143.next = 16;
+          break;
+        case 13:
+          _context143.prev = 13;
+          _context143.t0 = _context143["catch"](7);
+          throw new Error("서버에 연결할 수 없습니다. 인터넷 연결이나 백엔드 상태를 확인해주세요.");
+        case 16:
+          _context143.next = 18;
           return res.json()["catch"](function () {
             return {};
           });
-        case 16:
+        case 18:
           data = _context143.sent;
           if (res.ok) {
-            _context143.next = 23;
+            _context143.next = 25;
             break;
           }
           if (!(res.status === 401 && token)) {
-            _context143.next = 21;
+            _context143.next = 23;
             break;
           }
           try {
             window.dispatchEvent(new CustomEvent("wms-auth-expired"));
           } catch (e) {}
           throw new Error("로그인 시간이 만료됐어요. 다시 로그인해주세요.");
-        case 21:
+        case 23:
           if (res.status === 403 && data && data.code === "SHUTDOWN") {
             try {
               window.dispatchEvent(new CustomEvent("wms-shutdown"));
             } catch (e) {}
           }
           throw new Error(data.error || "\uC694\uCCAD\uC774 \uC2E4\uD328\uD588\uC2B5\uB2C8\uB2E4 (".concat(res.status, ")"));
-        case 23:
+        case 25:
           return _context143.abrupt("return", data);
-        case 24:
+        case 26:
         case "end":
           return _context143.stop();
       }
-    }, _callee141, null, [[5, 11]]);
+    }, _callee141, null, [[7, 13]]);
   }));
   return _apiFetch.apply(this, arguments);
 }
@@ -3425,7 +3437,7 @@ var settingKeyLabel = function settingKeyLabel(k) {
   return hit ? "".concat(hit[1], " (").concat(k, ")") : k;
 };
 var roleLabel = function roleLabel(r) {
-  return r === "admin" ? "관리자" : "직원";
+  return r === "admin" ? "관리자" : r === "viewer" ? "조회 전용" : "직원";
 };
 var fmtDateTimeKst = function fmtDateTimeKst(v) {
   if (!v) return "-";
@@ -3751,7 +3763,7 @@ function MyAccountPage(_ref20) {
       fontSize: 13,
       lineHeight: 1.9
     }
-  }, React.createElement("div", null, "\uC774\uB984: ", React.createElement("b", null, (user === null || user === void 0 ? void 0 : user.name) || "-")), React.createElement("div", null, "\uC544\uC774\uB514: ", React.createElement("b", null, (user === null || user === void 0 ? void 0 : user.username) || "-")), React.createElement("div", null, "\uC5ED\uD560: ", React.createElement("b", null, user !== null && user !== void 0 && user.role ? roleLabel(user.role) : "-")), React.createElement("div", null, "\uAD8C\uD55C: ", perms.length ? perms.join(", ") : "보기만 가능 (업로드·수정·삭제·설정 권한 없음)")), React.createElement("div", {
+  }, React.createElement("div", null, "\uC774\uB984: ", React.createElement("b", null, (user === null || user === void 0 ? void 0 : user.name) || "-")), React.createElement("div", null, "\uC544\uC774\uB514: ", React.createElement("b", null, (user === null || user === void 0 ? void 0 : user.username) || "-")), React.createElement("div", null, "\uC5ED\uD560: ", React.createElement("b", null, user !== null && user !== void 0 && user.role ? roleLabel(user.role) : "-")), React.createElement("div", null, "\uAD8C\uD55C: ", user && user.role === "viewer" ? "조회 전용 (물동량·일별 발주 집계 보기만)" : perms.length ? perms.join(", ") : "보기만 가능 (업로드·수정·삭제·설정 권한 없음)")), React.createElement("div", {
     style: {
       fontSize: 11.5,
       color: T.inkSoft,
@@ -3782,19 +3794,34 @@ function AccountsPage(_ref21) {
     _useState24 = _slicedToArray(_useState23, 2),
     editing = _useState24[0],
     setEditing = _useState24[1];
+  var defaultPerms = function defaultPerms() {
+    return ["upload", "delete"].filter(function (p) {
+      return me && me.role === "admin" || (me && me.perms || []).includes(p);
+    });
+  };
   var _useState25 = useState(function () {
       return {
         name: "",
         username: "",
         password: randomTempPw(),
         role: "staff",
-        perms: ["upload", "delete"]
+        perms: defaultPerms()
       };
     }),
     _useState26 = _slicedToArray(_useState25, 2),
     form = _useState26[0],
     setForm = _useState26[1];
   var isAdmin = me && me.role === "admin";
+  var _useState27 = useState(function () {
+      return isAdmin ? PERM_LIST.map(function (p) {
+        return p.key;
+      }) : (me && me.perms || []).filter(function (p) {
+        return p !== "accounts";
+      });
+    }),
+    _useState28 = _slicedToArray(_useState27, 2),
+    grantable = _useState28[0],
+    setGrantable = _useState28[1];
   var load = useCallback(_asyncToGenerator(_regeneratorRuntime().mark(function _callee2() {
     var r;
     return _regeneratorRuntime().wrap(function _callee2$(_context2) {
@@ -3806,19 +3833,20 @@ function AccountsPage(_ref21) {
         case 3:
           r = _context2.sent;
           setUsers(r.users || []);
+          if (Array.isArray(r.grantable)) setGrantable(r.grantable);
           setErr("");
-          _context2.next = 12;
+          _context2.next = 13;
           break;
-        case 8:
-          _context2.prev = 8;
+        case 9:
+          _context2.prev = 9;
           _context2.t0 = _context2["catch"](0);
           setErr(_context2.t0.message.includes("요청이 실패") || _context2.t0.message.includes("404") ? "서버가 아직 계정 기능을 모르는 버전이에요. 백엔드(wms-backend)를 먼저 배포해 주세요." : _context2.t0.message);
           setUsers([]);
-        case 12:
+        case 13:
         case "end":
           return _context2.stop();
       }
-    }, _callee2, null, [[0, 8]]);
+    }, _callee2, null, [[0, 9]]);
   })), [authToken]);
   useEffect(function () {
     load();
@@ -3855,7 +3883,7 @@ function AccountsPage(_ref21) {
               username: "",
               password: randomTempPw(),
               role: "staff",
-              perms: ["upload", "delete"]
+              perms: defaultPerms()
             });
             load();
             _context4.next = 16;
@@ -3985,22 +4013,34 @@ function AccountsPage(_ref21) {
         flexWrap: "wrap"
       }
     }, PERM_LIST.map(function (p) {
+      var on = value.includes(p.key);
+      var blocked = !on && !grantable.includes(p.key);
+      var off = disabled || blocked;
       return React.createElement("button", {
         key: p.key,
         type: "button",
-        disabled: disabled,
-        title: p.desc,
+        disabled: off,
+        title: blocked ? p.key === "accounts" ? "계정 관리 권한은 관리자만 줄 수 있어요" : "내가 가진 권한만 줄 수 있어요" : p.desc,
         onClick: function onClick() {
           return onChange(togglePerm(value, p.key));
         },
-        style: _objectSpread(_objectSpread({}, chip(value.includes(p.key))), {}, {
-          opacity: disabled ? 0.5 : 1
+        style: _objectSpread(_objectSpread({}, chip(on)), {}, {
+          opacity: off ? 0.45 : 1,
+          cursor: off ? "not-allowed" : "pointer"
         })
-      }, value.includes(p.key) ? React.createElement(Check, {
+      }, on ? React.createElement(Check, {
         size: 12
       }) : null, p.label);
     }));
   };
+  var roleOptions = React.createElement(React.Fragment, null, React.createElement("option", {
+    value: "staff"
+  }, "\uC9C1\uC6D0 (\uACE0\uB978 \uAD8C\uD55C)"), React.createElement("option", {
+    value: "viewer"
+  }, "\uC870\uD68C \uC804\uC6A9 (\uD0C0 \uBD80\uC11C \uACF5\uC720 \xB7 \uBB3C\uB3D9\uB7C9 \uBCF4\uAE30\uB9CC)"), isAdmin && React.createElement("option", {
+    value: "admin"
+  }, "\uAD00\uB9AC\uC790 (\uBAA8\uB4E0 \uAD8C\uD55C)"));
+  var VIEWER_HINT = "조회 전용: 대시보드(물동량)와 일별 발주 집계만 볼 수 있어요. 업로드·수정·삭제·설정 변경은 전부 막혀요 (권한 체크 없음).";
   return React.createElement("div", null, React.createElement(PageHeader, {
     title: "\uACC4\uC815 \uAD00\uB9AC",
     sub: "\uC9C1\uC6D0\uB9C8\uB2E4 \uC544\uC774\uB514\uB97C \uB9CC\uB4E4\uACE0 \uAD8C\uD55C\uC744 \uACE8\uB77C\uC11C \uC918\uC694. \uAD00\uB9AC\uC790\uB294 \uBAA8\uB4E0 \uAD8C\uD55C\uC774 \uC788\uACE0, \uC5C5\uB85C\uB4DC\xB7\uC0AD\uC81C\xB7\uC218\uC815\xB7\uC124\uC815 \uBCC0\uACBD\uC740 \uB204\uAC00 \uD588\uB294\uC9C0 \uC791\uC5C5 \uAE30\uB85D\uC5D0 \uB0A8\uC544\uC694."
@@ -4103,9 +4143,9 @@ function AccountsPage(_ref21) {
     title: "\uC0C8\uB85C \uB9CC\uB4E4\uAE30"
   }, React.createElement(RotateCcw, {
     size: 13
-  })))), isAdmin && React.createElement("label", {
+  })))), React.createElement("label", {
     style: {
-      flex: "0 1 140px"
+      flex: "0 1 220px"
     }
   }, React.createElement("span", {
     style: lab
@@ -4116,14 +4156,11 @@ function AccountsPage(_ref21) {
     value: form.role,
     onChange: function onChange(e) {
       return setForm(_objectSpread(_objectSpread({}, form), {}, {
-        role: e.target.value
+        role: e.target.value,
+        perms: e.target.value === "viewer" ? [] : form.perms
       }));
     }
-  }, React.createElement("option", {
-    value: "staff"
-  }, "\uC9C1\uC6D0"), React.createElement("option", {
-    value: "admin"
-  }, "\uAD00\uB9AC\uC790 (\uBAA8\uB4E0 \uAD8C\uD55C)")))), React.createElement("span", {
+  }, roleOptions))), React.createElement("span", {
     style: lab
   }, "\uAD8C\uD55C (\uB204\uB974\uBA74 \uCF1C\uACE0 \uAEBC\uC838\uC694)"), React.createElement(PermPicker, {
     value: form.perms,
@@ -4132,14 +4169,14 @@ function AccountsPage(_ref21) {
         perms: perms
       }));
     },
-    disabled: form.role === "admin"
+    disabled: form.role === "admin" || form.role === "viewer"
   }), React.createElement("div", {
     style: {
       fontSize: 11.5,
       color: T.inkSoft,
       marginTop: 8
     }
-  }, "\uAD8C\uD55C\uC774 \uD558\uB098\uB3C4 \uC5C6\uC73C\uBA74 \uD654\uBA74 \uBCF4\uAE30\xB7\uD53C\uD0B9\uC9C0\xB7\uBA85\uC138\uC11C \uB2E4\uC6B4\uB85C\uB4DC\uB9CC \uD560 \uC218 \uC788\uC5B4\uC694."), React.createElement("button", {
+  }, form.role === "viewer" ? VIEWER_HINT : "권한이 하나도 없으면 화면 보기·피킹지·명세서 다운로드만 할 수 있어요.", !isAdmin && " · 내가 가진 권한까지만 줄 수 있고, '계정 관리' 권한은 관리자만 줄 수 있어요."), React.createElement("button", {
     type: "submit",
     disabled: busy,
     className: "primary-btn",
@@ -4162,7 +4199,7 @@ function AccountsPage(_ref21) {
     text: "\uBD88\uB7EC\uC624\uB294 \uC911..."
   }))) : users.map(function (u) {
     var self = me && me.id === u.id;
-    var lockedAdmin = u.role === "admin" && !isAdmin;
+    var lockedAdmin = !isAdmin && !self && (u.role === "admin" || (u.perms || []).includes("accounts"));
     return React.createElement("tr", {
       key: u.id,
       style: {
@@ -4189,8 +4226,8 @@ function AccountsPage(_ref21) {
         fontWeight: 700,
         padding: "2px 8px",
         borderRadius: 999,
-        background: u.role === "admin" ? "#FDF1DC" : "#EEF1F4",
-        color: u.role === "admin" ? T.amberDeep : T.steelSoft
+        background: u.role === "admin" ? "#FDF1DC" : u.role === "viewer" ? "#E4F2EE" : "#EEF1F4",
+        color: u.role === "admin" ? T.amberDeep : u.role === "viewer" ? T.tealDeep : T.steelSoft
       }
     }, roleLabel(u.role))), React.createElement("td", {
       style: {
@@ -4198,7 +4235,7 @@ function AccountsPage(_ref21) {
         color: T.inkSoft,
         maxWidth: 280
       }
-    }, u.role === "admin" ? "모든 권한" : u.perms.map(function (x) {
+    }, u.role === "admin" ? "모든 권한" : u.role === "viewer" ? "물동량·일별 집계 보기만" : u.perms.map(function (x) {
       return (PERM_LIST.find(function (p) {
         return p.key === x;
       }) || {}).label || x;
@@ -4282,7 +4319,7 @@ function AccountsPage(_ref21) {
         name: e.target.value
       }));
     }
-  })), isAdmin && !(me && me.id === editing.id) && React.createElement("label", null, React.createElement("span", {
+  })), !(me && me.id === editing.id) && React.createElement("label", null, React.createElement("span", {
     style: lab
   }, "\uC5ED\uD560"), React.createElement("select", {
     style: _objectSpread(_objectSpread({}, inputStyle), {}, {
@@ -4291,14 +4328,11 @@ function AccountsPage(_ref21) {
     value: editing.role,
     onChange: function onChange(e) {
       return setEditing(_objectSpread(_objectSpread({}, editing), {}, {
-        role: e.target.value
+        role: e.target.value,
+        perms: e.target.value === "viewer" ? [] : editing.perms
       }));
     }
-  }, React.createElement("option", {
-    value: "staff"
-  }, "\uC9C1\uC6D0"), React.createElement("option", {
-    value: "admin"
-  }, "\uAD00\uB9AC\uC790 (\uBAA8\uB4E0 \uAD8C\uD55C)"))), React.createElement("div", null, React.createElement("span", {
+  }, roleOptions)), React.createElement("div", null, React.createElement("span", {
     style: lab
   }, "\uAD8C\uD55C"), React.createElement(PermPicker, {
     value: editing.perms,
@@ -4307,8 +4341,20 @@ function AccountsPage(_ref21) {
         perms: perms
       }));
     },
-    disabled: editing.role === "admin"
-  }), React.createElement("div", {
+    disabled: editing.role === "admin" || editing.role === "viewer" || !isAdmin && me && me.id === editing.id
+  }), editing.role === "viewer" && React.createElement("div", {
+    style: {
+      fontSize: 12,
+      color: T.tealDeep,
+      marginTop: 6
+    }
+  }, VIEWER_HINT), !isAdmin && me && me.id === editing.id && React.createElement("div", {
+    style: {
+      fontSize: 12,
+      color: T.inkSoft,
+      marginTop: 6
+    }
+  }, "\uB0B4 \uAD8C\uD55C\uC740 \uAD00\uB9AC\uC790\uB9CC \uBC14\uAFC0 \uC218 \uC788\uC5B4\uC694."), React.createElement("div", {
     style: {
       fontSize: 11.5,
       color: T.inkSoft,
@@ -4344,7 +4390,7 @@ function AccountsPage(_ref21) {
               name: editing.name,
               perms: editing.perms
             };
-            if (isAdmin && !(me && me.id === editing.id)) body.role = editing.role;
+            if (!(me && me.id === editing.id)) body.role = editing.role;
             _context3.next = 4;
             return patch(editing, body, "".concat(editing.name, " \uAD8C\uD55C\uC744 \uC800\uC7A5\uD588\uC5B4\uC694. 1\uBD84 \uC548\uC5D0 \uADF8 \uC9C1\uC6D0 \uD654\uBA74\uC5D0\uB3C4 \uBC18\uC601\uB3FC\uC694."));
           case 4:
@@ -4369,42 +4415,42 @@ function AuditLogPage(_ref25) {
     d.setDate(d.getDate() - 7);
     return "".concat(d.getFullYear(), "-").concat(String(d.getMonth() + 1).padStart(2, "0"), "-").concat(String(d.getDate()).padStart(2, "0"));
   }();
-  var _useState27 = useState(weekAgo),
-    _useState28 = _slicedToArray(_useState27, 2),
-    from = _useState28[0],
-    setFrom = _useState28[1];
-  var _useState29 = useState(today),
+  var _useState29 = useState(weekAgo),
     _useState30 = _slicedToArray(_useState29, 2),
-    to = _useState30[0],
-    setTo = _useState30[1];
-  var _useState31 = useState(""),
+    from = _useState30[0],
+    setFrom = _useState30[1];
+  var _useState31 = useState(today),
     _useState32 = _slicedToArray(_useState31, 2),
-    user = _useState32[0],
-    setUser = _useState32[1];
+    to = _useState32[0],
+    setTo = _useState32[1];
   var _useState33 = useState(""),
     _useState34 = _slicedToArray(_useState33, 2),
-    action = _useState34[0],
-    setAction = _useState34[1];
+    user = _useState34[0],
+    setUser = _useState34[1];
   var _useState35 = useState(""),
     _useState36 = _slicedToArray(_useState35, 2),
-    q = _useState36[0],
-    setQ = _useState36[1];
-  var _useState37 = useState(null),
+    action = _useState36[0],
+    setAction = _useState36[1];
+  var _useState37 = useState(""),
     _useState38 = _slicedToArray(_useState37, 2),
-    logs = _useState38[0],
-    setLogs = _useState38[1];
-  var _useState39 = useState(false),
+    q = _useState38[0],
+    setQ = _useState38[1];
+  var _useState39 = useState(null),
     _useState40 = _slicedToArray(_useState39, 2),
-    more = _useState40[0],
-    setMore = _useState40[1];
-  var _useState41 = useState(""),
+    logs = _useState40[0],
+    setLogs = _useState40[1];
+  var _useState41 = useState(false),
     _useState42 = _slicedToArray(_useState41, 2),
-    err = _useState42[0],
-    setErr = _useState42[1];
-  var _useState43 = useState([]),
+    more = _useState42[0],
+    setMore = _useState42[1];
+  var _useState43 = useState(""),
     _useState44 = _slicedToArray(_useState43, 2),
-    users = _useState44[0],
-    setUsers = _useState44[1];
+    err = _useState44[0],
+    setErr = _useState44[1];
+  var _useState45 = useState([]),
+    _useState46 = _slicedToArray(_useState45, 2),
+    users = _useState46[0],
+    setUsers = _useState46[1];
   var PAGE = 200;
   useEffect(function () {
     if (canDo("accounts")) apiFetch("/users", authToken).then(function (r) {
@@ -4649,22 +4695,22 @@ function LoginScreen(_ref26) {
   var onLogin = _ref26.onLogin,
     notice = _ref26.notice,
     initialUsername = _ref26.initialUsername;
-  var _useState45 = useState(initialUsername || ""),
-    _useState46 = _slicedToArray(_useState45, 2),
-    username = _useState46[0],
-    setUsername = _useState46[1];
-  var _useState47 = useState(""),
+  var _useState47 = useState(initialUsername || ""),
     _useState48 = _slicedToArray(_useState47, 2),
-    password = _useState48[0],
-    setPassword = _useState48[1];
+    username = _useState48[0],
+    setUsername = _useState48[1];
   var _useState49 = useState(""),
     _useState50 = _slicedToArray(_useState49, 2),
-    err = _useState50[0],
-    setErr = _useState50[1];
-  var _useState51 = useState(false),
+    password = _useState50[0],
+    setPassword = _useState50[1];
+  var _useState51 = useState(""),
     _useState52 = _slicedToArray(_useState51, 2),
-    loading = _useState52[0],
-    setLoading = _useState52[1];
+    err = _useState52[0],
+    setErr = _useState52[1];
+  var _useState53 = useState(false),
+    _useState54 = _slicedToArray(_useState53, 2),
+    loading = _useState54[0],
+    setLoading = _useState54[1];
   function submit(_x26) {
     return _submit2.apply(this, arguments);
   }
@@ -4904,10 +4950,10 @@ var hoursLabel = function hoursLabel(h) {
 };
 function useNowTick() {
   var ms = arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : 1000;
-  var _useState53 = useState(Date.now()),
-    _useState54 = _slicedToArray(_useState53, 2),
-    now = _useState54[0],
-    setNow = _useState54[1];
+  var _useState55 = useState(Date.now()),
+    _useState56 = _slicedToArray(_useState55, 2),
+    now = _useState56[0],
+    setNow = _useState56[1];
   useEffect(function () {
     var t = setInterval(function () {
       return setNow(Date.now());
@@ -5005,30 +5051,30 @@ function ShutdownLockScreen(_ref28) {
     onUnlocked = _ref28.onUnlocked,
     onLogout = _ref28.onLogout;
   var now = useNowTick(1000);
-  var _useState55 = useState(""),
-    _useState56 = _slicedToArray(_useState55, 2),
-    code = _useState56[0],
-    setCode = _useState56[1];
-  var _useState57 = useState(false),
+  var _useState57 = useState(""),
     _useState58 = _slicedToArray(_useState57, 2),
-    busy = _useState58[0],
-    setBusy = _useState58[1];
-  var _useState59 = useState(""),
+    code = _useState58[0],
+    setCode = _useState58[1];
+  var _useState59 = useState(false),
     _useState60 = _slicedToArray(_useState59, 2),
-    err = _useState60[0],
-    setErr = _useState60[1];
-  var _useState61 = useState(0),
+    busy = _useState60[0],
+    setBusy = _useState60[1];
+  var _useState61 = useState(""),
     _useState62 = _slicedToArray(_useState61, 2),
-    errKey = _useState62[0],
-    setErrKey = _useState62[1];
-  var _useState63 = useState(status ? status.triesLeft : 5),
+    err = _useState62[0],
+    setErr = _useState62[1];
+  var _useState63 = useState(0),
     _useState64 = _slicedToArray(_useState63, 2),
-    triesLeft = _useState64[0],
-    setTriesLeft = _useState64[1];
-  var _useState65 = useState(status ? status.blockedUntil : null),
+    errKey = _useState64[0],
+    setErrKey = _useState64[1];
+  var _useState65 = useState(status ? status.triesLeft : 5),
     _useState66 = _slicedToArray(_useState65, 2),
-    blockedUntil = _useState66[0],
-    setBlockedUntil = _useState66[1];
+    triesLeft = _useState66[0],
+    setTriesLeft = _useState66[1];
+  var _useState67 = useState(status ? status.blockedUntil : null),
+    _useState68 = _slicedToArray(_useState67, 2),
+    blockedUntil = _useState68[0],
+    setBlockedUntil = _useState68[1];
   var blocked = blockedUntil && blockedUntil > now;
   function submit(_x27) {
     return _submit3.apply(this, arguments);
@@ -5363,10 +5409,10 @@ var SD_NOTICE_STAGES = [30, 10];
 function ShutdownCountdown(_ref30) {
   var sd = _ref30.sd;
   var now = useNowTick(5000);
-  var _useState67 = useState(null),
-    _useState68 = _slicedToArray(_useState67, 2),
-    notice = _useState68[0],
-    setNotice = _useState68[1];
+  var _useState69 = useState(null),
+    _useState70 = _slicedToArray(_useState69, 2),
+    notice = _useState70[0],
+    setNotice = _useState70[1];
   var shownRef = useRef({});
   var on = !!(sd && sd.enabled && !sd.closed && sd.nextClose);
   var left = on ? sd.nextClose - (now + (sd.skew || 0)) : null;
@@ -5634,54 +5680,54 @@ function SecurityCenterPage(_ref33) {
     status = _ref33.status,
     onStatusRefresh = _ref33.onStatusRefresh;
   var now = useNowTick(1000);
-  var _useState69 = useState(null),
-    _useState70 = _slicedToArray(_useState69, 2),
-    cfg = _useState70[0],
-    setCfg = _useState70[1];
-  var _useState71 = useState([]),
+  var _useState71 = useState(null),
     _useState72 = _slicedToArray(_useState71, 2),
-    users = _useState72[0],
-    setUsers = _useState72[1];
-  var _useState73 = useState(null),
+    cfg = _useState72[0],
+    setCfg = _useState72[1];
+  var _useState73 = useState([]),
     _useState74 = _slicedToArray(_useState73, 2),
-    draft = _useState74[0],
-    setDraft = _useState74[1];
-  var _useState75 = useState([]),
+    users = _useState74[0],
+    setUsers = _useState74[1];
+  var _useState75 = useState(null),
     _useState76 = _slicedToArray(_useState75, 2),
-    codes = _useState76[0],
-    setCodes = _useState76[1];
-  var _useState77 = useState(""),
+    draft = _useState76[0],
+    setDraft = _useState76[1];
+  var _useState77 = useState([]),
     _useState78 = _slicedToArray(_useState77, 2),
-    err = _useState78[0],
-    setErr = _useState78[1];
+    codes = _useState78[0],
+    setCodes = _useState78[1];
   var _useState79 = useState(""),
     _useState80 = _slicedToArray(_useState79, 2),
-    msg = _useState80[0],
-    setMsg = _useState80[1];
-  var _useState81 = useState(false),
+    err = _useState80[0],
+    setErr = _useState80[1];
+  var _useState81 = useState(""),
     _useState82 = _slicedToArray(_useState81, 2),
-    busy = _useState82[0],
-    setBusy = _useState82[1];
-  var _useState83 = useState(""),
+    msg = _useState82[0],
+    setMsg = _useState82[1];
+  var _useState83 = useState(false),
     _useState84 = _slicedToArray(_useState83, 2),
-    pick = _useState84[0],
-    setPick = _useState84[1];
-  var _useState85 = useState(2),
+    busy = _useState84[0],
+    setBusy = _useState84[1];
+  var _useState85 = useState(""),
     _useState86 = _slicedToArray(_useState85, 2),
-    hours = _useState86[0],
-    setHours = _useState86[1];
-  var _useState87 = useState(""),
+    pick = _useState86[0],
+    setPick = _useState86[1];
+  var _useState87 = useState(2),
     _useState88 = _slicedToArray(_useState87, 2),
-    custom = _useState88[0],
-    setCustom = _useState88[1];
-  var _useState89 = useState(null),
+    hours = _useState88[0],
+    setHours = _useState88[1];
+  var _useState89 = useState(""),
     _useState90 = _slicedToArray(_useState89, 2),
-    issued = _useState90[0],
-    setIssued = _useState90[1];
-  var _useState91 = useState(false),
+    custom = _useState90[0],
+    setCustom = _useState90[1];
+  var _useState91 = useState(null),
     _useState92 = _slicedToArray(_useState91, 2),
-    copied = _useState92[0],
-    setCopied = _useState92[1];
+    issued = _useState92[0],
+    setIssued = _useState92[1];
+  var _useState93 = useState(false),
+    _useState94 = _slicedToArray(_useState93, 2),
+    copied = _useState94[0],
+    setCopied = _useState94[1];
   var call = function call(path, opt) {
     return apiFetch(path, authToken, opt);
   };
@@ -6576,20 +6622,20 @@ function SecurityCenterPage(_ref33) {
   }), " \uC124\uC815 \uC800\uC7A5")))));
 }
 function WMSApp() {
-  var _useState93 = useState(null),
-    _useState94 = _slicedToArray(_useState93, 2),
-    authToken = _useState94[0],
-    setAuthToken = _useState94[1];
   var _useState95 = useState(null),
     _useState96 = _slicedToArray(_useState95, 2),
-    authUser = _useState96[0],
-    setAuthUser = _useState96[1];
-  setCurrentUser(authUser);
-  var _useState97 = useState(false),
+    authToken = _useState96[0],
+    setAuthToken = _useState96[1];
+  var _useState97 = useState(null),
     _useState98 = _slicedToArray(_useState97, 2),
-    authReady = _useState98[0],
-    setAuthReady = _useState98[1];
-  var _useState99 = useState(function () {
+    authUser = _useState98[0],
+    setAuthUser = _useState98[1];
+  setCurrentUser(authUser);
+  var _useState99 = useState(false),
+    _useState100 = _slicedToArray(_useState99, 2),
+    authReady = _useState100[0],
+    setAuthReady = _useState100[1];
+  var _useState101 = useState(function () {
       try {
         var h = window.location.hash.replace("#", "");
         return h && h !== "pickingconfirm" ? h : "dashboard";
@@ -6597,85 +6643,85 @@ function WMSApp() {
         return "dashboard";
       }
     }),
-    _useState100 = _slicedToArray(_useState99, 2),
-    tab = _useState100[0],
-    setTabState = _useState100[1];
+    _useState102 = _slicedToArray(_useState101, 2),
+    tab = _useState102[0],
+    setTabState = _useState102[1];
   var setTab = useCallback(function (next) {
     setTabState(next);
     try {
       window.location.hash = next;
     } catch (e) {}
   }, []);
-  var _useState101 = useState([]),
-    _useState102 = _slicedToArray(_useState101, 2),
-    items = _useState102[0],
-    setItems = _useState102[1];
   var _useState103 = useState([]),
     _useState104 = _slicedToArray(_useState103, 2),
-    tx = _useState104[0],
-    setTx = _useState104[1];
+    items = _useState104[0],
+    setItems = _useState104[1];
   var _useState105 = useState([]),
     _useState106 = _slicedToArray(_useState105, 2),
-    orders = _useState106[0],
-    setOrders = _useState106[1];
+    tx = _useState106[0],
+    setTx = _useState106[1];
   var _useState107 = useState([]),
     _useState108 = _slicedToArray(_useState107, 2),
-    pickingDocs = _useState108[0],
-    setPickingDocs = _useState108[1];
-  var _useState109 = useState({}),
+    orders = _useState108[0],
+    setOrders = _useState108[1];
+  var _useState109 = useState([]),
     _useState110 = _slicedToArray(_useState109, 2),
-    replenishedSkus = _useState110[0],
-    setReplenishedSkus = _useState110[1];
-  var _useState111 = useState([]),
+    pickingDocs = _useState110[0],
+    setPickingDocs = _useState110[1];
+  var _useState111 = useState({}),
     _useState112 = _slicedToArray(_useState111, 2),
-    stores = _useState112[0],
-    setStores = _useState112[1];
+    replenishedSkus = _useState112[0],
+    setReplenishedSkus = _useState112[1];
   var _useState113 = useState([]),
     _useState114 = _slicedToArray(_useState113, 2),
-    vehicles = _useState114[0],
-    setVehicles = _useState114[1];
+    stores = _useState114[0],
+    setStores = _useState114[1];
   var _useState115 = useState([]),
     _useState116 = _slicedToArray(_useState115, 2),
-    courses = _useState116[0],
-    setCourses = _useState116[1];
+    vehicles = _useState116[0],
+    setVehicles = _useState116[1];
   var _useState117 = useState([]),
     _useState118 = _slicedToArray(_useState117, 2),
-    cells = _useState118[0],
-    setCells = _useState118[1];
-  var _useState119 = useState(false),
+    courses = _useState118[0],
+    setCourses = _useState118[1];
+  var _useState119 = useState([]),
     _useState120 = _slicedToArray(_useState119, 2),
-    ready = _useState120[0],
-    setReady = _useState120[1];
+    cells = _useState120[0],
+    setCells = _useState120[1];
   var _useState121 = useState(false),
     _useState122 = _slicedToArray(_useState121, 2),
-    dataLoading = _useState122[0],
-    setDataLoading = _useState122[1];
-  var _useState123 = useState(null),
+    ready = _useState122[0],
+    setReady = _useState122[1];
+  var _useState123 = useState(false),
     _useState124 = _slicedToArray(_useState123, 2),
-    dataLoadedAt = _useState124[0],
-    setDataLoadedAt = _useState124[1];
-  var pastDatesRef = useRef(new Set());
+    dataLoading = _useState124[0],
+    setDataLoading = _useState124[1];
   var _useState125 = useState(null),
     _useState126 = _slicedToArray(_useState125, 2),
-    loadedDates = _useState126[0],
-    setLoadedDates = _useState126[1];
-  var _useState127 = useState([]),
+    dataLoadedAt = _useState126[0],
+    setDataLoadedAt = _useState126[1];
+  var pastDatesRef = useRef(new Set());
+  var _useState127 = useState(null),
     _useState128 = _slicedToArray(_useState127, 2),
-    orderDateSummary = _useState128[0],
-    setOrderDateSummary = _useState128[1];
-  var loadedByGroupRef = useRef(null);
-  var _useState129 = useState(""),
+    loadedDates = _useState128[0],
+    setLoadedDates = _useState128[1];
+  var _useState129 = useState([]),
     _useState130 = _slicedToArray(_useState129, 2),
-    apiErr = _useState130[0],
-    setApiErr = _useState130[1];
+    orderDateSummary = _useState130[0],
+    setOrderDateSummary = _useState130[1];
+  var loadedByGroupRef = useRef(null);
   var _useState131 = useState(""),
     _useState132 = _slicedToArray(_useState131, 2),
-    authNotice = _useState132[0],
-    setAuthNotice = _useState132[1];
+    apiErr = _useState132[0],
+    setApiErr = _useState132[1];
   var _useState133 = useState(""),
     _useState134 = _slicedToArray(_useState133, 2),
-    lastUsername = _useState134[0],
-    setLastUsername = _useState134[1];
+    authNotice = _useState134[0],
+    setAuthNotice = _useState134[1];
+  var _useState135 = useState(""),
+    _useState136 = _slicedToArray(_useState135, 2),
+    lastUsername = _useState136[0],
+    setLastUsername = _useState136[1];
   useEffect(function () {
     var onExpired = function onExpired() {
       setAuthNotice("로그인 시간(7일)이 지나서 로그아웃됐어요. 다시 로그인한 뒤 하던 작업(파일 업로드 등)을 다시 해주세요.");
@@ -6687,10 +6733,10 @@ function WMSApp() {
     };
   }, []);
   var doLogoutRef = useRef(null);
-  var _useState135 = useState(null),
-    _useState136 = _slicedToArray(_useState135, 2),
-    sd = _useState136[0],
-    setSd = _useState136[1];
+  var _useState137 = useState(null),
+    _useState138 = _slicedToArray(_useState137, 2),
+    sd = _useState138[0],
+    setSd = _useState138[1];
   var sdRef = useRef(null);
   var sdBusyRef = useRef(false);
   var applySd = useCallback(function (s) {
@@ -6874,42 +6920,42 @@ function WMSApp() {
       }));
     } catch (e) {}
   }, [stores, vehicles, courses, cells, replenishedSkus]);
-  var _useState137 = useState([]),
-    _useState138 = _slicedToArray(_useState137, 2),
-    emartOrders = _useState138[0],
-    setEmartOrders = _useState138[1];
   var _useState139 = useState([]),
     _useState140 = _slicedToArray(_useState139, 2),
-    frozenOrders = _useState140[0],
-    setFrozenOrders = _useState140[1];
+    emartOrders = _useState140[0],
+    setEmartOrders = _useState140[1];
   var _useState141 = useState([]),
     _useState142 = _slicedToArray(_useState141, 2),
-    emFrozenOrders = _useState142[0],
-    setEmFrozenOrders = _useState142[1];
+    frozenOrders = _useState142[0],
+    setFrozenOrders = _useState142[1];
   var _useState143 = useState([]),
     _useState144 = _slicedToArray(_useState143, 2),
-    sevenOrders = _useState144[0],
-    setSevenOrders = _useState144[1];
+    emFrozenOrders = _useState144[0],
+    setEmFrozenOrders = _useState144[1];
   var _useState145 = useState([]),
     _useState146 = _slicedToArray(_useState145, 2),
-    sevenFrozenOrders = _useState146[0],
-    setSevenFrozenOrders = _useState146[1];
+    sevenOrders = _useState146[0],
+    setSevenOrders = _useState146[1];
   var _useState147 = useState([]),
     _useState148 = _slicedToArray(_useState147, 2),
-    bgfOrders = _useState148[0],
-    setBgfOrders = _useState148[1];
+    sevenFrozenOrders = _useState148[0],
+    setSevenFrozenOrders = _useState148[1];
   var _useState149 = useState([]),
     _useState150 = _slicedToArray(_useState149, 2),
-    bgfFrozenOrders = _useState150[0],
-    setBgfFrozenOrders = _useState150[1];
-  var _useState151 = useState("gs"),
+    bgfOrders = _useState150[0],
+    setBgfOrders = _useState150[1];
+  var _useState151 = useState([]),
     _useState152 = _slicedToArray(_useState151, 2),
-    pickChannel = _useState152[0],
-    setPickChannel = _useState152[1];
+    bgfFrozenOrders = _useState152[0],
+    setBgfFrozenOrders = _useState152[1];
   var _useState153 = useState("gs"),
     _useState154 = _slicedToArray(_useState153, 2),
-    invChannel = _useState154[0],
-    setInvChannel = _useState154[1];
+    pickChannel = _useState154[0],
+    setPickChannel = _useState154[1];
+  var _useState155 = useState("gs"),
+    _useState156 = _slicedToArray(_useState155, 2),
+    invChannel = _useState156[0],
+    setInvChannel = _useState156[1];
   var loadCoreData = useCallback(_asyncToGenerator(_regeneratorRuntime().mark(function _callee15() {
     var extra, _yield$Promise$all3, _yield$Promise$all4, itemsRes, ordersRes, extraRes, txRes, docsRes, datesRes, seenIds, rawOrders, allOrders;
     return _regeneratorRuntime().wrap(function _callee15$(_context15) {
@@ -6995,10 +7041,10 @@ function WMSApp() {
   useEffect(function () {
     if (authToken && sdOpen) loadCoreData();
   }, [authToken, sdOpen]);
-  var _useState155 = useState(null),
-    _useState156 = _slicedToArray(_useState155, 2),
-    productCatalog = _useState156[0],
-    setProductCatalog = _useState156[1];
+  var _useState157 = useState(null),
+    _useState158 = _slicedToArray(_useState157, 2),
+    productCatalog = _useState158[0],
+    setProductCatalog = _useState158[1];
   useEffect(function () {
     if (!authToken || tab !== "productinfo" || !loadedDates) return;
     var alive = true;
@@ -7059,10 +7105,10 @@ function WMSApp() {
       return o.channel === "EMART";
     }))) : emartOrders;
   }, [emartOrders, catalogOrders]);
-  var _useState157 = useState(null),
-    _useState158 = _slicedToArray(_useState157, 2),
-    pastView = _useState158[0],
-    setPastView = _useState158[1];
+  var _useState159 = useState(null),
+    _useState160 = _slicedToArray(_useState159, 2),
+    pastView = _useState160[0],
+    setPastView = _useState160[1];
   var loadPastDates = useCallback(function () {
     var _ref40 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee16(dates) {
       var d;
@@ -7164,10 +7210,10 @@ function WMSApp() {
   var vBgfFrozenOrders = useMemo(function () {
     return onlyPast(bgfFrozenOrders);
   }, [bgfFrozenOrders, pastView]);
-  var _useState159 = useState({}),
-    _useState160 = _slicedToArray(_useState159, 2),
-    productInfo = _useState160[0],
-    setProductInfoState = _useState160[1];
+  var _useState161 = useState({}),
+    _useState162 = _slicedToArray(_useState161, 2),
+    productInfo = _useState162[0],
+    setProductInfoState = _useState162[1];
   var applyProductInfo = useCallback(function (value) {
     setProductInfo(value);
     setProductInfoState(_objectSpread({}, PRODUCT_INFO));
@@ -7411,12 +7457,12 @@ function WMSApp() {
       return clearTimeout(timer);
     };
   }, [emartOrders, authToken, emRulesForSnap]);
-  var _useState161 = useState({
+  var _useState163 = useState({
       suppliers: {}
     }),
-    _useState162 = _slicedToArray(_useState161, 2),
-    invoiceSettings = _useState162[0],
-    setInvoiceSettingsState = _useState162[1];
+    _useState164 = _slicedToArray(_useState163, 2),
+    invoiceSettings = _useState164[0],
+    setInvoiceSettingsState = _useState164[1];
   var applyInvoiceSettings = useCallback(function (value) {
     setInvoiceSettings(value);
     setInvoiceSettingsState(_objectSpread({}, INVOICE_SETTINGS));
@@ -7458,14 +7504,14 @@ function WMSApp() {
       cancelled = true;
     };
   }, [authToken, applyInvoiceSettings]);
-  var _useState163 = useState(0),
-    _useState164 = _slicedToArray(_useState163, 2),
-    centerVer = _useState164[0],
-    setCenterVer = _useState164[1];
-  var _useState165 = useState(false),
+  var _useState165 = useState(0),
     _useState166 = _slicedToArray(_useState165, 2),
-    centerModal = _useState166[0],
-    setCenterModal = _useState166[1];
+    centerVer = _useState166[0],
+    setCenterVer = _useState166[1];
+  var _useState167 = useState(false),
+    _useState168 = _slicedToArray(_useState167, 2),
+    centerModal = _useState168[0],
+    setCenterModal = _useState168[1];
   var applyCenterCfg = useCallback(function (value) {
     applyGsCenterCfg(value);
     SETTING_CACHE[GS_CENTER_KEY] = value !== null && value !== void 0 ? value : null;
@@ -7530,13 +7576,13 @@ function WMSApp() {
       cancelled = true;
     };
   }, [authToken, applyCenterCfg]);
-  var _useState167 = useState({
+  var _useState169 = useState({
       suppliers: null,
       products: {}
     }),
-    _useState168 = _slicedToArray(_useState167, 2),
-    orderCfg = _useState168[0],
-    setOrderCfg = _useState168[1];
+    _useState170 = _slicedToArray(_useState169, 2),
+    orderCfg = _useState170[0],
+    setOrderCfg = _useState170[1];
   var applyOrderCfg = useCallback(function (value) {
     setPickingOrderConfig(value);
     setOrderCfg({
@@ -7545,10 +7591,10 @@ function WMSApp() {
       hidden: PICKING_ORDER_CONFIG.hidden
     });
   }, []);
-  var _useState169 = useState(""),
-    _useState170 = _slicedToArray(_useState169, 2),
-    orderLoadErr = _useState170[0],
-    setOrderLoadErr = _useState170[1];
+  var _useState171 = useState(""),
+    _useState172 = _slicedToArray(_useState171, 2),
+    orderLoadErr = _useState172[0],
+    setOrderLoadErr = _useState172[1];
   useEffect(function () {
     PICKING_ORDER_APPLY = applyOrderCfg;
     if (!authToken) return;
@@ -7798,6 +7844,7 @@ function WMSApp() {
   doLogoutRef.current = doLogout;
   useEffect(function () {
     if (!authUser) return;
+    if (isViewer() && !VIEWER_TABS.includes(tab)) return setTab("dashboard");
     if (tab === "accounts" && !canDo("accounts") || tab === "auditlog" && !canDo("logs") || tab === "security" && sd && !sd.canManage) setTab("dashboard");
   }, [tab, authUser, setTab, sd]);
   useEffect(function () {
@@ -9170,6 +9217,25 @@ function WMSApp() {
       icon: KeyRound
     }])
   }];
+  if (isViewer()) navGroups.splice(0, navGroups.length, {
+    label: "조회 전용",
+    items: [{
+      key: "dashboard",
+      label: "대시보드 (물동량)",
+      icon: LayoutDashboard
+    }, {
+      key: "gsdaily",
+      label: "일별 발주 집계",
+      icon: ListChecks
+    }]
+  }, {
+    label: "계정",
+    items: [{
+      key: "myaccount",
+      label: "내 계정 (비밀번호)",
+      icon: KeyRound
+    }]
+  });
   var badgeCount = {
     "new": newOrderCount,
     alloc: allocatedCount,
@@ -9424,7 +9490,7 @@ function WMSApp() {
       fontSize: 10,
       color: authUser.role === "admin" ? T.amber : "#9AA3AC"
     }
-  }, authUser.role === "admin" ? "관리자" : "직원")), React.createElement("button", {
+  }, roleLabel(authUser.role))), React.createElement("button", {
     onClick: doLogout,
     style: {
       background: "transparent",
@@ -10261,7 +10327,7 @@ function VolumePanel(_ref94) {
       fontSize: 13,
       opacity: 0.8
     }
-  }, fmtDate(date), " (", weekdayKo(date), ")"), React.createElement("button", {
+  }, fmtDate(date), " (", weekdayKo(date), ")"), onEdit && React.createElement("button", {
     onClick: onEdit,
     className: "ghost-btn",
     style: {
@@ -10462,7 +10528,7 @@ function VolumeEditModal(_ref95) {
     saved = _ref95.saved,
     onSave = _ref95.onSave,
     onClose = _ref95.onClose;
-  var _useState171 = useState(function () {
+  var _useState173 = useState(function () {
       var f = {};
       [].concat(VOLUME_ROW_DEFS, VOLUME_EXTRA_DEFS).forEach(function (_ref96) {
         var _ref97 = _slicedToArray(_ref96, 1),
@@ -10471,17 +10537,17 @@ function VolumeEditModal(_ref95) {
       });
       return f;
     }),
-    _useState172 = _slicedToArray(_useState171, 2),
-    form = _useState172[0],
-    setForm = _useState172[1];
-  var _useState173 = useState(false),
     _useState174 = _slicedToArray(_useState173, 2),
-    busy = _useState174[0],
-    setBusy = _useState174[1];
-  var _useState175 = useState(""),
+    form = _useState174[0],
+    setForm = _useState174[1];
+  var _useState175 = useState(false),
     _useState176 = _slicedToArray(_useState175, 2),
-    err = _useState176[0],
-    setErr = _useState176[1];
+    busy = _useState176[0],
+    setBusy = _useState176[1];
+  var _useState177 = useState(""),
+    _useState178 = _slicedToArray(_useState177, 2),
+    err = _useState178[0],
+    setErr = _useState178[1];
   var parse = function parse(s) {
     var t = String(s).replace(/,/g, "").trim();
     if (t === "") return null;
@@ -11024,31 +11090,31 @@ function TrendSpark(_ref105) {
 function VolumeTrend(_ref106) {
   var baseDate = _ref106.baseDate,
     dayOf = _ref106.dayOf;
-  var _useState177 = useState("14"),
-    _useState178 = _slicedToArray(_useState177, 2),
-    range = _useState178[0],
-    setRange = _useState178[1];
-  var _useState179 = useState("total"),
+  var _useState179 = useState("14"),
     _useState180 = _slicedToArray(_useState179, 2),
-    focus = _useState180[0],
-    setFocus = _useState180[1];
-  var _useState181 = useState(true),
+    range = _useState180[0],
+    setRange = _useState180[1];
+  var _useState181 = useState("total"),
     _useState182 = _slicedToArray(_useState181, 2),
-    compare = _useState182[0],
-    setCompare = _useState182[1];
-  var _useState183 = useState(null),
+    focus = _useState182[0],
+    setFocus = _useState182[1];
+  var _useState183 = useState(true),
     _useState184 = _slicedToArray(_useState183, 2),
-    hover = _useState184[0],
-    setHover = _useState184[1];
-  var _useState185 = useState(false),
+    compare = _useState184[0],
+    setCompare = _useState184[1];
+  var _useState185 = useState(null),
     _useState186 = _slicedToArray(_useState185, 2),
-    busy = _useState186[0],
-    setBusy = _useState186[1];
-  var boxRef = useRef(null);
-  var _useState187 = useState(1200),
+    hover = _useState186[0],
+    setHover = _useState186[1];
+  var _useState187 = useState(false),
     _useState188 = _slicedToArray(_useState187, 2),
-    W = _useState188[0],
-    setW = _useState188[1];
+    busy = _useState188[0],
+    setBusy = _useState188[1];
+  var boxRef = useRef(null);
+  var _useState189 = useState(1200),
+    _useState190 = _slicedToArray(_useState189, 2),
+    W = _useState190[0],
+    setW = _useState190[1];
   useEffect(function () {
     var el = boxRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -11986,22 +12052,22 @@ function VolumeDashboard(_ref109) {
     bgfFrozenOrders = _ref109$bgfFrozenOrde === void 0 ? [] : _ref109$bgfFrozenOrde,
     authToken = _ref109.authToken;
   var today = localDateStr();
-  var _useState189 = useState(today),
-    _useState190 = _slicedToArray(_useState189, 2),
-    baseDate = _useState190[0],
-    setBaseDate = _useState190[1];
-  var _useState191 = useState({}),
+  var _useState191 = useState(today),
     _useState192 = _slicedToArray(_useState191, 2),
-    savedMap = _useState192[0],
-    setSavedMap = _useState192[1];
-  var _useState193 = useState(""),
+    baseDate = _useState192[0],
+    setBaseDate = _useState192[1];
+  var _useState193 = useState({}),
     _useState194 = _slicedToArray(_useState193, 2),
-    notice = _useState194[0],
-    setNotice = _useState194[1];
-  var _useState195 = useState(null),
+    savedMap = _useState194[0],
+    setSavedMap = _useState194[1];
+  var _useState195 = useState(""),
     _useState196 = _slicedToArray(_useState195, 2),
-    editingDate = _useState196[0],
-    setEditingDate = _useState196[1];
+    notice = _useState196[0],
+    setNotice = _useState196[1];
+  var _useState197 = useState(null),
+    _useState198 = _slicedToArray(_useState197, 2),
+    editingDate = _useState198[0],
+    setEditingDate = _useState198[1];
   useEffect(function () {
     if (!authToken) return;
     var cancelled = false;
@@ -12069,10 +12135,10 @@ function VolumeDashboard(_ref109) {
   }, [dailyRulesSaved]);
   var editsBase = useSetting(dailyEditsKey(baseDate.slice(0, 7)), authToken);
   var editsPrev = useSetting(dailyEditsKey(prevDate.slice(0, 7)), authToken);
-  var _useState197 = useState({}),
-    _useState198 = _slicedToArray(_useState197, 2),
-    gsStored = _useState198[0],
-    setGsStored = _useState198[1];
+  var _useState199 = useState({}),
+    _useState200 = _slicedToArray(_useState199, 2),
+    gsStored = _useState200[0],
+    setGsStored = _useState200[1];
   useEffect(function () {
     if (!authToken) return;
     var cancelled = false;
@@ -12144,10 +12210,10 @@ function VolumeDashboard(_ref109) {
   var dlSavedOf = function dlSavedOf(date) {
     return date.slice(0, 7) === baseDate.slice(0, 7) ? dlSavedBase : date.slice(0, 7) === prevDate.slice(0, 7) ? dlSavedPrev : SETTING_CACHE[emdeliDailyKey(date.slice(0, 7))];
   };
-  var _useState199 = useState(0),
-    _useState200 = _slicedToArray(_useState199, 2),
-    bgfTplTick = _useState200[0],
-    setBgfTplTick = _useState200[1];
+  var _useState201 = useState(0),
+    _useState202 = _slicedToArray(_useState201, 2),
+    bgfTplTick = _useState202[0],
+    setBgfTplTick = _useState202[1];
   useEffect(function () {
     getBgfTemplateInfo(false).then(function () {
       return setBgfTplTick(function (t) {
@@ -12175,10 +12241,10 @@ function VolumeDashboard(_ref109) {
       return d.slice(0, 7);
     })));
   }, [baseDate]);
-  var _useState201 = useState(0),
-    _useState202 = _slicedToArray(_useState201, 2),
-    trendTick = _useState202[0],
-    setTrendTick = _useState202[1];
+  var _useState203 = useState(0),
+    _useState204 = _slicedToArray(_useState203, 2),
+    trendTick = _useState204[0],
+    setTrendTick = _useState204[1];
   var trendKeys = useMemo(function () {
     var keys = [];
     trendMonths.forEach(function (m) {
@@ -12343,7 +12409,7 @@ function VolumeDashboard(_ref109) {
     date: baseDate,
     day: dayToday,
     prevDay: dayPrev,
-    onEdit: function onEdit() {
+    onEdit: isViewer() ? null : function () {
       return setEditingDate(baseDate);
     }
   }), React.createElement(VolumeTrend, {
@@ -12354,7 +12420,7 @@ function VolumeDashboard(_ref109) {
     date: prevDate,
     day: dayPrev,
     prevDay: null,
-    onEdit: function onEdit() {
+    onEdit: isViewer() ? null : function () {
       return setEditingDate(prevDate);
     }
   })), editingDate && React.createElement(VolumeEditModal, {
@@ -12631,14 +12697,14 @@ function PastDateLoader(_ref118) {
     onLoad = _ref118.onLoad,
     pastView = _ref118.pastView,
     onClose = _ref118.onClose;
-  var _useState203 = useState(""),
-    _useState204 = _slicedToArray(_useState203, 2),
-    pick = _useState204[0],
-    setPick = _useState204[1];
   var _useState205 = useState(""),
     _useState206 = _slicedToArray(_useState205, 2),
-    msg = _useState206[0],
-    setMsg = _useState206[1];
+    pick = _useState206[0],
+    setPick = _useState206[1];
+  var _useState207 = useState(""),
+    _useState208 = _slicedToArray(_useState207, 2),
+    msg = _useState208[0],
+    setMsg = _useState208[1];
   var loaded = useMemo(function () {
     return new Set(groupDates && group && groupDates[group] || loadedDates || []);
   }, [loadedDates, groupDates, group]);
@@ -13055,14 +13121,14 @@ function PageHeader(_ref123) {
 }
 function Inventory(_ref124) {
   var items = _ref124.items;
-  var _useState207 = useState(""),
-    _useState208 = _slicedToArray(_useState207, 2),
-    q = _useState208[0],
-    setQ = _useState208[1];
-  var _useState209 = useState("전체"),
+  var _useState209 = useState(""),
     _useState210 = _slicedToArray(_useState209, 2),
-    cat = _useState210[0],
-    setCat = _useState210[1];
+    q = _useState210[0],
+    setQ = _useState210[1];
+  var _useState211 = useState("전체"),
+    _useState212 = _slicedToArray(_useState211, 2),
+    cat = _useState212[0],
+    setCat = _useState212[1];
   var filtered = items.filter(function (i) {
     var matchQ = !q || i.name.includes(q) || i.sku.toLowerCase().includes(q.toLowerCase()) || i.location.toLowerCase().includes(q.toLowerCase());
     var matchCat = cat === "전체" || i.category === cat;
@@ -13233,14 +13299,14 @@ function ThreeDView(_ref125) {
   var items = _ref125.items;
   var mountRef = useRef(null);
   var stateRef = useRef({});
-  var _useState211 = useState(null),
-    _useState212 = _slicedToArray(_useState211, 2),
-    selectedCode = _useState212[0],
-    setSelectedCode = _useState212[1];
-  var _useState213 = useState(""),
+  var _useState213 = useState(null),
     _useState214 = _slicedToArray(_useState213, 2),
-    query = _useState214[0],
-    setQuery = _useState214[1];
+    selectedCode = _useState214[0],
+    setSelectedCode = _useState214[1];
+  var _useState215 = useState(""),
+    _useState216 = _slicedToArray(_useState215, 2),
+    query = _useState216[0],
+    setQuery = _useState216[1];
   var zones = useMemo(function () {
     return buildZoneLayout(items);
   }, [items]);
@@ -13846,73 +13912,73 @@ function OrderInfo(_ref127) {
     channelTag = _ref127.channelTag,
     title = _ref127.title,
     sub = _ref127.sub;
-  var _useState215 = useState(false),
-    _useState216 = _slicedToArray(_useState215, 2),
-    showForm = _useState216[0],
-    setShowForm = _useState216[1];
-  var _useState217 = useState(STORE_NAMES[0]),
+  var _useState217 = useState(false),
     _useState218 = _slicedToArray(_useState217, 2),
-    customer = _useState218[0],
-    setCustomer = _useState218[1];
-  var _useState219 = useState(ORDER_TYPES[0]),
+    showForm = _useState218[0],
+    setShowForm = _useState218[1];
+  var _useState219 = useState(STORE_NAMES[0]),
     _useState220 = _slicedToArray(_useState219, 2),
-    orderType = _useState220[0],
-    setOrderType = _useState220[1];
-  var _useState221 = useState([{
+    customer = _useState220[0],
+    setCustomer = _useState220[1];
+  var _useState221 = useState(ORDER_TYPES[0]),
+    _useState222 = _slicedToArray(_useState221, 2),
+    orderType = _useState222[0],
+    setOrderType = _useState222[1];
+  var _useState223 = useState([{
       sku: ((_items$ = items[0]) === null || _items$ === void 0 ? void 0 : _items$.sku) || "",
       qty: ""
     }]),
-    _useState222 = _slicedToArray(_useState221, 2),
-    draftLines = _useState222[0],
-    setDraftLines = _useState222[1];
-  var _useState223 = useState(""),
     _useState224 = _slicedToArray(_useState223, 2),
-    formErr = _useState224[0],
-    setFormErr = _useState224[1];
-  var _useState225 = useState(null),
+    draftLines = _useState224[0],
+    setDraftLines = _useState224[1];
+  var _useState225 = useState(""),
     _useState226 = _slicedToArray(_useState225, 2),
-    selectedId = _useState226[0],
-    setSelectedId = _useState226[1];
-  var _useState227 = useState("전체"),
+    formErr = _useState226[0],
+    setFormErr = _useState226[1];
+  var _useState227 = useState(null),
     _useState228 = _slicedToArray(_useState227, 2),
-    statusFilter = _useState228[0],
-    setStatusFilter = _useState228[1];
-  var _useState229 = useState(""),
+    selectedId = _useState228[0],
+    setSelectedId = _useState228[1];
+  var _useState229 = useState("전체"),
     _useState230 = _slicedToArray(_useState229, 2),
-    uploadMsg = _useState230[0],
-    setUploadMsg = _useState230[1];
+    statusFilter = _useState230[0],
+    setStatusFilter = _useState230[1];
   var _useState231 = useState(""),
     _useState232 = _slicedToArray(_useState231, 2),
-    uploadErr = _useState232[0],
-    setUploadErr = _useState232[1];
-  var _useState233 = useState(false),
+    uploadMsg = _useState232[0],
+    setUploadMsg = _useState232[1];
+  var _useState233 = useState(""),
     _useState234 = _slicedToArray(_useState233, 2),
-    uploading = _useState234[0],
-    setUploading = _useState234[1];
+    uploadErr = _useState234[0],
+    setUploadErr = _useState234[1];
   var _useState235 = useState(false),
     _useState236 = _slicedToArray(_useState235, 2),
-    dragOver = _useState236[0],
-    setDragOver = _useState236[1];
-  var _useState237 = useState(null),
+    uploading = _useState236[0],
+    setUploading = _useState236[1];
+  var _useState237 = useState(false),
     _useState238 = _slicedToArray(_useState237, 2),
-    upReport = _useState238[0],
-    setUpReport = _useState238[1];
+    dragOver = _useState238[0],
+    setDragOver = _useState238[1];
+  var _useState239 = useState(null),
+    _useState240 = _slicedToArray(_useState239, 2),
+    upReport = _useState240[0],
+    setUpReport = _useState240[1];
   var fileInputRef = useRef(null);
   var selected = orders.find(function (o) {
     return o.id === selectedId;
   }) || null;
-  var _useState239 = useState("전체"),
-    _useState240 = _slicedToArray(_useState239, 2),
-    storeFilter = _useState240[0],
-    setStoreFilter = _useState240[1];
-  var _useState241 = useState(false),
+  var _useState241 = useState("전체"),
     _useState242 = _slicedToArray(_useState241, 2),
-    downloading = _useState242[0],
-    setDownloading = _useState242[1];
-  var _useState243 = useState(null),
+    storeFilter = _useState242[0],
+    setStoreFilter = _useState242[1];
+  var _useState243 = useState(false),
     _useState244 = _slicedToArray(_useState243, 2),
-    deletingDate = _useState244[0],
-    setDeletingDate = _useState244[1];
+    downloading = _useState244[0],
+    setDownloading = _useState244[1];
+  var _useState245 = useState(null),
+    _useState246 = _slicedToArray(_useState245, 2),
+    deletingDate = _useState246[0],
+    setDeletingDate = _useState246[1];
   var storeOptions = useMemo(function () {
     var map = new Map();
     orders.forEach(function (o) {
@@ -17201,45 +17267,45 @@ function GsDailyPage(_ref146) {
       return o.createdAt;
     }).filter(Boolean))).sort();
   }, [orders]);
-  var _useState245 = useState([]),
-    _useState246 = _slicedToArray(_useState245, 2),
-    months = _useState246[0],
-    setMonths = _useState246[1];
-  var defaultMonth = (orderDates[orderDates.length - 1] || todayStr()).slice(0, 7);
-  var _useState247 = useState(defaultMonth),
+  var _useState247 = useState([]),
     _useState248 = _slicedToArray(_useState247, 2),
-    month = _useState248[0],
-    setMonth = _useState248[1];
-  var _useState249 = useState({}),
+    months = _useState248[0],
+    setMonths = _useState248[1];
+  var defaultMonth = (orderDates[orderDates.length - 1] || todayStr()).slice(0, 7);
+  var _useState249 = useState(defaultMonth),
     _useState250 = _slicedToArray(_useState249, 2),
-    stored = _useState250[0],
-    setStored = _useState250[1];
-  var _useState251 = useState(false),
+    month = _useState250[0],
+    setMonth = _useState250[1];
+  var _useState251 = useState({}),
     _useState252 = _slicedToArray(_useState251, 2),
-    loading = _useState252[0],
-    setLoading = _useState252[1];
-  var _useState253 = useState(""),
+    stored = _useState252[0],
+    setStored = _useState252[1];
+  var _useState253 = useState(false),
     _useState254 = _slicedToArray(_useState253, 2),
-    err = _useState254[0],
-    setErr = _useState254[1];
-  var _useState255 = useState("GS"),
+    loading = _useState254[0],
+    setLoading = _useState254[1];
+  var _useState255 = useState(""),
     _useState256 = _slicedToArray(_useState255, 2),
-    sheet = _useState256[0],
-    setSheet = _useState256[1];
+    err = _useState256[0],
+    setErr = _useState256[1];
+  var _useState257 = useState("GS"),
+    _useState258 = _slicedToArray(_useState257, 2),
+    sheet = _useState258[0],
+    setSheet = _useState258[1];
   var dayDnInfo = useSetting(DAILY_DN_KEY[sheet] || "product_info_none", authToken);
   var dayDn = useMemo(function () {
     return dailyDnFnOf(sheet, function () {
       return dayDnInfo;
     });
   }, [sheet, dayDnInfo]);
-  var _useState257 = useState(false),
-    _useState258 = _slicedToArray(_useState257, 2),
-    busy = _useState258[0],
-    setBusy = _useState258[1];
   var _useState259 = useState(false),
     _useState260 = _slicedToArray(_useState259, 2),
-    settingOpen = _useState260[0],
-    setSettingOpen = _useState260[1];
+    busy = _useState260[0],
+    setBusy = _useState260[1];
+  var _useState261 = useState(false),
+    _useState262 = _slicedToArray(_useState261, 2),
+    settingOpen = _useState262[0],
+    setSettingOpen = _useState262[1];
   var rulesSaved = useSetting(GS_DAILY_RULES_KEY, authToken);
   var rules = useMemo(function () {
     return normalizeDailyRules(rulesSaved);
@@ -17405,22 +17471,22 @@ function GsDailyPage(_ref146) {
     return packEmartMonth(dlSaved);
   }, [dlSaved]);
   var editsSaved = useSetting(dailyEditsKey(month), authToken);
-  var _useState261 = useState(null),
-    _useState262 = _slicedToArray(_useState261, 2),
-    editing = _useState262[0],
-    setEditing = _useState262[1];
-  var _useState263 = useState(""),
+  var _useState263 = useState(null),
     _useState264 = _slicedToArray(_useState263, 2),
-    editVal = _useState264[0],
-    setEditVal = _useState264[1];
+    editing = _useState264[0],
+    setEditing = _useState264[1];
   var _useState265 = useState(""),
     _useState266 = _slicedToArray(_useState265, 2),
-    colQ = _useState266[0],
-    setColQ = _useState266[1];
-  var _useState267 = useState(false),
+    editVal = _useState266[0],
+    setEditVal = _useState266[1];
+  var _useState267 = useState(""),
     _useState268 = _slicedToArray(_useState267, 2),
-    showEdits = _useState268[0],
-    setShowEdits = _useState268[1];
+    colQ = _useState268[0],
+    setColQ = _useState268[1];
+  var _useState269 = useState(false),
+    _useState270 = _slicedToArray(_useState269, 2),
+    showEdits = _useState270[0],
+    setShowEdits = _useState270[1];
   var table = useMemo(function () {
     var ed = editsSaved || {};
     var t = buildGsDailyTable(month, days, rules, ed.GS);
@@ -17445,7 +17511,7 @@ function GsDailyPage(_ref146) {
     return t;
   }, [month, days, emDays, frDays, efDays, svDays, sfDays, bgDays, bfDays, dlDays, rules, emRules, frRules, efRules, svRules, sfRules, bgRules, bfRules, dlRules, editsSaved]);
   var sh = table.sheets[sheet];
-  var editable = sheet === "GS" || sheet === "GS재고" || sheet === "GS슈퍼" || sheet === "이마트" || sheet === "GS냉동" || sheet === "이마트냉동" || sheet === "세븐일레븐" || sheet === "세븐냉동" || sheet === "BGF" || sheet === "BGF냉동" || sheet === "이마트델리";
+  var editable = !isViewer() && (sheet === "GS" || sheet === "GS재고" || sheet === "GS슈퍼" || sheet === "이마트" || sheet === "GS냉동" || sheet === "이마트냉동" || sheet === "세븐일레븐" || sheet === "세븐냉동" || sheet === "BGF" || sheet === "BGF냉동" || sheet === "이마트델리");
   var editKeyOf = sheet === "이마트" ? "이마트" : sheet === "GS냉동" ? "GS냉동" : sheet === "이마트냉동" ? "이마트냉동" : sheet === "세븐일레븐" ? "세븐일레븐" : sheet === "세븐냉동" ? "세븐냉동" : sheet === "BGF" ? "BGF" : sheet === "BGF냉동" ? "BGF냉동" : sheet === "이마트델리" ? "이마트델리" : "GS";
   var editCount = useMemo(function () {
     var ed = editsSaved || {};
@@ -17642,7 +17708,7 @@ function GsDailyPage(_ref146) {
         display: "flex",
         gap: 8
       }
-    }, React.createElement("button", {
+    }, !isViewer() && React.createElement("button", {
       onClick: function onClick() {
         return setSettingOpen(true);
       },
@@ -18270,34 +18336,34 @@ function DailyRegionExcludeTab(_ref160) {
     saving = _ref160.saving,
     setSaving = _ref160.setSaving;
   var src = DAILY_REGION_SOURCES[ch.region];
-  var _useState269 = useState(""),
-    _useState270 = _slicedToArray(_useState269, 2),
-    sup = _useState270[0],
-    setSup = _useState270[1];
-  var _useState271 = useState(dates[dates.length - 1] || todayStr()),
+  var _useState271 = useState(""),
     _useState272 = _slicedToArray(_useState271, 2),
-    baseDate = _useState272[0],
-    setBaseDate = _useState272[1];
-  var _useState273 = useState("always"),
+    sup = _useState272[0],
+    setSup = _useState272[1];
+  var _useState273 = useState(dates[dates.length - 1] || todayStr()),
     _useState274 = _slicedToArray(_useState273, 2),
-    period = _useState274[0],
-    setPeriod = _useState274[1];
-  var _useState275 = useState(baseDate),
+    baseDate = _useState274[0],
+    setBaseDate = _useState274[1];
+  var _useState275 = useState("always"),
     _useState276 = _slicedToArray(_useState275, 2),
-    from = _useState276[0],
-    setFrom = _useState276[1];
+    period = _useState276[0],
+    setPeriod = _useState276[1];
   var _useState277 = useState(baseDate),
     _useState278 = _slicedToArray(_useState277, 2),
-    to = _useState278[0],
-    setTo = _useState278[1];
-  var _useState279 = useState(null),
+    from = _useState278[0],
+    setFrom = _useState278[1];
+  var _useState279 = useState(baseDate),
     _useState280 = _slicedToArray(_useState279, 2),
-    pick = _useState280[0],
-    setPick = _useState280[1];
-  var _useState281 = useState(""),
+    to = _useState280[0],
+    setTo = _useState280[1];
+  var _useState281 = useState(null),
     _useState282 = _slicedToArray(_useState281, 2),
-    msg = _useState282[0],
-    setMsg = _useState282[1];
+    pick = _useState282[0],
+    setPick = _useState282[1];
+  var _useState283 = useState(""),
+    _useState284 = _slicedToArray(_useState283, 2),
+    msg = _useState284[0],
+    setMsg = _useState284[1];
   var regionRules = rules.filter(function (r) {
     return r.scope === "region";
   });
@@ -18878,46 +18944,46 @@ function DailySettingsModal(_ref163) {
       return days[d] && (days[d].products || []).length;
     }).sort();
   }, [days]);
-  var _useState283 = useState("products"),
-    _useState284 = _slicedToArray(_useState283, 2),
-    tab = _useState284[0],
-    setTab = _useState284[1];
-  var _useState285 = useState(dates[dates.length - 1] || todayStr()),
+  var _useState285 = useState("products"),
     _useState286 = _slicedToArray(_useState285, 2),
-    baseDate = _useState286[0],
-    setBaseDate = _useState286[1];
-  var _useState287 = useState(""),
+    tab = _useState286[0],
+    setTab = _useState286[1];
+  var _useState287 = useState(dates[dates.length - 1] || todayStr()),
     _useState288 = _slicedToArray(_useState287, 2),
-    sup = _useState288[0],
-    setSup = _useState288[1];
+    baseDate = _useState288[0],
+    setBaseDate = _useState288[1];
   var _useState289 = useState(""),
     _useState290 = _slicedToArray(_useState289, 2),
-    q = _useState290[0],
-    setQ = _useState290[1];
-  var _useState291 = useState(false),
+    sup = _useState290[0],
+    setSup = _useState290[1];
+  var _useState291 = useState(""),
     _useState292 = _slicedToArray(_useState291, 2),
-    onlyNew = _useState292[0],
-    setOnlyNew = _useState292[1];
-  var _useState293 = useState("always"),
+    q = _useState292[0],
+    setQ = _useState292[1];
+  var _useState293 = useState(false),
     _useState294 = _slicedToArray(_useState293, 2),
-    period = _useState294[0],
-    setPeriod = _useState294[1];
-  var _useState295 = useState(baseDate),
+    onlyNew = _useState294[0],
+    setOnlyNew = _useState294[1];
+  var _useState295 = useState("always"),
     _useState296 = _slicedToArray(_useState295, 2),
-    from = _useState296[0],
-    setFrom = _useState296[1];
+    period = _useState296[0],
+    setPeriod = _useState296[1];
   var _useState297 = useState(baseDate),
     _useState298 = _slicedToArray(_useState297, 2),
-    to = _useState298[0],
-    setTo = _useState298[1];
-  var _useState299 = useState(false),
+    from = _useState298[0],
+    setFrom = _useState298[1];
+  var _useState299 = useState(baseDate),
     _useState300 = _slicedToArray(_useState299, 2),
-    saving = _useState300[0],
-    setSaving = _useState300[1];
-  var _useState301 = useState(""),
+    to = _useState300[0],
+    setTo = _useState300[1];
+  var _useState301 = useState(false),
     _useState302 = _slicedToArray(_useState301, 2),
-    msg = _useState302[0],
-    setMsg = _useState302[1];
+    saving = _useState302[0],
+    setSaving = _useState302[1];
+  var _useState303 = useState(""),
+    _useState304 = _slicedToArray(_useState303, 2),
+    msg = _useState304[0],
+    setMsg = _useState304[1];
   var known = useMemo(function () {
     return new Set(rulesSaved && rulesSaved.known || []);
   }, [rulesSaved]);
@@ -23807,20 +23873,20 @@ function FrozenPickSettingModal(_ref177) {
   var dkSet = new Set(cur.dangchak || []);
   var DK = !!cfg.allowDangchak;
   var allDk = DK && !!cur.allDangchak;
-  var _useState303 = useState(function () {
+  var _useState305 = useState(function () {
       return new Set();
     }),
-    _useState304 = _slicedToArray(_useState303, 2),
-    pick = _useState304[0],
-    setPick = _useState304[1];
-  var _useState305 = useState(false),
     _useState306 = _slicedToArray(_useState305, 2),
-    busy = _useState306[0],
-    setBusy = _useState306[1];
-  var _useState307 = useState(""),
+    pick = _useState306[0],
+    setPick = _useState306[1];
+  var _useState307 = useState(false),
     _useState308 = _slicedToArray(_useState307, 2),
-    msg = _useState308[0],
-    setMsg = _useState308[1];
+    busy = _useState308[0],
+    setBusy = _useState308[1];
+  var _useState309 = useState(""),
+    _useState310 = _slicedToArray(_useState309, 2),
+    msg = _useState310[0],
+    setMsg = _useState310[1];
   var sheetHidden = isBrandHidden(orderCfg, p.pivot, item.title);
   var codeOf = cfg.codeOf;
   var rowsView = (p.regionRows || []).map(function (r) {
@@ -24552,41 +24618,41 @@ function GsFrozenPickingView(_ref178) {
   var productFormMap = useMemo(function () {
     return pickProductFormMapOf(formCfg);
   }, [formCfg]);
-  var _useState309 = useState(null),
-    _useState310 = _slicedToArray(_useState309, 2),
-    baseInfo = _useState310[0],
-    setBaseInfo = _useState310[1];
-  var _useState311 = useState(""),
+  var _useState311 = useState(null),
     _useState312 = _slicedToArray(_useState311, 2),
-    tplErr = _useState312[0],
-    setTplErr = _useState312[1];
-  var _useState313 = useState(null),
+    baseInfo = _useState312[0],
+    setBaseInfo = _useState312[1];
+  var _useState313 = useState(""),
     _useState314 = _slicedToArray(_useState313, 2),
-    customTpl = _useState314[0],
-    setCustomTpl = _useState314[1];
-  var tplRef = useRef(null);
-  var _useState315 = useState(false),
+    tplErr = _useState314[0],
+    setTplErr = _useState314[1];
+  var _useState315 = useState(null),
     _useState316 = _slicedToArray(_useState315, 2),
-    showOrderSet = _useState316[0],
-    setShowOrderSet = _useState316[1];
+    customTpl = _useState316[0],
+    setCustomTpl = _useState316[1];
+  var tplRef = useRef(null);
+  var _useState317 = useState(false),
+    _useState318 = _slicedToArray(_useState317, 2),
+    showOrderSet = _useState318[0],
+    setShowOrderSet = _useState318[1];
   var orderCfg = useSetting(cfg.orderKey, authToken);
   var pickCfg = useSetting(cfg.pickKey, authToken);
   var centerOrderCfgRaw = useSetting(cfg.centerOrderKey || "center_order_none", authToken);
   var centerOrderCfg = useMemo(function () {
     return centerOrderEff(cfg.brand, centerOrderCfgRaw);
   }, [centerOrderCfgRaw]);
-  var _useState317 = useState(false),
-    _useState318 = _slicedToArray(_useState317, 2),
-    showCenterOrder = _useState318[0],
-    setShowCenterOrder = _useState318[1];
+  var _useState319 = useState(false),
+    _useState320 = _slicedToArray(_useState319, 2),
+    showCenterOrder = _useState320[0],
+    setShowCenterOrder = _useState320[1];
   var dnInfoF = useSetting(brandSettingKey("product_info", cfg.brand), authToken);
   var DNf = useMemo(function () {
     return makeDisplayNameFn(dnInfoF || {});
   }, [dnInfoF]);
-  var _useState319 = useState(null),
-    _useState320 = _slicedToArray(_useState319, 2),
-    setFor = _useState320[0],
-    setSetFor = _useState320[1];
+  var _useState321 = useState(null),
+    _useState322 = _slicedToArray(_useState321, 2),
+    setFor = _useState322[0],
+    setSetFor = _useState322[1];
   useEffect(function () {
     cfg.loadInfo().then(setBaseInfo)["catch"](function (e) {
       return setTplErr(e.message);
@@ -24598,10 +24664,10 @@ function GsFrozenPickingView(_ref178) {
       return o.createdAt;
     }).filter(Boolean))).sort().reverse();
   }, [frozenOrders]);
-  var _useState321 = useState(""),
-    _useState322 = _slicedToArray(_useState321, 2),
-    date = _useState322[0],
-    setDate = _useState322[1];
+  var _useState323 = useState(""),
+    _useState324 = _slicedToArray(_useState323, 2),
+    date = _useState324[0],
+    setDate = _useState324[1];
   var activeDate = date && dates.includes(date) ? date : dates[0] || todayStr();
   var rows = useMemo(function () {
     return cfg.rowsOf(frozenOrders, activeDate, tplInfoRaw);
@@ -24613,18 +24679,18 @@ function GsFrozenPickingView(_ref178) {
   var tplInfo = useMemo(function () {
     return tplInfoWithAdded(tplInfoRaw, addCenters, cfg.codeOf);
   }, [tplInfoRaw, addCenters]);
-  var _useState323 = useState(false),
-    _useState324 = _slicedToArray(_useState323, 2),
-    busy = _useState324[0],
-    setBusy = _useState324[1];
-  var _useState325 = useState(""),
+  var _useState325 = useState(false),
     _useState326 = _slicedToArray(_useState325, 2),
-    msg = _useState326[0],
-    setMsg = _useState326[1];
+    busy = _useState326[0],
+    setBusy = _useState326[1];
   var _useState327 = useState(""),
     _useState328 = _slicedToArray(_useState327, 2),
-    err = _useState328[0],
-    setErr = _useState328[1];
+    msg = _useState328[0],
+    setMsg = _useState328[1];
+  var _useState329 = useState(""),
+    _useState330 = _slicedToArray(_useState329, 2),
+    err = _useState330[0],
+    setErr = _useState330[1];
   var list = useMemo(function () {
     if (!tplInfo) return [];
     var byName = new Map();
@@ -24736,18 +24802,18 @@ function GsFrozenPickingView(_ref178) {
       return x.title;
     });
   }, [tplInfo, rows, orderCfg, exMapF]);
-  var _useState329 = useState("all"),
-    _useState330 = _slicedToArray(_useState329, 2),
-    supFilter = _useState330[0],
-    setSupFilter = _useState330[1];
-  var _useState331 = useState(""),
+  var _useState331 = useState("all"),
     _useState332 = _slicedToArray(_useState331, 2),
-    q = _useState332[0],
-    setQ = _useState332[1];
-  var _useState333 = useState(null),
+    supFilter = _useState332[0],
+    setSupFilter = _useState332[1];
+  var _useState333 = useState(""),
     _useState334 = _slicedToArray(_useState333, 2),
-    selSheet = _useState334[0],
-    setSelSheet = _useState334[1];
+    q = _useState334[0],
+    setQ = _useState334[1];
+  var _useState335 = useState(null),
+    _useState336 = _slicedToArray(_useState335, 2),
+    selSheet = _useState336[0],
+    setSelSheet = _useState336[1];
   var supOptions = useMemo(function () {
     return Array.from(new Set(list.map(function (x) {
       return x.pivot;
@@ -26534,14 +26600,14 @@ function _getEmartInvoiceTemplateInfo() {
   return _getEmartInvoiceTemplateInfo.apply(this, arguments);
 }
 function useEmartInvTplInfo() {
-  var _useState335 = useState(null),
-    _useState336 = _slicedToArray(_useState335, 2),
-    info = _useState336[0],
-    setInfo = _useState336[1];
-  var _useState337 = useState(""),
+  var _useState337 = useState(null),
     _useState338 = _slicedToArray(_useState337, 2),
-    err = _useState338[0],
-    setErr = _useState338[1];
+    info = _useState338[0],
+    setInfo = _useState338[1];
+  var _useState339 = useState(""),
+    _useState340 = _slicedToArray(_useState339, 2),
+    err = _useState340[0],
+    setErr = _useState340[1];
   useEffect(function () {
     getEmartInvoiceTemplateInfo().then(setInfo)["catch"](function (e) {
       return setErr(e.message);
@@ -28791,18 +28857,18 @@ function EmartInvoiceView(_ref200) {
     authToken = _ref200.authToken,
     _ref200$cfg = _ref200.cfg,
     cfg = _ref200$cfg === void 0 ? EM_INV_CFG : _ref200$cfg;
-  var _useState339 = useState(null),
-    _useState340 = _slicedToArray(_useState339, 2),
-    inv = _useState340[0],
-    setInv = _useState340[1];
-  var _useState341 = useState(false),
+  var _useState341 = useState(null),
     _useState342 = _slicedToArray(_useState341, 2),
-    ctrOpen = _useState342[0],
-    setCtrOpen = _useState342[1];
-  var _useState343 = useState(""),
+    inv = _useState342[0],
+    setInv = _useState342[1];
+  var _useState343 = useState(false),
     _useState344 = _slicedToArray(_useState343, 2),
-    tplErr = _useState344[0],
-    setTplErr = _useState344[1];
+    ctrOpen = _useState344[0],
+    setCtrOpen = _useState344[1];
+  var _useState345 = useState(""),
+    _useState346 = _slicedToArray(_useState345, 2),
+    tplErr = _useState346[0],
+    setTplErr = _useState346[1];
   useEffect(function () {
     getInvTemplateInfo(cfg).then(setInv)["catch"](function (e) {
       return setTplErr(e.message);
@@ -28813,10 +28879,10 @@ function EmartInvoiceView(_ref200) {
       return o.createdAt;
     }).filter(Boolean))).sort().reverse();
   }, [emartOrders]);
-  var _useState345 = useState(dates[0] || ""),
-    _useState346 = _slicedToArray(_useState345, 2),
-    date = _useState346[0],
-    setDate = _useState346[1];
+  var _useState347 = useState(dates[0] || ""),
+    _useState348 = _slicedToArray(_useState347, 2),
+    date = _useState348[0],
+    setDate = _useState348[1];
   useEffect(function () {
     if (!date && dates[0]) setDate(dates[0]);
   }, [dates]);
@@ -28842,10 +28908,10 @@ function EmartInvoiceView(_ref200) {
       suppliers: sups
     });
   }, [settingsSaved, cfg.defaultInfo]);
-  var _useState347 = useState(0),
-    _useState348 = _slicedToArray(_useState347, 2),
-    rowsTick = _useState348[0],
-    setRowsTick = _useState348[1];
+  var _useState349 = useState(0),
+    _useState350 = _slicedToArray(_useState349, 2),
+    rowsTick = _useState350[0],
+    setRowsTick = _useState350[1];
   useEffect(function () {
     if (!["SEVEN", "SEVENFROZEN", "BGF", "BGFFROZEN"].includes(cfg.brand)) return;
     var alive = true;
@@ -28882,10 +28948,10 @@ function EmartInvoiceView(_ref200) {
   var emPick = useSetting(pickKey || EM_PICK_CFG.pickKey, authToken);
   var emAlias = useSetting(dkCfg ? dkCfg.aliasKey : "emart_product_alias", authToken);
   if (isEmart) setEmartAlias(emAlias);
-  var _useState349 = useState(null),
-    _useState350 = _slicedToArray(_useState349, 2),
-    pickTpl = _useState350[0],
-    setPickTpl = _useState350[1];
+  var _useState351 = useState(null),
+    _useState352 = _slicedToArray(_useState351, 2),
+    pickTpl = _useState352[0],
+    setPickTpl = _useState352[1];
   useEffect(function () {
     if (dkCfg) dkCfg.loadTpl().then(setPickTpl)["catch"](function () {});else if (pickPv && pickPv.loadInfo) pickPv.loadInfo().then(setPickTpl)["catch"](function () {});
   }, [cfg.brand]);
@@ -28931,22 +28997,22 @@ function EmartInvoiceView(_ref200) {
   var plan = useMemo(function () {
     return inv && inv.inv ? emartInvoicePlan(inv.inv, rows, settings) : null;
   }, [inv, rows, settings]);
-  var _useState351 = useState(""),
-    _useState352 = _slicedToArray(_useState351, 2),
-    busy = _useState352[0],
-    setBusy = _useState352[1];
   var _useState353 = useState(""),
     _useState354 = _slicedToArray(_useState353, 2),
-    msg = _useState354[0],
-    setMsg = _useState354[1];
-  var _useState355 = useState(false),
+    busy = _useState354[0],
+    setBusy = _useState354[1];
+  var _useState355 = useState(""),
     _useState356 = _slicedToArray(_useState355, 2),
-    setOpen = _useState356[0],
-    setSetOpen = _useState356[1];
+    msg = _useState356[0],
+    setMsg = _useState356[1];
   var _useState357 = useState(false),
     _useState358 = _slicedToArray(_useState357, 2),
-    supAddOpen = _useState358[0],
-    setSupAddOpen = _useState358[1];
+    setOpen = _useState358[0],
+    setSetOpen = _useState358[1];
+  var _useState359 = useState(false),
+    _useState360 = _slicedToArray(_useState359, 2),
+    supAddOpen = _useState360[0],
+    setSupAddOpen = _useState360[1];
   var detected = useMemo(function () {
     if (!inv || !inv.inv) return [];
     var list = inv.inv.pivots.map(function (p) {
@@ -31661,18 +31727,18 @@ function EmartDeliPage(_ref215) {
   var cur = useSetting(emdeliDailyKey(month), authToken);
   var prev = useSetting(emdeliDailyKey(prevMonth), authToken);
   var next = useSetting(emdeliDailyKey(nextMonth), authToken);
-  var _useState359 = useState(false),
-    _useState360 = _slicedToArray(_useState359, 2),
-    busy = _useState360[0],
-    setBusy = _useState360[1];
-  var _useState361 = useState(""),
+  var _useState361 = useState(false),
     _useState362 = _slicedToArray(_useState361, 2),
-    msg = _useState362[0],
-    setMsg = _useState362[1];
-  var _useState363 = useState(null),
+    busy = _useState362[0],
+    setBusy = _useState362[1];
+  var _useState363 = useState(""),
     _useState364 = _slicedToArray(_useState363, 2),
-    open = _useState364[0],
-    setOpen = _useState364[1];
+    msg = _useState364[0],
+    setMsg = _useState364[1];
+  var _useState365 = useState(null),
+    _useState366 = _slicedToArray(_useState365, 2),
+    open = _useState366[0],
+    setOpen = _useState366[1];
   var fileRef = useRef(null);
   var list = useMemo(function () {
     var out = [];
@@ -32174,34 +32240,34 @@ function EmartOrderPage(_ref225) {
   var supKeyOf = isBgf ? bgfSupKey : sevenSupKey;
   var bgfVendSaved = useSetting("bgf_vendor_codes", authToken);
   var codeMapSaved = useSetting("emart_vendor_codes", authToken);
-  var _useState365 = useState(""),
-    _useState366 = _slicedToArray(_useState365, 2),
-    err = _useState366[0],
-    setErr = _useState366[1];
   var _useState367 = useState(""),
     _useState368 = _slicedToArray(_useState367, 2),
-    msg = _useState368[0],
-    setMsg = _useState368[1];
-  var _useState369 = useState(false),
+    err = _useState368[0],
+    setErr = _useState368[1];
+  var _useState369 = useState(""),
     _useState370 = _slicedToArray(_useState369, 2),
-    uploading = _useState370[0],
-    setUploading = _useState370[1];
+    msg = _useState370[0],
+    setMsg = _useState370[1];
   var _useState371 = useState(false),
     _useState372 = _slicedToArray(_useState371, 2),
-    downloading = _useState372[0],
-    setDownloading = _useState372[1];
-  var _useState373 = useState(null),
+    uploading = _useState372[0],
+    setUploading = _useState372[1];
+  var _useState373 = useState(false),
     _useState374 = _slicedToArray(_useState373, 2),
-    deletingDate = _useState374[0],
-    setDeletingDate = _useState374[1];
-  var _useState375 = useState(false),
+    downloading = _useState374[0],
+    setDownloading = _useState374[1];
+  var _useState375 = useState(null),
     _useState376 = _slicedToArray(_useState375, 2),
-    dragOver = _useState376[0],
-    setDragOver = _useState376[1];
-  var _useState377 = useState(null),
+    deletingDate = _useState376[0],
+    setDeletingDate = _useState376[1];
+  var _useState377 = useState(false),
     _useState378 = _slicedToArray(_useState377, 2),
-    upReport = _useState378[0],
-    setUpReport = _useState378[1];
+    dragOver = _useState378[0],
+    setDragOver = _useState378[1];
+  var _useState379 = useState(null),
+    _useState380 = _slicedToArray(_useState379, 2),
+    upReport = _useState380[0],
+    setUpReport = _useState380[1];
   var fileRef = useRef(null);
   var showReport = function () {
     var _ref226 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee79(newOrders, dupLines, skipped) {
@@ -33070,18 +33136,18 @@ function EmartPickReportModal(_ref236) {
     onClose = _ref236.onClose,
     _ref236$aliasKey = _ref236.aliasKey,
     aliasKey = _ref236$aliasKey === void 0 ? "emart_product_alias" : _ref236$aliasKey;
-  var _useState379 = useState({}),
-    _useState380 = _slicedToArray(_useState379, 2),
-    linked = _useState380[0],
-    setLinked = _useState380[1];
   var _useState381 = useState({}),
     _useState382 = _slicedToArray(_useState381, 2),
-    pick = _useState382[0],
-    setPick = _useState382[1];
-  var _useState383 = useState(""),
+    linked = _useState382[0],
+    setLinked = _useState382[1];
+  var _useState383 = useState({}),
     _useState384 = _slicedToArray(_useState383, 2),
-    busy = _useState384[0],
-    setBusy = _useState384[1];
+    pick = _useState384[0],
+    setPick = _useState384[1];
+  var _useState385 = useState(""),
+    _useState386 = _slicedToArray(_useState385, 2),
+    busy = _useState386[0],
+    setBusy = _useState386[1];
   var pivots = useMemo(function () {
     var m = new Map();
     (tplInfo && tplInfo.products || []).forEach(function (p) {
@@ -33400,26 +33466,26 @@ function CenterOrderModal(_ref243) {
     return String(l).trim();
   };
   var pickSaved = useSetting(pickKey || "pick_settings_none", authToken);
-  var _useState385 = useState(null),
-    _useState386 = _slicedToArray(_useState385, 2),
-    rmDraft = _useState386[0],
-    setRmDraft = _useState386[1];
-  var _useState387 = useState("all"),
+  var _useState387 = useState(null),
     _useState388 = _slicedToArray(_useState387, 2),
-    scope = _useState388[0],
-    setScope = _useState388[1];
-  var _useState389 = useState(null),
+    rmDraft = _useState388[0],
+    setRmDraft = _useState388[1];
+  var _useState389 = useState("all"),
     _useState390 = _slicedToArray(_useState389, 2),
-    list = _useState390[0],
-    setList = _useState390[1];
-  var _useState391 = useState(false),
+    scope = _useState390[0],
+    setScope = _useState390[1];
+  var _useState391 = useState(null),
     _useState392 = _slicedToArray(_useState391, 2),
-    busy = _useState392[0],
-    setBusy = _useState392[1];
-  var _useState393 = useState(""),
+    list = _useState392[0],
+    setList = _useState392[1];
+  var _useState393 = useState(false),
     _useState394 = _slicedToArray(_useState393, 2),
-    msg = _useState394[0],
-    setMsg = _useState394[1];
+    busy = _useState394[0],
+    setBusy = _useState394[1];
+  var _useState395 = useState(""),
+    _useState396 = _slicedToArray(_useState395, 2),
+    msg = _useState396[0],
+    setMsg = _useState396[1];
   var baseRows = useMemo(function () {
     if (!tplInfo) return [];
     var tp = scope !== "all" ? matchEmartProduct(tplInfo, scope) : null;
@@ -33896,10 +33962,10 @@ function EmartPickingView(_ref246) {
   var centerOrderCfg = useMemo(function () {
     return centerOrderEff(pv.brand, centerOrderCfg0);
   }, [centerOrderCfg0]);
-  var _useState395 = useState(false),
-    _useState396 = _slicedToArray(_useState395, 2),
-    showCenterOrder = _useState396[0],
-    setShowCenterOrder = _useState396[1];
+  var _useState397 = useState(false),
+    _useState398 = _slicedToArray(_useState397, 2),
+    showCenterOrder = _useState398[0],
+    setShowCenterOrder = _useState398[1];
   var formCfg = useSetting(pv.formKey || "picking_form_none", authToken);
   var formMap = useMemo(function () {
     return pickFormMapOf(pv, formCfg);
@@ -33914,14 +33980,14 @@ function EmartPickingView(_ref246) {
   var emInfo = useMemo(function () {
     return emInfoRaw || {};
   }, [emInfoRaw]);
-  var _useState397 = useState(false),
-    _useState398 = _slicedToArray(_useState397, 2),
-    showOrderSet = _useState398[0],
-    setShowOrderSet = _useState398[1];
   var _useState399 = useState(false),
     _useState400 = _slicedToArray(_useState399, 2),
-    zeroBusy = _useState400[0],
-    setZeroBusy = _useState400[1];
+    showOrderSet = _useState400[0],
+    setShowOrderSet = _useState400[1];
+  var _useState401 = useState(false),
+    _useState402 = _slicedToArray(_useState401, 2),
+    zeroBusy = _useState402[0],
+    setZeroBusy = _useState402[1];
   var dateOptions = useMemo(function () {
     return Array.from(new Set(emartOrders.map(function (o) {
       return o.createdAt;
@@ -33929,62 +33995,62 @@ function EmartPickingView(_ref246) {
       return a < b ? 1 : -1;
     });
   }, [emartOrders]);
-  var _useState401 = useState(null),
-    _useState402 = _slicedToArray(_useState401, 2),
-    selectedDate = _useState402[0],
-    setSelectedDate = _useState402[1];
-  var activeDate = selectedDate && dateOptions.includes(selectedDate) ? selectedDate : dateOptions[0] || null;
   var _useState403 = useState(null),
     _useState404 = _slicedToArray(_useState403, 2),
-    tplInfo = _useState404[0],
-    setTplInfo = _useState404[1];
-  var _useState405 = useState(""),
+    selectedDate = _useState404[0],
+    setSelectedDate = _useState404[1];
+  var activeDate = selectedDate && dateOptions.includes(selectedDate) ? selectedDate : dateOptions[0] || null;
+  var _useState405 = useState(null),
     _useState406 = _slicedToArray(_useState405, 2),
-    tplErr = _useState406[0],
-    setTplErr = _useState406[1];
-  var _useState407 = useState("all"),
+    tplInfo = _useState406[0],
+    setTplInfo = _useState406[1];
+  var _useState407 = useState(""),
     _useState408 = _slicedToArray(_useState407, 2),
-    vendorFilter = _useState408[0],
-    setVendorFilter = _useState408[1];
-  var _useState409 = useState(""),
+    tplErr = _useState408[0],
+    setTplErr = _useState408[1];
+  var _useState409 = useState("all"),
     _useState410 = _slicedToArray(_useState409, 2),
-    searchQuery = _useState410[0],
-    setSearchQuery = _useState410[1];
-  var _useState411 = useState(null),
+    vendorFilter = _useState410[0],
+    setVendorFilter = _useState410[1];
+  var _useState411 = useState(""),
     _useState412 = _slicedToArray(_useState411, 2),
-    selectedName = _useState412[0],
-    setSelectedName = _useState412[1];
-  var _useState413 = useState(false),
+    searchQuery = _useState412[0],
+    setSearchQuery = _useState412[1];
+  var _useState413 = useState(null),
     _useState414 = _slicedToArray(_useState413, 2),
-    exporting = _useState414[0],
-    setExporting = _useState414[1];
-  var _useState415 = useState(null),
+    selectedName = _useState414[0],
+    setSelectedName = _useState414[1];
+  var _useState415 = useState(false),
     _useState416 = _slicedToArray(_useState415, 2),
-    report = _useState416[0],
-    setReport = _useState416[1];
-  var _useState417 = useState(""),
+    exporting = _useState416[0],
+    setExporting = _useState416[1];
+  var _useState417 = useState(null),
     _useState418 = _slicedToArray(_useState417, 2),
-    err = _useState418[0],
-    setErr = _useState418[1];
-  var _useState419 = useState(null),
+    report = _useState418[0],
+    setReport = _useState418[1];
+  var _useState419 = useState(""),
     _useState420 = _slicedToArray(_useState419, 2),
-    customTpl = _useState420[0],
-    setCustomTpl = _useState420[1];
-  var tplRef = useRef(null);
+    err = _useState420[0],
+    setErr = _useState420[1];
   var _useState421 = useState(null),
     _useState422 = _slicedToArray(_useState421, 2),
-    verify = _useState422[0],
-    setVerify = _useState422[1];
-  var _useState423 = useState(false),
+    customTpl = _useState422[0],
+    setCustomTpl = _useState422[1];
+  var tplRef = useRef(null);
+  var _useState423 = useState(null),
     _useState424 = _slicedToArray(_useState423, 2),
-    verifyOpen = _useState424[0],
-    setVerifyOpen = _useState424[1];
+    verify = _useState424[0],
+    setVerify = _useState424[1];
+  var _useState425 = useState(false),
+    _useState426 = _slicedToArray(_useState425, 2),
+    verifyOpen = _useState426[0],
+    setVerifyOpen = _useState426[1];
   var knownEm = useSetting(pv.knownKey, authToken);
   var pickCfg = useSetting(pv.pick.pickKey, authToken);
-  var _useState425 = useState(null),
-    _useState426 = _slicedToArray(_useState425, 2),
-    setFor = _useState426[0],
-    setSetFor = _useState426[1];
+  var _useState427 = useState(null),
+    _useState428 = _slicedToArray(_useState427, 2),
+    setFor = _useState428[0],
+    setSetFor = _useState428[1];
   var sheetKeyOf = function sheetKeyOf(name, tp) {
     return tp ? tp.sheet : "new:" + name;
   };
@@ -35780,10 +35846,10 @@ function pickFormMapOf(cfg, saved) {
   }));
 }
 function useSettingsTick(keys) {
-  var _useState427 = useState(0),
-    _useState428 = _slicedToArray(_useState427, 2),
-    t = _useState428[0],
-    setT = _useState428[1];
+  var _useState429 = useState(0),
+    _useState430 = _slicedToArray(_useState429, 2),
+    t = _useState430[0],
+    setT = _useState430[1];
   var sig = keys.join("|");
   useEffect(function () {
     var sub = function sub() {
@@ -35804,10 +35870,10 @@ function useSettingsTick(keys) {
 }
 function useSetting(key, authToken) {
   var _SETTING_CACHE$key;
-  var _useState429 = useState((_SETTING_CACHE$key = SETTING_CACHE[key]) !== null && _SETTING_CACHE$key !== void 0 ? _SETTING_CACHE$key : null),
-    _useState430 = _slicedToArray(_useState429, 2),
-    value = _useState430[0],
-    setValue = _useState430[1];
+  var _useState431 = useState((_SETTING_CACHE$key = SETTING_CACHE[key]) !== null && _SETTING_CACHE$key !== void 0 ? _SETTING_CACHE$key : null),
+    _useState432 = _slicedToArray(_useState431, 2),
+    value = _useState432[0],
+    setValue = _useState432[1];
   useEffect(function () {
     var sub = function sub(v) {
       return setValue(v);
@@ -37020,10 +37086,10 @@ function PickVerifyModal(_ref279) {
     label = _ref279.label,
     onClose = _ref279.onClose,
     onDownloadAnyway = _ref279.onDownloadAnyway;
-  var _useState431 = useState(false),
-    _useState432 = _slicedToArray(_useState431, 2),
-    showFixed = _useState432[0],
-    setShowFixed = _useState432[1];
+  var _useState433 = useState(false),
+    _useState434 = _slicedToArray(_useState433, 2),
+    showFixed = _useState434[0],
+    setShowFixed = _useState434[1];
   if (!result) return null;
   var sec = function sec(color, bg, title, list) {
     return list.length > 0 && React.createElement("div", {
@@ -37287,18 +37353,18 @@ function NewProductAlert(_ref285) {
     authToken = _ref285.authToken;
   var key = "known_products_".concat(channel);
   var saved = useSetting(key, authToken);
-  var _useState433 = useState(key in SETTING_CACHE),
-    _useState434 = _slicedToArray(_useState433, 2),
-    loaded = _useState434[0],
-    setLoaded = _useState434[1];
-  var _useState435 = useState({}),
+  var _useState435 = useState(key in SETTING_CACHE),
     _useState436 = _slicedToArray(_useState435, 2),
-    snoozed = _useState436[0],
-    setSnoozed = _useState436[1];
-  var _useState437 = useState(false),
+    loaded = _useState436[0],
+    setLoaded = _useState436[1];
+  var _useState437 = useState({}),
     _useState438 = _slicedToArray(_useState437, 2),
-    busy = _useState438[0],
-    setBusy = _useState438[1];
+    snoozed = _useState438[0],
+    setSnoozed = _useState438[1];
+  var _useState439 = useState(false),
+    _useState440 = _slicedToArray(_useState439, 2),
+    busy = _useState440[0],
+    setBusy = _useState440[1];
   useEffect(function () {
     if (loaded) return;
     var t = setInterval(function () {
@@ -37553,26 +37619,26 @@ function InactiveOrderAlert(_ref287) {
     onRestore = _ref287.onRestore;
   var key = "inactive_order_ack_".concat(channel);
   var saved = useSetting(key, authToken);
-  var _useState439 = useState({}),
-    _useState440 = _slicedToArray(_useState439, 2),
-    snoozed = _useState440[0],
-    setSnoozed = _useState440[1];
-  var _useState441 = useState(false),
+  var _useState441 = useState({}),
     _useState442 = _slicedToArray(_useState441, 2),
-    busy = _useState442[0],
-    setBusy = _useState442[1];
+    snoozed = _useState442[0],
+    setSnoozed = _useState442[1];
   var _useState443 = useState(false),
     _useState444 = _slicedToArray(_useState443, 2),
-    agree = _useState444[0],
-    setAgree = _useState444[1];
-  var _useState445 = useState(""),
+    busy = _useState444[0],
+    setBusy = _useState444[1];
+  var _useState445 = useState(false),
     _useState446 = _slicedToArray(_useState445, 2),
-    done = _useState446[0],
-    setDone = _useState446[1];
-  var _useState447 = useState(false),
+    agree = _useState446[0],
+    setAgree = _useState446[1];
+  var _useState447 = useState(""),
     _useState448 = _slicedToArray(_useState447, 2),
-    needCheck = _useState448[0],
-    setNeedCheck = _useState448[1];
+    done = _useState448[0],
+    setDone = _useState448[1];
+  var _useState449 = useState(false),
+    _useState450 = _slicedToArray(_useState449, 2),
+    needCheck = _useState450[0],
+    setNeedCheck = _useState450[1];
   var found = useMemo(function () {
     if (!activeDate || !items || !items.length) return [];
     var ack = saved && saved.d && saved.d[activeDate] || {};
@@ -38526,14 +38592,14 @@ function UploadReportModal(_ref292) {
   var report = _ref292.report,
     onClose = _ref292.onClose;
   var problem = report.counts.warn + report.counts["new"] + report.counts.none;
-  var _useState449 = useState(problem > 0),
-    _useState450 = _slicedToArray(_useState449, 2),
-    onlyIssue = _useState450[0],
-    setOnlyIssue = _useState450[1];
-  var _useState451 = useState(""),
+  var _useState451 = useState(problem > 0),
     _useState452 = _slicedToArray(_useState451, 2),
-    q = _useState452[0],
-    setQ = _useState452[1];
+    onlyIssue = _useState452[0],
+    setOnlyIssue = _useState452[1];
+  var _useState453 = useState(""),
+    _useState454 = _slicedToArray(_useState453, 2),
+    q = _useState454[0],
+    setQ = _useState454[1];
   var list = report.items.filter(function (i) {
     return (!onlyIssue || i.st !== "ok") && (!q.trim() || i.name.includes(q.trim()) || i.sup.includes(q.trim()));
   });
@@ -38758,34 +38824,34 @@ function BrandOrderSettingsModal(_ref293) {
     onClose = _ref293.onClose;
   var key = brandSettingKey("picking_order", brand);
   var saved = useSetting(key, authToken);
-  var _useState453 = useState(null),
-    _useState454 = _slicedToArray(_useState453, 2),
-    draft = _useState454[0],
-    setDraft = _useState454[1];
-  var _useState455 = useState(false),
+  var _useState455 = useState(null),
     _useState456 = _slicedToArray(_useState455, 2),
-    dirty = _useState456[0],
-    setDirty = _useState456[1];
+    draft = _useState456[0],
+    setDraft = _useState456[1];
   var _useState457 = useState(false),
     _useState458 = _slicedToArray(_useState457, 2),
-    busy = _useState458[0],
-    setBusy = _useState458[1];
-  var _useState459 = useState(""),
+    dirty = _useState458[0],
+    setDirty = _useState458[1];
+  var _useState459 = useState(false),
     _useState460 = _slicedToArray(_useState459, 2),
-    msg = _useState460[0],
-    setMsg = _useState460[1];
-  var _useState461 = useState(null),
+    busy = _useState460[0],
+    setBusy = _useState460[1];
+  var _useState461 = useState(""),
     _useState462 = _slicedToArray(_useState461, 2),
-    selSup = _useState462[0],
-    setSelSup = _useState462[1];
-  var _useState463 = useState(""),
+    msg = _useState462[0],
+    setMsg = _useState462[1];
+  var _useState463 = useState(null),
     _useState464 = _slicedToArray(_useState463, 2),
-    newSup = _useState464[0],
-    setNewSup = _useState464[1];
+    selSup = _useState464[0],
+    setSelSup = _useState464[1];
   var _useState465 = useState(""),
     _useState466 = _slicedToArray(_useState465, 2),
-    newProd = _useState466[0],
-    setNewProd = _useState466[1];
+    newSup = _useState466[0],
+    setNewSup = _useState466[1];
+  var _useState467 = useState(""),
+    _useState468 = _slicedToArray(_useState467, 2),
+    newProd = _useState468[0],
+    setNewProd = _useState468[1];
   useEffect(function () {
     if (!dirty) setDraft({
       suppliers: saved && saved.suppliers || null,
@@ -39258,19 +39324,19 @@ function BrandInvoiceSettingsModal(_ref295) {
   var saved = useSetting(key, authToken);
   var savedSup = saved && saved.suppliers || {};
   var hiddenCfg = brandHiddenOf(saved);
-  var _useState467 = useState([]),
-    _useState468 = _slicedToArray(_useState467, 2),
-    extraSup = _useState468[0],
-    setExtraSup = _useState468[1];
+  var _useState469 = useState([]),
+    _useState470 = _slicedToArray(_useState469, 2),
+    extraSup = _useState470[0],
+    setExtraSup = _useState470[1];
   var supplierKeys = Array.from(new Set([].concat(_toConsumableArray(detected.map(function (d) {
     return d.key;
   })), _toConsumableArray(Object.keys(savedSup)), _toConsumableArray(extraSup)))).filter(function (k) {
     return !hiddenCfg.suppliers.includes(k);
   });
-  var _useState469 = useState(null),
-    _useState470 = _slicedToArray(_useState469, 2),
-    selKey = _useState470[0],
-    setSelKey = _useState470[1];
+  var _useState471 = useState(null),
+    _useState472 = _slicedToArray(_useState471, 2),
+    selKey = _useState472[0],
+    setSelKey = _useState472[1];
   var cur = selKey && supplierKeys.includes(selKey) ? selKey : supplierKeys[0] || null;
   var det = detected.find(function (d) {
     return d.key === cur;
@@ -39279,38 +39345,38 @@ function BrandInvoiceSettingsModal(_ref295) {
     centers: [],
     info: {}
   };
-  var _useState471 = useState("info"),
-    _useState472 = _slicedToArray(_useState471, 2),
-    tab = _useState472[0],
-    setTab = _useState472[1];
-  var _useState473 = useState(null),
+  var _useState473 = useState("info"),
     _useState474 = _slicedToArray(_useState473, 2),
-    form = _useState474[0],
-    setForm = _useState474[1];
-  var _useState475 = useState(false),
+    tab = _useState474[0],
+    setTab = _useState474[1];
+  var _useState475 = useState(null),
     _useState476 = _slicedToArray(_useState475, 2),
-    dirty = _useState476[0],
-    setDirty = _useState476[1];
+    form = _useState476[0],
+    setForm = _useState476[1];
   var _useState477 = useState(false),
     _useState478 = _slicedToArray(_useState477, 2),
-    busy = _useState478[0],
-    setBusy = _useState478[1];
-  var _useState479 = useState(""),
+    dirty = _useState478[0],
+    setDirty = _useState478[1];
+  var _useState479 = useState(false),
     _useState480 = _slicedToArray(_useState479, 2),
-    msg = _useState480[0],
-    setMsg = _useState480[1];
+    busy = _useState480[0],
+    setBusy = _useState480[1];
   var _useState481 = useState(""),
     _useState482 = _slicedToArray(_useState481, 2),
-    q = _useState482[0],
-    setQ = _useState482[1];
+    msg = _useState482[0],
+    setMsg = _useState482[1];
   var _useState483 = useState(""),
     _useState484 = _slicedToArray(_useState483, 2),
-    newSup = _useState484[0],
-    setNewSup = _useState484[1];
+    q = _useState484[0],
+    setQ = _useState484[1];
   var _useState485 = useState(""),
     _useState486 = _slicedToArray(_useState485, 2),
-    newCenter = _useState486[0],
-    setNewCenter = _useState486[1];
+    newSup = _useState486[0],
+    setNewSup = _useState486[1];
+  var _useState487 = useState(""),
+    _useState488 = _slicedToArray(_useState487, 2),
+    newCenter = _useState488[0],
+    setNewCenter = _useState488[1];
   useEffect(function () {
     if (!cur) return setForm(null);
     var s = savedSup[cur] || {};
@@ -40069,10 +40135,10 @@ function emartDetected(emartOrders, tplInfo) {
   });
 }
 function useEmartTplInfo() {
-  var _useState487 = useState(null),
-    _useState488 = _slicedToArray(_useState487, 2),
-    info = _useState488[0],
-    setInfo = _useState488[1];
+  var _useState489 = useState(null),
+    _useState490 = _slicedToArray(_useState489, 2),
+    info = _useState490[0],
+    setInfo = _useState490[1];
   useEffect(function () {
     getEmartTemplateInfo().then(setInfo)["catch"](function () {});
   }, []);
@@ -40135,10 +40201,10 @@ function BrandOrderSettingsButton(_ref301) {
   var ch = _ref301.ch,
     authToken = _ref301.authToken,
     detected = _ref301.detected;
-  var _useState489 = useState(false),
-    _useState490 = _slicedToArray(_useState489, 2),
-    open = _useState490[0],
-    setOpen = _useState490[1];
+  var _useState491 = useState(false),
+    _useState492 = _slicedToArray(_useState491, 2),
+    open = _useState492[0],
+    setOpen = _useState492[1];
   return React.createElement(React.Fragment, null, React.createElement("button", {
     className: "no-print",
     onClick: function onClick() {
@@ -40162,14 +40228,14 @@ function BrandInvoiceSettingsButton(_ref302) {
   var ch = _ref302.ch,
     authToken = _ref302.authToken,
     detected = _ref302.detected;
-  var _useState491 = useState(false),
-    _useState492 = _slicedToArray(_useState491, 2),
-    open = _useState492[0],
-    setOpen = _useState492[1];
   var _useState493 = useState(false),
     _useState494 = _slicedToArray(_useState493, 2),
-    addOpen = _useState494[0],
-    setAddOpen = _useState494[1];
+    open = _useState494[0],
+    setOpen = _useState494[1];
+  var _useState495 = useState(false),
+    _useState496 = _slicedToArray(_useState495, 2),
+    addOpen = _useState496[0],
+    setAddOpen = _useState496[1];
   return React.createElement(React.Fragment, null, React.createElement(SupplierAddButton, {
     onClick: function onClick() {
       return setAddOpen(true);
@@ -40553,28 +40619,28 @@ function ExcelMoreColorsDialog(_ref303) {
     onOk = _ref303.onOk,
     onClose = _ref303.onClose;
   var start = value && /^[0-9A-F]{6}$/i.test(value) ? value.toUpperCase() : "FFFFFF";
-  var _useState495 = useState("standard"),
-    _useState496 = _slicedToArray(_useState495, 2),
-    tab = _useState496[0],
-    setTab = _useState496[1];
-  var _useState497 = useState(start),
+  var _useState497 = useState("standard"),
     _useState498 = _slicedToArray(_useState497, 2),
-    hex = _useState498[0],
-    setHex = _useState498[1];
-  var _useState499 = useState("RGB"),
+    tab = _useState498[0],
+    setTab = _useState498[1];
+  var _useState499 = useState(start),
     _useState500 = _slicedToArray(_useState499, 2),
-    model = _useState500[0],
-    setModel = _useState500[1];
-  var _useState501 = useState("#" + start),
+    hex = _useState500[0],
+    setHex = _useState500[1];
+  var _useState501 = useState("RGB"),
     _useState502 = _slicedToArray(_useState501, 2),
-    hexText = _useState502[0],
-    setHexText = _useState502[1];
-  var _useState503 = useState(function () {
+    model = _useState502[0],
+    setModel = _useState502[1];
+  var _useState503 = useState("#" + start),
+    _useState504 = _slicedToArray(_useState503, 2),
+    hexText = _useState504[0],
+    setHexText = _useState504[1];
+  var _useState505 = useState(function () {
       return rgbToHsl255.apply(void 0, _toConsumableArray(hexToRgb(start)));
     }),
-    _useState504 = _slicedToArray(_useState503, 2),
-    hsl = _useState504[0],
-    setHsl = _useState504[1];
+    _useState506 = _slicedToArray(_useState505, 2),
+    hsl = _useState506[0],
+    setHsl = _useState506[1];
   var setFromHex = function setFromHex(h) {
     setHex(h);
     setHexText("#" + h);
@@ -40933,14 +40999,14 @@ function ExcelMoreColorsDialog(_ref303) {
 function ExcelColorPicker(_ref304) {
   var value = _ref304.value,
     onChange = _ref304.onChange;
-  var _useState505 = useState(false),
-    _useState506 = _slicedToArray(_useState505, 2),
-    open = _useState506[0],
-    setOpen = _useState506[1];
   var _useState507 = useState(false),
     _useState508 = _slicedToArray(_useState507, 2),
-    more = _useState508[0],
-    setMore = _useState508[1];
+    open = _useState508[0],
+    setOpen = _useState508[1];
+  var _useState509 = useState(false),
+    _useState510 = _slicedToArray(_useState509, 2),
+    more = _useState510[0],
+    setMore = _useState510[1];
   var ref = useRef(null);
   useEffect(function () {
     if (!open) return;
@@ -41123,26 +41189,26 @@ function SheetColorModal(_ref305) {
     onClose = _ref305.onClose;
   var saved = useSetting("sheet_colors", authToken);
   var def = SHEET_COLOR_KINDS[kind];
-  var _useState509 = useState(null),
-    _useState510 = _slicedToArray(_useState509, 2),
-    draft = _useState510[0],
-    setDraft = _useState510[1];
-  var _useState511 = useState(false),
+  var _useState511 = useState(null),
     _useState512 = _slicedToArray(_useState511, 2),
-    dirty = _useState512[0],
-    setDirty = _useState512[1];
+    draft = _useState512[0],
+    setDraft = _useState512[1];
   var _useState513 = useState(false),
     _useState514 = _slicedToArray(_useState513, 2),
-    busy = _useState514[0],
-    setBusy = _useState514[1];
-  var _useState515 = useState(""),
+    dirty = _useState514[0],
+    setDirty = _useState514[1];
+  var _useState515 = useState(false),
     _useState516 = _slicedToArray(_useState515, 2),
-    msg = _useState516[0],
-    setMsg = _useState516[1];
+    busy = _useState516[0],
+    setBusy = _useState516[1];
   var _useState517 = useState(""),
     _useState518 = _slicedToArray(_useState517, 2),
-    q = _useState518[0],
-    setQ = _useState518[1];
+    msg = _useState518[0],
+    setMsg = _useState518[1];
+  var _useState519 = useState(""),
+    _useState520 = _slicedToArray(_useState519, 2),
+    q = _useState520[0],
+    setQ = _useState520[1];
   useEffect(function () {
     if (dirty) return;
     var cur = (saved || {})[kind] || {};
@@ -41404,10 +41470,10 @@ function SheetColorButton(_ref306) {
   var kind = _ref306.kind,
     suppliers = _ref306.suppliers,
     authToken = _ref306.authToken;
-  var _useState519 = useState(false),
-    _useState520 = _slicedToArray(_useState519, 2),
-    open = _useState520[0],
-    setOpen = _useState520[1];
+  var _useState521 = useState(false),
+    _useState522 = _slicedToArray(_useState521, 2),
+    open = _useState522[0],
+    setOpen = _useState522[1];
   useSetting("sheet_colors", authToken);
   return React.createElement(React.Fragment, null, React.createElement("button", {
     className: "no-print",
@@ -41598,28 +41664,28 @@ function ProductInfoCenter(_ref309) {
     authToken = _ref309.authToken,
     productInfo = _ref309.productInfo,
     onSaved = _ref309.onSaved;
-  var _useState521 = useState("gs"),
-    _useState522 = _slicedToArray(_useState521, 2),
-    channel = _useState522[0],
-    setChannel = _useState522[1];
+  var _useState523 = useState("gs"),
+    _useState524 = _slicedToArray(_useState523, 2),
+    channel = _useState524[0],
+    setChannel = _useState524[1];
   var exMapPI = excludedMapOf(useSetting(EXCLUDED_ITEMS_KEY, authToken));
   var tplInfo = useEmartTplInfo();
-  var _useState523 = useState(SEVEN_TPL_SYNC),
-    _useState524 = _slicedToArray(_useState523, 2),
-    sevenTplC = _useState524[0],
-    setSevenTpl = _useState524[1];
-  var _useState525 = useState(SEVEN_FROZEN_TPL_SYNC),
+  var _useState525 = useState(SEVEN_TPL_SYNC),
     _useState526 = _slicedToArray(_useState525, 2),
-    sevenFrzTpl = _useState526[0],
-    setSevenFrzTpl = _useState526[1];
-  var _useState527 = useState(BGF_TPL_SYNC),
+    sevenTplC = _useState526[0],
+    setSevenTpl = _useState526[1];
+  var _useState527 = useState(SEVEN_FROZEN_TPL_SYNC),
     _useState528 = _slicedToArray(_useState527, 2),
-    bgfTpl = _useState528[0],
-    setBgfTpl = _useState528[1];
-  var _useState529 = useState(BGF_FROZEN_TPL_SYNC),
+    sevenFrzTpl = _useState528[0],
+    setSevenFrzTpl = _useState528[1];
+  var _useState529 = useState(BGF_TPL_SYNC),
     _useState530 = _slicedToArray(_useState529, 2),
-    bgfFrzTpl = _useState530[0],
-    setBgfFrzTpl = _useState530[1];
+    bgfTpl = _useState530[0],
+    setBgfTpl = _useState530[1];
+  var _useState531 = useState(BGF_FROZEN_TPL_SYNC),
+    _useState532 = _slicedToArray(_useState531, 2),
+    bgfFrzTpl = _useState532[0],
+    setBgfFrzTpl = _useState532[1];
   useEffect(function () {
     if (channel === "bgf" && !bgfTpl) getBgfTemplateInfo(false).then(setBgfTpl)["catch"](function () {});
     if (channel === "bgffrozen" && !bgfFrzTpl) getBgfTemplateInfo(true).then(setBgfFrzTpl)["catch"](function () {});
@@ -41820,38 +41886,38 @@ function OwnBrandModal(_ref312) {
     productInfo = _ref312.productInfo,
     onSaved = _ref312.onSaved,
     onClose = _ref312.onClose;
-  var _useState531 = useState({}),
-    _useState532 = _slicedToArray(_useState531, 2),
-    draft = _useState532[0],
-    setDraft = _useState532[1];
-  var _useState533 = useState(new Set()),
+  var _useState533 = useState({}),
     _useState534 = _slicedToArray(_useState533, 2),
-    checked = _useState534[0],
-    setChecked = _useState534[1];
-  var _useState535 = useState(""),
+    draft = _useState534[0],
+    setDraft = _useState534[1];
+  var _useState535 = useState(new Set()),
     _useState536 = _slicedToArray(_useState535, 2),
-    q = _useState536[0],
-    setQ = _useState536[1];
-  var _useState537 = useState("all"),
+    checked = _useState536[0],
+    setChecked = _useState536[1];
+  var _useState537 = useState(""),
     _useState538 = _slicedToArray(_useState537, 2),
-    supplier = _useState538[0],
-    setSupplier = _useState538[1];
+    q = _useState538[0],
+    setQ = _useState538[1];
   var _useState539 = useState("all"),
     _useState540 = _slicedToArray(_useState539, 2),
-    brandF = _useState540[0],
-    setBrandF = _useState540[1];
-  var _useState541 = useState("GS"),
+    supplier = _useState540[0],
+    setSupplier = _useState540[1];
+  var _useState541 = useState("all"),
     _useState542 = _slicedToArray(_useState541, 2),
-    bulk = _useState542[0],
-    setBulk = _useState542[1];
-  var _useState543 = useState(false),
+    brandF = _useState542[0],
+    setBrandF = _useState542[1];
+  var _useState543 = useState("GS"),
     _useState544 = _slicedToArray(_useState543, 2),
-    busy = _useState544[0],
-    setBusy = _useState544[1];
-  var _useState545 = useState(""),
+    bulk = _useState544[0],
+    setBulk = _useState544[1];
+  var _useState545 = useState(false),
     _useState546 = _slicedToArray(_useState545, 2),
-    msg = _useState546[0],
-    setMsg = _useState546[1];
+    busy = _useState546[0],
+    setBusy = _useState546[1];
+  var _useState547 = useState(""),
+    _useState548 = _slicedToArray(_useState547, 2),
+    msg = _useState548[0],
+    setMsg = _useState548[1];
   var base = useMemo(function () {
     return _toConsumableArray(rows).sort(function (a, b) {
       return String(a.supplier).localeCompare(String(b.supplier), "ko") || a.name.localeCompare(b.name, "ko");
@@ -42164,10 +42230,10 @@ function BrandProductInfoView(_ref313) {
     onSaved = _ref313.onSaved;
   var key = brandSettingKey("product_info", brand);
   var info = useSetting(key, authToken) || {};
-  var _useState547 = useState(false),
-    _useState548 = _slicedToArray(_useState547, 2),
-    showBrand = _useState548[0],
-    setShowBrand = _useState548[1];
+  var _useState549 = useState(false),
+    _useState550 = _slicedToArray(_useState549, 2),
+    showBrand = _useState550[0],
+    setShowBrand = _useState550[1];
   var brandOfRow = function brandOfRow(r) {
     return r.fromGs ? productBrandOf(r.name) : info[r.name] && info[r.name].brand || brand;
   };
@@ -42175,42 +42241,42 @@ function BrandProductInfoView(_ref313) {
     return brandOfRow(r) === brand;
   });
   var otherCount = allRowsIn.length - rows.length;
-  var _useState549 = useState(""),
-    _useState550 = _slicedToArray(_useState549, 2),
-    q = _useState550[0],
-    setQ = _useState550[1];
-  var _useState551 = useState("all"),
+  var _useState551 = useState(""),
     _useState552 = _slicedToArray(_useState551, 2),
-    supplier = _useState552[0],
-    setSupplier = _useState552[1];
-  var _useState553 = useState(false),
+    q = _useState552[0],
+    setQ = _useState552[1];
+  var _useState553 = useState("all"),
     _useState554 = _slicedToArray(_useState553, 2),
-    showDeleted = _useState554[0],
-    setShowDeleted = _useState554[1];
-  var _useState555 = useState(null),
+    supplier = _useState554[0],
+    setSupplier = _useState554[1];
+  var _useState555 = useState(false),
     _useState556 = _slicedToArray(_useState555, 2),
-    editing = _useState556[0],
-    setEditing = _useState556[1];
+    showDeleted = _useState556[0],
+    setShowDeleted = _useState556[1];
   var _useState557 = useState(null),
     _useState558 = _slicedToArray(_useState557, 2),
-    busy = _useState558[0],
-    setBusy = _useState558[1];
-  var _useState559 = useState(""),
+    editing = _useState558[0],
+    setEditing = _useState558[1];
+  var _useState559 = useState(null),
     _useState560 = _slicedToArray(_useState559, 2),
-    msg = _useState560[0],
-    setMsg = _useState560[1];
+    busy = _useState560[0],
+    setBusy = _useState560[1];
+  var _useState561 = useState(""),
+    _useState562 = _slicedToArray(_useState561, 2),
+    msg = _useState562[0],
+    setMsg = _useState562[1];
   var zpv = TPL_PICK_CFG_OF()[brand] || null;
   var zcfg = zpv ? zpv.pick || zpv : null;
   var zPick = useSetting(zcfg ? zcfg.pickKey : "tpl_pick_none", authToken);
   var zOrder = useSetting(zcfg ? zcfg.orderKey : "picking_order_none", authToken);
-  var _useState561 = useState(null),
-    _useState562 = _slicedToArray(_useState561, 2),
-    zTpl = _useState562[0],
-    setZTpl = _useState562[1];
   var _useState563 = useState(null),
     _useState564 = _slicedToArray(_useState563, 2),
-    zeroFor = _useState564[0],
-    setZeroFor = _useState564[1];
+    zTpl = _useState564[0],
+    setZTpl = _useState564[1];
+  var _useState565 = useState(null),
+    _useState566 = _slicedToArray(_useState565, 2),
+    zeroFor = _useState566[0],
+    setZeroFor = _useState566[1];
   useEffect(function () {
     if (zpv && zpv.loadInfo) zpv.loadInfo().then(setZTpl)["catch"](function () {
       return setZTpl({
@@ -42779,22 +42845,22 @@ function BrandProductInfoModal(_ref315) {
     onZero = _ref315.onZero,
     zeroOff = _ref315.zeroOff;
   var ov = row.ov || {};
-  var _useState565 = useState(ov.displayName || ""),
-    _useState566 = _slicedToArray(_useState565, 2),
-    displayName = _useState566[0],
-    setDisplayName = _useState566[1];
-  var _useState567 = useState((_ov$packQty = ov.packQty) !== null && _ov$packQty !== void 0 ? _ov$packQty : ""),
+  var _useState567 = useState(ov.displayName || ""),
     _useState568 = _slicedToArray(_useState567, 2),
-    packQty = _useState568[0],
-    setPackQty = _useState568[1];
-  var _useState569 = useState((_ov$expiryDays = ov.expiryDays) !== null && _ov$expiryDays !== void 0 ? _ov$expiryDays : ""),
+    displayName = _useState568[0],
+    setDisplayName = _useState568[1];
+  var _useState569 = useState((_ov$packQty = ov.packQty) !== null && _ov$packQty !== void 0 ? _ov$packQty : ""),
     _useState570 = _slicedToArray(_useState569, 2),
-    expiryDays = _useState570[0],
-    setExpiryDays = _useState570[1];
-  var _useState571 = useState(""),
+    packQty = _useState570[0],
+    setPackQty = _useState570[1];
+  var _useState571 = useState((_ov$expiryDays = ov.expiryDays) !== null && _ov$expiryDays !== void 0 ? _ov$expiryDays : ""),
     _useState572 = _slicedToArray(_useState571, 2),
-    err = _useState572[0],
-    setErr = _useState572[1];
+    expiryDays = _useState572[0],
+    setExpiryDays = _useState572[1];
+  var _useState573 = useState(""),
+    _useState574 = _slicedToArray(_useState573, 2),
+    err = _useState574[0],
+    setErr = _useState574[1];
   function submit() {
     if (String(packQty).trim() !== "" && !(Number(packQty) > 0)) return setErr("입수는 1 이상의 숫자로 넣어주세요.");
     if (String(expiryDays).trim() !== "" && !Number.isFinite(Number(expiryDays))) return setErr("소비기한은 숫자(일수)로 넣어주세요.");
@@ -42980,14 +43046,14 @@ function GsDragList(_ref316) {
     onChange = _ref316.onChange,
     renderItem = _ref316.renderItem,
     highlight = _ref316.highlight;
-  var _useState573 = useState(null),
-    _useState574 = _slicedToArray(_useState573, 2),
-    dragCode = _useState574[0],
-    setDragCode = _useState574[1];
   var _useState575 = useState(null),
     _useState576 = _slicedToArray(_useState575, 2),
-    over = _useState576[0],
-    setOver = _useState576[1];
+    dragCode = _useState576[0],
+    setDragCode = _useState576[1];
+  var _useState577 = useState(null),
+    _useState578 = _slicedToArray(_useState577, 2),
+    over = _useState578[0],
+    setOver = _useState578[1];
   var drag = dragCode == null ? null : items.indexOf(dragCode);
   var move = function move(from, to) {
     if (from == null || to == null || from === to) return;
@@ -43114,12 +43180,12 @@ function GsCenterSettingsModal(_ref318) {
     return gsCenterResolve(GS_CENTER_CFG);
   }, []);
   var D = gsCenterDefaults();
-  var _useState577 = useState(function () {
+  var _useState579 = useState(function () {
       return JSON.parse(JSON.stringify(GS_CENTER_CFG && GS_CENTER_CFG.centers || {}));
     }),
-    _useState578 = _slicedToArray(_useState577, 2),
-    centers = _useState578[0],
-    setCenters = _useState578[1];
+    _useState580 = _slicedToArray(_useState579, 2),
+    centers = _useState580[0],
+    setCenters = _useState580[1];
   var toItems = function toItems(rows) {
     return [].concat(_toConsumableArray(rows.filter(function (r) {
       return r.zone === "A";
@@ -43131,7 +43197,7 @@ function GsCenterSettingsModal(_ref318) {
       return r.code;
     })));
   };
-  var _useState579 = useState(function () {
+  var _useState581 = useState(function () {
       return {
         pick1: toItems(R0.pick1),
         pick2: toItems(R0.pick2),
@@ -43141,10 +43207,10 @@ function GsCenterSettingsModal(_ref318) {
         pivot: _toConsumableArray(R0.pivot)
       };
     }),
-    _useState580 = _slicedToArray(_useState579, 2),
-    lists = _useState580[0],
-    setLists = _useState580[1];
-  var _useState581 = useState(function () {
+    _useState582 = _slicedToArray(_useState581, 2),
+    lists = _useState582[0],
+    setLists = _useState582[1];
+  var _useState583 = useState(function () {
       return {
         pick1: R0.pick1.filter(function (r) {
           return r.checkpoint;
@@ -43159,9 +43225,9 @@ function GsCenterSettingsModal(_ref318) {
         dangchak: R0.dangchakCp
       };
     }),
-    _useState582 = _slicedToArray(_useState581, 2),
-    cps = _useState582[0],
-    setCps = _useState582[1];
+    _useState584 = _slicedToArray(_useState583, 2),
+    cps = _useState584[0],
+    setCps = _useState584[1];
   var dkCps = Array.isArray(cps.dangchak) ? cps.dangchak : cps.pick1.filter(function (c) {
     return lists.dangchak.includes(c);
   });
@@ -43178,42 +43244,42 @@ function GsCenterSettingsModal(_ref318) {
       }) : [].concat(_toConsumableArray(cur), [c])));
     });
   };
-  var _useState583 = useState(initial && initial.tab || "info"),
-    _useState584 = _slicedToArray(_useState583, 2),
-    tab = _useState584[0],
-    setTab = _useState584[1];
-  var _useState585 = useState(function () {
+  var _useState585 = useState(initial && initial.tab || "info"),
+    _useState586 = _slicedToArray(_useState585, 2),
+    tab = _useState586[0],
+    setTab = _useState586[1];
+  var _useState587 = useState(function () {
       return MY_LISTS.some(function (L) {
         return L.key === (initial && initial.listKey);
       }) ? initial.listKey : MY_LISTS[0].key;
     }),
-    _useState586 = _slicedToArray(_useState585, 2),
-    listKey = _useState586[0],
-    setListKey = _useState586[1];
-  var _useState587 = useState(null),
     _useState588 = _slicedToArray(_useState587, 2),
-    editCode = _useState588[0],
-    setEditCode = _useState588[1];
+    listKey = _useState588[0],
+    setListKey = _useState588[1];
   var _useState589 = useState(null),
     _useState590 = _slicedToArray(_useState589, 2),
-    form = _useState590[0],
-    setForm = _useState590[1];
-  var _useState591 = useState([]),
+    editCode = _useState590[0],
+    setEditCode = _useState590[1];
+  var _useState591 = useState(null),
     _useState592 = _slicedToArray(_useState591, 2),
-    newCodes = _useState592[0],
-    setNewCodes = _useState592[1];
-  var _useState593 = useState({}),
+    form = _useState592[0],
+    setForm = _useState592[1];
+  var _useState593 = useState([]),
     _useState594 = _slicedToArray(_useState593, 2),
-    invAdd = _useState594[0],
-    setInvAdd = _useState594[1];
-  var _useState595 = useState(false),
+    newCodes = _useState594[0],
+    setNewCodes = _useState594[1];
+  var _useState595 = useState({}),
     _useState596 = _slicedToArray(_useState595, 2),
-    busy = _useState596[0],
-    setBusy = _useState596[1];
-  var _useState597 = useState(""),
+    invAdd = _useState596[0],
+    setInvAdd = _useState596[1];
+  var _useState597 = useState(false),
     _useState598 = _slicedToArray(_useState597, 2),
-    msg = _useState598[0],
-    setMsg = _useState598[1];
+    busy = _useState598[0],
+    setBusy = _useState598[1];
+  var _useState599 = useState(""),
+    _useState600 = _slicedToArray(_useState599, 2),
+    msg = _useState600[0],
+    setMsg = _useState600[1];
   var unknown = useMemo(function () {
     return gsUnknownCenters(orders).filter(function (u) {
       return !centers[u.code];
@@ -44638,10 +44704,10 @@ function TplCenterSettingsModal(_ref329) {
   var coKey = pickCfg && pickCfg.centerOrderKey;
   var savedCC = useSetting(key || "tpl_centers_none", authToken);
   var savedCO = useSetting(coKey || "center_order_none", authToken);
-  var _useState599 = useState(null),
-    _useState600 = _slicedToArray(_useState599, 2),
-    tplInfo = _useState600[0],
-    setTplInfo = _useState600[1];
+  var _useState601 = useState(null),
+    _useState602 = _slicedToArray(_useState601, 2),
+    tplInfo = _useState602[0],
+    setTplInfo = _useState602[1];
   useEffect(function () {
     if (!pickCfg || !pickCfg.loadInfo) return;
     pickCfg.loadInfo().then(setTplInfo)["catch"](function () {
@@ -44789,14 +44855,14 @@ function TplCenterSettingsModal(_ref329) {
     });
     return m;
   }, [invInfo]);
-  var _useState601 = useState(null),
-    _useState602 = _slicedToArray(_useState601, 2),
-    centers = _useState602[0],
-    setCenters = _useState602[1];
   var _useState603 = useState(null),
     _useState604 = _slicedToArray(_useState603, 2),
-    list = _useState604[0],
-    setList = _useState604[1];
+    centers = _useState604[0],
+    setCenters = _useState604[1];
+  var _useState605 = useState(null),
+    _useState606 = _slicedToArray(_useState605, 2),
+    list = _useState606[0],
+    setList = _useState606[1];
   var offKey = isPick ? "removedPick" : "removedInv";
   var C = centers || savedCC && savedCC.centers || {};
   var isOff = function isOff(l) {
@@ -44826,38 +44892,38 @@ function TplCenterSettingsModal(_ref329) {
   var removedList = Object.keys(C).filter(function (l) {
     return isOff(l);
   });
-  var _useState605 = useState(null),
-    _useState606 = _slicedToArray(_useState605, 2),
-    form = _useState606[0],
-    setForm = _useState606[1];
   var _useState607 = useState(null),
     _useState608 = _slicedToArray(_useState607, 2),
-    edit = _useState608[0],
-    setEdit = _useState608[1];
-  var _useState609 = useState("list"),
+    form = _useState608[0],
+    setForm = _useState608[1];
+  var _useState609 = useState(null),
     _useState610 = _slicedToArray(_useState609, 2),
-    tab = _useState610[0],
-    setTab = _useState610[1];
-  var _useState611 = useState(false),
+    edit = _useState610[0],
+    setEdit = _useState610[1];
+  var _useState611 = useState("list"),
     _useState612 = _slicedToArray(_useState611, 2),
-    busy = _useState612[0],
-    setBusy = _useState612[1];
-  var _useState613 = useState(""),
+    tab = _useState612[0],
+    setTab = _useState612[1];
+  var _useState613 = useState(false),
     _useState614 = _slicedToArray(_useState613, 2),
-    msg = _useState614[0],
-    setMsg = _useState614[1];
-  var _useState615 = useState([]),
+    busy = _useState614[0],
+    setBusy = _useState614[1];
+  var _useState615 = useState(""),
     _useState616 = _slicedToArray(_useState615, 2),
-    newOnes = _useState616[0],
-    setNewOnes = _useState616[1];
-  var _useState617 = useState(false),
+    msg = _useState616[0],
+    setMsg = _useState616[1];
+  var _useState617 = useState([]),
     _useState618 = _slicedToArray(_useState617, 2),
-    showOne = _useState618[0],
-    setShowOne = _useState618[1];
+    newOnes = _useState618[0],
+    setNewOnes = _useState618[1];
   var _useState619 = useState(false),
     _useState620 = _slicedToArray(_useState619, 2),
-    orderTouched = _useState620[0],
-    setOrderTouched = _useState620[1];
+    showOne = _useState620[0],
+    setShowOne = _useState620[1];
+  var _useState621 = useState(false),
+    _useState622 = _slicedToArray(_useState621, 2),
+    orderTouched = _useState622[0],
+    setOrderTouched = _useState622[1];
   var setC = function setC(l, patch) {
     return setCenters(function (c) {
       return _objectSpread(_objectSpread({}, c || savedCC && savedCC.centers || {}), {}, _defineProperty({}, l, _objectSpread(_objectSpread({}, (c || savedCC && savedCC.centers || {})[l] || {}), patch)));
@@ -46139,22 +46205,22 @@ function PickingEditHub(_ref333) {
     onOpenCenters = _ref333.onOpenCenters,
     _ref333$chOrders = _ref333.chOrders,
     chOrders = _ref333$chOrders === void 0 ? {} : _ref333$chOrders;
-  var _useState621 = useState("GS"),
-    _useState622 = _slicedToArray(_useState621, 2),
-    brand = _useState622[0],
-    setBrand = _useState622[1];
-  var _useState623 = useState("gs"),
+  var _useState623 = useState("GS"),
     _useState624 = _slicedToArray(_useState623, 2),
-    partKey = _useState624[0],
-    setPartKey = _useState624[1];
-  var _useState625 = useState(false),
+    brand = _useState624[0],
+    setBrand = _useState624[1];
+  var _useState625 = useState("gs"),
     _useState626 = _slicedToArray(_useState625, 2),
-    showForm = _useState626[0],
-    setShowForm = _useState626[1];
+    partKey = _useState626[0],
+    setPartKey = _useState626[1];
   var _useState627 = useState(false),
     _useState628 = _slicedToArray(_useState627, 2),
-    showCtr = _useState628[0],
-    setShowCtr = _useState628[1];
+    showForm = _useState628[0],
+    setShowForm = _useState628[1];
+  var _useState629 = useState(false),
+    _useState630 = _slicedToArray(_useState629, 2),
+    showCtr = _useState630[0],
+    setShowCtr = _useState630[1];
   var ch = PICK_FORM_CHANNELS.find(function (c) {
     return c.brand === brand;
   }) || PICK_FORM_CHANNELS[0];
@@ -46483,22 +46549,22 @@ function PickProductForms(_ref338) {
     names = _ref338.names,
     authToken = _ref338.authToken;
   var pmap = saved && saved.products || {};
-  var _useState629 = useState(null),
-    _useState630 = _slicedToArray(_useState629, 2),
-    sel = _useState630[0],
-    setSel = _useState630[1];
   var _useState631 = useState(null),
     _useState632 = _slicedToArray(_useState631, 2),
-    choice = _useState632[0],
-    setChoice = _useState632[1];
-  var _useState633 = useState(false),
+    sel = _useState632[0],
+    setSel = _useState632[1];
+  var _useState633 = useState(null),
     _useState634 = _slicedToArray(_useState633, 2),
-    busy = _useState634[0],
-    setBusy = _useState634[1];
-  var _useState635 = useState(""),
+    choice = _useState634[0],
+    setChoice = _useState634[1];
+  var _useState635 = useState(false),
     _useState636 = _slicedToArray(_useState635, 2),
-    msg = _useState636[0],
-    setMsg = _useState636[1];
+    busy = _useState636[0],
+    setBusy = _useState636[1];
+  var _useState637 = useState(""),
+    _useState638 = _slicedToArray(_useState637, 2),
+    msg = _useState638[0],
+    setMsg = _useState638[1];
   var list = Array.from(new Set([].concat(_toConsumableArray(names), _toConsumableArray(Object.keys(pmap).filter(function (n) {
     return names.includes(n);
   }))))).sort(function (a, b) {
@@ -46679,38 +46745,38 @@ function PickFormModal(_ref339) {
     onClose = _ref339.onClose;
   var cfg = part.cfg ? part.cfg() : null;
   var saved = useSetting(cfg ? cfg.formKey : "picking_form_none", authToken);
-  var _useState637 = useState(null),
-    _useState638 = _slicedToArray(_useState637, 2),
-    tpl = _useState638[0],
-    setTpl = _useState638[1];
-  var _useState639 = useState(""),
+  var _useState639 = useState(null),
     _useState640 = _slicedToArray(_useState639, 2),
-    err = _useState640[0],
-    setErr = _useState640[1];
-  var _useState641 = useState(null),
+    tpl = _useState640[0],
+    setTpl = _useState640[1];
+  var _useState641 = useState(""),
     _useState642 = _slicedToArray(_useState641, 2),
-    sel = _useState642[0],
-    setSel = _useState642[1];
+    err = _useState642[0],
+    setErr = _useState642[1];
   var _useState643 = useState(null),
     _useState644 = _slicedToArray(_useState643, 2),
-    choice = _useState644[0],
-    setChoice = _useState644[1];
-  var _useState645 = useState([]),
+    sel = _useState644[0],
+    setSel = _useState644[1];
+  var _useState645 = useState(null),
     _useState646 = _slicedToArray(_useState645, 2),
-    extra = _useState646[0],
-    setExtra = _useState646[1];
-  var _useState647 = useState(""),
+    choice = _useState646[0],
+    setChoice = _useState646[1];
+  var _useState647 = useState([]),
     _useState648 = _slicedToArray(_useState647, 2),
-    addName = _useState648[0],
-    setAddName = _useState648[1];
-  var _useState649 = useState(false),
+    extra = _useState648[0],
+    setExtra = _useState648[1];
+  var _useState649 = useState(""),
     _useState650 = _slicedToArray(_useState649, 2),
-    saving = _useState650[0],
-    setSaving = _useState650[1];
-  var _useState651 = useState(""),
+    addName = _useState650[0],
+    setAddName = _useState650[1];
+  var _useState651 = useState(false),
     _useState652 = _slicedToArray(_useState651, 2),
-    msg = _useState652[0],
-    setMsg = _useState652[1];
+    saving = _useState652[0],
+    setSaving = _useState652[1];
+  var _useState653 = useState(""),
+    _useState654 = _slicedToArray(_useState653, 2),
+    msg = _useState654[0],
+    setMsg = _useState654[1];
   useEffect(function () {
     if (!cfg) return;
     cfg.loadInfo().then(setTpl)["catch"](function (e) {
@@ -47045,10 +47111,10 @@ function PickingEditPage(_ref340) {
     headerAction = _ref340.headerAction,
     authToken = _ref340.authToken,
     onProductInfoSaved = _ref340.onProductInfoSaved;
-  var _useState653 = useState(null),
-    _useState654 = _slicedToArray(_useState653, 2),
-    setSku = _useState654[0],
-    setSetSku = _useState654[1];
+  var _useState655 = useState(null),
+    _useState656 = _slicedToArray(_useState655, 2),
+    setSku = _useState656[0],
+    setSetSku = _useState656[1];
   var dateOptions = useMemo(function () {
     return Array.from(new Set(orders.map(function (o) {
       return o.createdAt;
@@ -47056,32 +47122,32 @@ function PickingEditPage(_ref340) {
       return a < b ? 1 : -1;
     });
   }, [orders]);
-  var _useState655 = useState(null),
-    _useState656 = _slicedToArray(_useState655, 2),
-    selDate = _useState656[0],
-    setSelDate = _useState656[1];
+  var _useState657 = useState(null),
+    _useState658 = _slicedToArray(_useState657, 2),
+    selDate = _useState658[0],
+    setSelDate = _useState658[1];
   var activeDate = selDate && dateOptions.includes(selDate) ? selDate : dateOptions[0] || null;
   var products = useMemo(function () {
     return buildProductsForDate(orders, activeDate).filter(function (p) {
       return !isGsPickHidden(p);
     });
   }, [orders, activeDate, productInfo, orderCfg]);
-  var _useState657 = useState("all"),
-    _useState658 = _slicedToArray(_useState657, 2),
-    supFilter = _useState658[0],
-    setSupFilter = _useState658[1];
-  var _useState659 = useState(""),
+  var _useState659 = useState("all"),
     _useState660 = _slicedToArray(_useState659, 2),
-    q = _useState660[0],
-    setQ = _useState660[1];
-  var _useState661 = useState(null),
+    supFilter = _useState660[0],
+    setSupFilter = _useState660[1];
+  var _useState661 = useState(""),
     _useState662 = _slicedToArray(_useState661, 2),
-    busyKey = _useState662[0],
-    setBusyKey = _useState662[1];
+    q = _useState662[0],
+    setQ = _useState662[1];
   var _useState663 = useState(null),
     _useState664 = _slicedToArray(_useState663, 2),
-    open = _useState664[0],
-    setOpen = _useState664[1];
+    busyKey = _useState664[0],
+    setBusyKey = _useState664[1];
+  var _useState665 = useState(null),
+    _useState666 = _slicedToArray(_useState665, 2),
+    open = _useState666[0],
+    setOpen = _useState666[1];
   var groups = useMemo(function () {
     var m = new Map();
     products.forEach(function (p) {
@@ -47576,10 +47642,10 @@ function Allocation(_ref343) {
 function Replenishment(_ref344) {
   var items = _ref344.items,
     onToggle = _ref344.onToggle;
-  var _useState665 = useState("전체"),
-    _useState666 = _slicedToArray(_useState665, 2),
-    zone = _useState666[0],
-    setZone = _useState666[1];
+  var _useState667 = useState("전체"),
+    _useState668 = _slicedToArray(_useState667, 2),
+    zone = _useState668[0],
+    setZone = _useState668[1];
   var targets = items.filter(function (i) {
     return (zone === "전체" || i.tempZone === zone) && i.qty < i.safety;
   });
@@ -47669,10 +47735,10 @@ function PickingList(_ref345) {
     onConfirm = _ref345.onConfirm,
     onCancelConfirm = _ref345.onCancelConfirm,
     onReallocate = _ref345.onReallocate;
-  var _useState667 = useState(null),
-    _useState668 = _slicedToArray(_useState667, 2),
-    selectedId = _useState668[0],
-    setSelectedId = _useState668[1];
+  var _useState669 = useState(null),
+    _useState670 = _slicedToArray(_useState669, 2),
+    selectedId = _useState670[0],
+    setSelectedId = _useState670[1];
   var relevant = orders.filter(function (o) {
     return o.status === "ALLOCATED" || o.status === "PICK_CONFIRMED";
   });
@@ -51446,14 +51512,14 @@ function PickingProductSettingModal(_ref354) {
     onSaved = _ref354.onSaved,
     onClose = _ref354.onClose;
   var name = product.name;
-  var _useState669 = useState(false),
-    _useState670 = _slicedToArray(_useState669, 2),
-    busy = _useState670[0],
-    setBusy = _useState670[1];
-  var _useState671 = useState(""),
+  var _useState671 = useState(false),
     _useState672 = _slicedToArray(_useState671, 2),
-    msg = _useState672[0],
-    setMsg = _useState672[1];
+    busy = _useState672[0],
+    setBusy = _useState672[1];
+  var _useState673 = useState(""),
+    _useState674 = _slicedToArray(_useState673, 2),
+    msg = _useState674[0],
+    setMsg = _useState674[1];
   var dk = getDangchakInfo(name);
   var rows = product.regionRows;
   var baseDk = getDangchakInfoBase(name);
@@ -51508,12 +51574,12 @@ function PickingProductSettingModal(_ref354) {
       return e;
     }, "".concat(p, "\uD3B8\uC73C\uB85C \uC815\uD588\uC5B4\uC694. \uD53C\uD0B9\uC9C0\xB7\uBA85\uC138\uC11C\xB7\uC77C\uBCC4 \uC9D1\uACC4\uC5D0 \uBC14\uB85C \uBC18\uC601\uB3FC\uC694."));
   };
-  var _useState673 = useState(function () {
+  var _useState675 = useState(function () {
       return new Set(regionsNow);
     }),
-    _useState674 = _slicedToArray(_useState673, 2),
-    pick = _useState674[0],
-    setPick = _useState674[1];
+    _useState676 = _slicedToArray(_useState675, 2),
+    pick = _useState676[0],
+    setPick = _useState676[1];
   useEffect(function () {
     return setPick(new Set(regionsNow));
   }, [regionsNow.join()]);
@@ -52655,39 +52721,39 @@ function PickingOrderSettings(_ref358) {
     embedded = _ref358.embedded,
     initialDate = _ref358.initialDate,
     onDirtyChange = _ref358.onDirtyChange;
-  var _useState675 = useState(function () {
+  var _useState677 = useState(function () {
       return {
         suppliers: config.suppliers,
         products: _objectSpread({}, config.products)
       };
     }),
-    _useState676 = _slicedToArray(_useState675, 2),
-    draft = _useState676[0],
-    setDraft = _useState676[1];
-  var baseSigRef = useRef(PICKING_ORDER_STATUS.loaded ? PICKING_ORDER_STATUS.sig : null);
-  var _useState677 = useState(false),
     _useState678 = _slicedToArray(_useState677, 2),
-    dirty = _useState678[0],
-    setDirty = _useState678[1];
+    draft = _useState678[0],
+    setDraft = _useState678[1];
+  var baseSigRef = useRef(PICKING_ORDER_STATUS.loaded ? PICKING_ORDER_STATUS.sig : null);
   var _useState679 = useState(false),
     _useState680 = _slicedToArray(_useState679, 2),
-    busy = _useState680[0],
-    setBusy = _useState680[1];
-  var _useState681 = useState(""),
+    dirty = _useState680[0],
+    setDirty = _useState680[1];
+  var _useState681 = useState(false),
     _useState682 = _slicedToArray(_useState681, 2),
-    msg = _useState682[0],
-    setMsg = _useState682[1];
-  var _useState683 = useState(initialDate || null),
+    busy = _useState682[0],
+    setBusy = _useState682[1];
+  var _useState683 = useState(""),
     _useState684 = _slicedToArray(_useState683, 2),
-    selDate = _useState684[0],
-    setSelDate = _useState684[1];
+    msg = _useState684[0],
+    setMsg = _useState684[1];
+  var _useState685 = useState(initialDate || null),
+    _useState686 = _slicedToArray(_useState685, 2),
+    selDate = _useState686[0],
+    setSelDate = _useState686[1];
   useEffect(function () {
     if (onDirtyChange) onDirtyChange(dirty);
   }, [dirty]);
-  var _useState685 = useState(null),
-    _useState686 = _slicedToArray(_useState685, 2),
-    selSupplier = _useState686[0],
-    setSelSupplier = _useState686[1];
+  var _useState687 = useState(null),
+    _useState688 = _slicedToArray(_useState687, 2),
+    selSupplier = _useState688[0],
+    setSelSupplier = _useState688[1];
   useEffect(function () {
     setDraft({
       suppliers: config.suppliers,
@@ -53382,50 +53448,50 @@ function PickingInspection(_ref362) {
     onOrderCfgSaved = _ref362.onOrderCfgSaved,
     onProductInfoSaved = _ref362.onProductInfoSaved,
     onDeleteSupplier = _ref362.onDeleteSupplier;
-  var _useState687 = useState(false),
-    _useState688 = _slicedToArray(_useState687, 2),
-    supDelBusy = _useState688[0],
-    setSupDelBusy = _useState688[1];
-  var _useState689 = useState(null),
+  var _useState689 = useState(false),
     _useState690 = _slicedToArray(_useState689, 2),
-    selectedSku = _useState690[0],
-    setSelectedSku = _useState690[1];
-  var _useState691 = useState(false),
+    supDelBusy = _useState690[0],
+    setSupDelBusy = _useState690[1];
+  var _useState691 = useState(null),
     _useState692 = _slicedToArray(_useState691, 2),
-    pickSetOpen = _useState692[0],
-    setPickSetOpen = _useState692[1];
+    selectedSku = _useState692[0],
+    setSelectedSku = _useState692[1];
   var _useState693 = useState(false),
     _useState694 = _slicedToArray(_useState693, 2),
-    showOrderSet = _useState694[0],
-    setShowOrderSet = _useState694[1];
+    pickSetOpen = _useState694[0],
+    setPickSetOpen = _useState694[1];
   var _useState695 = useState(false),
     _useState696 = _slicedToArray(_useState695, 2),
-    exporting = _useState696[0],
-    setExporting = _useState696[1];
-  var _useState697 = useState(null),
+    showOrderSet = _useState696[0],
+    setShowOrderSet = _useState696[1];
+  var _useState697 = useState(false),
     _useState698 = _slicedToArray(_useState697, 2),
-    printMode = _useState698[0],
-    setPrintMode = _useState698[1];
-  var _useState699 = useState("all"),
+    exporting = _useState698[0],
+    setExporting = _useState698[1];
+  var _useState699 = useState(null),
     _useState700 = _slicedToArray(_useState699, 2),
-    supplierFilter = _useState700[0],
-    setSupplierFilter = _useState700[1];
-  var _useState701 = useState(""),
+    printMode = _useState700[0],
+    setPrintMode = _useState700[1];
+  var _useState701 = useState("all"),
     _useState702 = _slicedToArray(_useState701, 2),
-    searchQuery = _useState702[0],
-    setSearchQuery = _useState702[1];
-  var _useState703 = useState(null),
+    supplierFilter = _useState702[0],
+    setSupplierFilter = _useState702[1];
+  var _useState703 = useState(""),
     _useState704 = _slicedToArray(_useState703, 2),
-    verify = _useState704[0],
-    setVerify = _useState704[1];
+    searchQuery = _useState704[0],
+    setSearchQuery = _useState704[1];
+  var _useState705 = useState(null),
+    _useState706 = _slicedToArray(_useState705, 2),
+    verify = _useState706[0],
+    setVerify = _useState706[1];
   var knownGs = useSetting("known_products_gs", authToken);
   var gsFirstSeen = useMemo(function () {
     return emartFirstSeenMap(orders, knownGs, "gs");
   }, [orders, knownGs]);
-  var _useState705 = useState(false),
-    _useState706 = _slicedToArray(_useState705, 2),
-    verifyOpen = _useState706[0],
-    setVerifyOpen = _useState706[1];
+  var _useState707 = useState(false),
+    _useState708 = _slicedToArray(_useState707, 2),
+    verifyOpen = _useState708[0],
+    setVerifyOpen = _useState708[1];
   useEffect(function () {
     if (!printMode) return;
     document.body.classList.add("portal-printing");
@@ -53451,10 +53517,10 @@ function PickingInspection(_ref362) {
       return a < b ? 1 : -1;
     });
   }, [orders]);
-  var _useState707 = useState(null),
-    _useState708 = _slicedToArray(_useState707, 2),
-    selectedDate = _useState708[0],
-    setSelectedDate = _useState708[1];
+  var _useState709 = useState(null),
+    _useState710 = _slicedToArray(_useState709, 2),
+    selectedDate = _useState710[0],
+    setSelectedDate = _useState710[1];
   var activeDate = selectedDate && dateOptions.includes(selectedDate) ? selectedDate : dateOptions[0] || null;
   var allDayProducts = useMemo(function () {
     return withZeroFixedProducts(orders, activeDate, buildProductsForDate(orders, activeDate));
@@ -54125,26 +54191,26 @@ function SupplierAddModal(_ref368) {
     normalize = _ref368.normalize,
     onSave = _ref368.onSave,
     _onClose = _ref368.onClose;
-  var _useState709 = useState(""),
-    _useState710 = _slicedToArray(_useState709, 2),
-    name = _useState710[0],
-    setName = _useState710[1];
-  var _useState711 = useState(function () {
+  var _useState711 = useState(""),
+    _useState712 = _slicedToArray(_useState711, 2),
+    name = _useState712[0],
+    setName = _useState712[1];
+  var _useState713 = useState(function () {
       return Object.fromEntries(INV_INFO_FIELDS.map(function (f) {
         return [f.key, ""];
       }));
     }),
-    _useState712 = _slicedToArray(_useState711, 2),
-    info = _useState712[0],
-    setInfo = _useState712[1];
-  var _useState713 = useState(false),
     _useState714 = _slicedToArray(_useState713, 2),
-    busy = _useState714[0],
-    setBusy = _useState714[1];
-  var _useState715 = useState(""),
+    info = _useState714[0],
+    setInfo = _useState714[1];
+  var _useState715 = useState(false),
     _useState716 = _slicedToArray(_useState715, 2),
-    msg = _useState716[0],
-    setMsg = _useState716[1];
+    busy = _useState716[0],
+    setBusy = _useState716[1];
+  var _useState717 = useState(""),
+    _useState718 = _slicedToArray(_useState717, 2),
+    msg = _useState718[0],
+    setMsg = _useState718[1];
   var typed = normalize ? normalize(name.trim()) : name.trim();
   var resolved = resolveSupplierName(typed, knownKeys);
   var saveKey = resolved || typed;
@@ -54527,34 +54593,34 @@ function InvoiceSettingsModal(_ref371) {
   var suppliers = useMemo(function () {
     return invoiceSettingsSupplierList();
   }, []);
-  var _useState717 = useState(suppliers[0] ? suppliers[0].key : null),
-    _useState718 = _slicedToArray(_useState717, 2),
-    selKey = _useState718[0],
-    setSelKey = _useState718[1];
-  var _useState719 = useState("info"),
+  var _useState719 = useState(suppliers[0] ? suppliers[0].key : null),
     _useState720 = _slicedToArray(_useState719, 2),
-    tab = _useState720[0],
-    setTab = _useState720[1];
-  var _useState721 = useState(""),
+    selKey = _useState720[0],
+    setSelKey = _useState720[1];
+  var _useState721 = useState("info"),
     _useState722 = _slicedToArray(_useState721, 2),
-    q = _useState722[0],
-    setQ = _useState722[1];
-  var _useState723 = useState(null),
+    tab = _useState722[0],
+    setTab = _useState722[1];
+  var _useState723 = useState(""),
     _useState724 = _slicedToArray(_useState723, 2),
-    form = _useState724[0],
-    setForm = _useState724[1];
-  var _useState725 = useState(false),
+    q = _useState724[0],
+    setQ = _useState724[1];
+  var _useState725 = useState(null),
     _useState726 = _slicedToArray(_useState725, 2),
-    dirty = _useState726[0],
-    setDirty = _useState726[1];
+    form = _useState726[0],
+    setForm = _useState726[1];
   var _useState727 = useState(false),
     _useState728 = _slicedToArray(_useState727, 2),
-    busy = _useState728[0],
-    setBusy = _useState728[1];
-  var _useState729 = useState(""),
+    dirty = _useState728[0],
+    setDirty = _useState728[1];
+  var _useState729 = useState(false),
     _useState730 = _slicedToArray(_useState729, 2),
-    msg = _useState730[0],
-    setMsg = _useState730[1];
+    busy = _useState730[0],
+    setBusy = _useState730[1];
+  var _useState731 = useState(""),
+    _useState732 = _slicedToArray(_useState731, 2),
+    msg = _useState732[0],
+    setMsg = _useState732[1];
   var sel = suppliers.find(function (x) {
     return x.key === selKey;
   });
@@ -55624,18 +55690,18 @@ function InvoiceView(_ref377) {
     authToken = _ref377.authToken,
     onInvoiceSettingsSaved = _ref377.onInvoiceSettingsSaved,
     onOpenCenters = _ref377.onOpenCenters;
-  var _useState731 = useState(false),
-    _useState732 = _slicedToArray(_useState731, 2),
-    showInvSettings = _useState732[0],
-    setShowInvSettings = _useState732[1];
   var _useState733 = useState(false),
     _useState734 = _slicedToArray(_useState733, 2),
-    showSupAdd = _useState734[0],
-    setShowSupAdd = _useState734[1];
-  var _useState735 = useState(""),
+    showInvSettings = _useState734[0],
+    setShowInvSettings = _useState734[1];
+  var _useState735 = useState(false),
     _useState736 = _slicedToArray(_useState735, 2),
-    supAddMsg = _useState736[0],
-    setSupAddMsg = _useState736[1];
+    showSupAdd = _useState736[0],
+    setShowSupAdd = _useState736[1];
+  var _useState737 = useState(""),
+    _useState738 = _slicedToArray(_useState737, 2),
+    supAddMsg = _useState738[0],
+    setSupAddMsg = _useState738[1];
   var gsSupCandidates = useMemo(function () {
     if (!showSupAdd) return {
       list: [],
@@ -55668,14 +55734,14 @@ function InvoiceView(_ref377) {
       known: Array.from(known)
     };
   }, [showSupAdd, orders, invoiceSettings]);
-  var _useState737 = useState(""),
-    _useState738 = _slicedToArray(_useState737, 2),
-    query = _useState738[0],
-    setQuery = _useState738[1];
-  var _useState739 = useState(null),
+  var _useState739 = useState(""),
     _useState740 = _slicedToArray(_useState739, 2),
-    selectedId = _useState740[0],
-    setSelectedId = _useState740[1];
+    query = _useState740[0],
+    setQuery = _useState740[1];
+  var _useState741 = useState(null),
+    _useState742 = _slicedToArray(_useState741, 2),
+    selectedId = _useState742[0],
+    setSelectedId = _useState742[1];
   var invoiced = orders.filter(function (o) {
     return o.invoiceIssued;
   });
@@ -55693,10 +55759,10 @@ function InvoiceView(_ref377) {
       return a < b ? 1 : -1;
     });
   }, [orders]);
-  var _useState741 = useState(null),
-    _useState742 = _slicedToArray(_useState741, 2),
-    invoiceDate = _useState742[0],
-    setInvoiceDate = _useState742[1];
+  var _useState743 = useState(null),
+    _useState744 = _slicedToArray(_useState743, 2),
+    invoiceDate = _useState744[0],
+    setInvoiceDate = _useState744[1];
   var activeInvoiceDate = invoiceDate && dateOptions.includes(invoiceDate) ? invoiceDate : dateOptions[0] || null;
   var invoiceProducts = useMemo(function () {
     return buildProductsForDate(orders, activeInvoiceDate);
@@ -55711,19 +55777,19 @@ function InvoiceView(_ref377) {
       return supplierPriority(a) - supplierPriority(b);
     });
   }, [invoiceProducts]);
-  var _useState743 = useState(null),
-    _useState744 = _slicedToArray(_useState743, 2),
-    invoiceSupplier = _useState744[0],
-    setInvoiceSupplier = _useState744[1];
-  var activeInvoiceSupplier = invoiceSupplierOptions.includes(invoiceSupplier) ? invoiceSupplier : invoiceSupplierOptions[0] || null;
-  var _useState745 = useState(false),
+  var _useState745 = useState(null),
     _useState746 = _slicedToArray(_useState745, 2),
-    invoiceBusy = _useState746[0],
-    setInvoiceBusy = _useState746[1];
-  var _useState747 = useState(""),
+    invoiceSupplier = _useState746[0],
+    setInvoiceSupplier = _useState746[1];
+  var activeInvoiceSupplier = invoiceSupplierOptions.includes(invoiceSupplier) ? invoiceSupplier : invoiceSupplierOptions[0] || null;
+  var _useState747 = useState(false),
     _useState748 = _slicedToArray(_useState747, 2),
-    invoiceErr = _useState748[0],
-    setInvoiceErr = _useState748[1];
+    invoiceBusy = _useState748[0],
+    setInvoiceBusy = _useState748[1];
+  var _useState749 = useState(""),
+    _useState750 = _slicedToArray(_useState749, 2),
+    invoiceErr = _useState750[0],
+    setInvoiceErr = _useState750[1];
   var invoiceRegionsPart1 = useMemo(function () {
     return activeInvoiceSupplier ? buildInvoiceRegionsForSupplier(invoiceProducts, activeInvoiceSupplier, 1) : [];
   }, [invoiceProducts, activeInvoiceSupplier]);
@@ -55731,10 +55797,10 @@ function InvoiceView(_ref377) {
     return activeInvoiceSupplier ? buildInvoiceRegionsForSupplier(invoiceProducts, activeInvoiceSupplier, 2) : [];
   }, [invoiceProducts, activeInvoiceSupplier]);
   var invoiceRegionsTotal = invoiceRegionsPart1.length + invoiceRegionsPart2.length;
-  var _useState749 = useState(null),
-    _useState750 = _slicedToArray(_useState749, 2),
-    dcDate = _useState750[0],
-    setDcDate = _useState750[1];
+  var _useState751 = useState(null),
+    _useState752 = _slicedToArray(_useState751, 2),
+    dcDate = _useState752[0],
+    setDcDate = _useState752[1];
   var activeDcDate = dcDate && dateOptions.includes(dcDate) ? dcDate : dateOptions[0] || null;
   var dcProducts = useMemo(function () {
     return buildProductsForDate(orders, activeDcDate);
@@ -55750,10 +55816,10 @@ function InvoiceView(_ref377) {
       return v.regions.length > 0;
     });
   }, [dcProducts]);
-  var _useState751 = useState(null),
-    _useState752 = _slicedToArray(_useState751, 2),
-    dcVendor = _useState752[0],
-    setDcVendor = _useState752[1];
+  var _useState753 = useState(null),
+    _useState754 = _slicedToArray(_useState753, 2),
+    dcVendor = _useState754[0],
+    setDcVendor = _useState754[1];
   var activeDcVendor = dcVendorOptions.some(function (v) {
     return v.key === dcVendor;
   }) ? dcVendor : ((_dcVendorOptions$ = dcVendorOptions[0]) === null || _dcVendorOptions$ === void 0 ? void 0 : _dcVendorOptions$.key) || null;
@@ -55762,14 +55828,14 @@ function InvoiceView(_ref377) {
   }) || {
     regions: []
   }).regions;
-  var _useState753 = useState(false),
-    _useState754 = _slicedToArray(_useState753, 2),
-    dcBusy = _useState754[0],
-    setDcBusy = _useState754[1];
-  var _useState755 = useState(""),
+  var _useState755 = useState(false),
     _useState756 = _slicedToArray(_useState755, 2),
-    dcErr = _useState756[0],
-    setDcErr = _useState756[1];
+    dcBusy = _useState756[0],
+    setDcBusy = _useState756[1];
+  var _useState757 = useState(""),
+    _useState758 = _slicedToArray(_useState757, 2),
+    dcErr = _useState758[0],
+    setDcErr = _useState758[1];
   function handleGenerateDc() {
     return _handleGenerateDc.apply(this, arguments);
   }
@@ -55803,10 +55869,10 @@ function InvoiceView(_ref377) {
     }));
     return _handleGenerateDc.apply(this, arguments);
   }
-  var _useState757 = useState(null),
-    _useState758 = _slicedToArray(_useState757, 2),
-    dkDate = _useState758[0],
-    setDkDate = _useState758[1];
+  var _useState759 = useState(null),
+    _useState760 = _slicedToArray(_useState759, 2),
+    dkDate = _useState760[0],
+    setDkDate = _useState760[1];
   var activeDkDate = dkDate && dateOptions.includes(dkDate) ? dkDate : dateOptions[0] || null;
   var dkProducts = useMemo(function () {
     return buildProductsForDate(orders, activeDkDate);
@@ -55814,10 +55880,10 @@ function InvoiceView(_ref377) {
   var dkVendorOptions = useMemo(function () {
     return dangchakVendorOptions(dkProducts);
   }, [dkProducts]);
-  var _useState759 = useState(null),
-    _useState760 = _slicedToArray(_useState759, 2),
-    dkVendor = _useState760[0],
-    setDkVendor = _useState760[1];
+  var _useState761 = useState(null),
+    _useState762 = _slicedToArray(_useState761, 2),
+    dkVendor = _useState762[0],
+    setDkVendor = _useState762[1];
   var activeDkVendor = dkVendorOptions.some(function (v) {
     return v.key === dkVendor;
   }) ? dkVendor : ((_dkVendorOptions$ = dkVendorOptions[0]) === null || _dkVendorOptions$ === void 0 ? void 0 : _dkVendorOptions$.key) || null;
@@ -55826,14 +55892,14 @@ function InvoiceView(_ref377) {
   }) || {
     regions: []
   }).regions;
-  var _useState761 = useState(false),
-    _useState762 = _slicedToArray(_useState761, 2),
-    dkBusy = _useState762[0],
-    setDkBusy = _useState762[1];
-  var _useState763 = useState(""),
+  var _useState763 = useState(false),
     _useState764 = _slicedToArray(_useState763, 2),
-    dkErr = _useState764[0],
-    setDkErr = _useState764[1];
+    dkBusy = _useState764[0],
+    setDkBusy = _useState764[1];
+  var _useState765 = useState(""),
+    _useState766 = _slicedToArray(_useState765, 2),
+    dkErr = _useState766[0],
+    setDkErr = _useState766[1];
   function handleGenerateDk() {
     return _handleGenerateDk.apply(this, arguments);
   }
@@ -56483,18 +56549,18 @@ function Shipping(_ref381) {
     onShip = _ref381.onShip,
     onCancelShip = _ref381.onCancelShip,
     onConfirmPms = _ref381.onConfirmPms;
-  var _useState765 = useState("전체"),
-    _useState766 = _slicedToArray(_useState765, 2),
-    storeFilter = _useState766[0],
-    setStoreFilter = _useState766[1];
-  var _useState767 = useState({}),
+  var _useState767 = useState("전체"),
     _useState768 = _slicedToArray(_useState767, 2),
-    checked = _useState768[0],
-    setChecked = _useState768[1];
-  var _useState769 = useState(null),
+    storeFilter = _useState768[0],
+    setStoreFilter = _useState768[1];
+  var _useState769 = useState({}),
     _useState770 = _slicedToArray(_useState769, 2),
-    expanded = _useState770[0],
-    setExpanded = _useState770[1];
+    checked = _useState770[0],
+    setChecked = _useState770[1];
+  var _useState771 = useState(null),
+    _useState772 = _slicedToArray(_useState771, 2),
+    expanded = _useState772[0],
+    setExpanded = _useState772[1];
   var relevant = orders.filter(function (o) {
     return ["PICK_CONFIRMED", "SHIPPED", "DONE"].includes(o.status) && (storeFilter === "전체" || o.customer === storeFilter);
   });
@@ -56771,10 +56837,10 @@ function VehicleStoreMap(_ref384) {
     vehicles = _ref384.vehicles,
     onAddVehicle = _ref384.onAddVehicle,
     onMap = _ref384.onMap;
-  var _useState771 = useState(""),
-    _useState772 = _slicedToArray(_useState771, 2),
-    newVehicle = _useState772[0],
-    setNewVehicle = _useState772[1];
+  var _useState773 = useState(""),
+    _useState774 = _slicedToArray(_useState773, 2),
+    newVehicle = _useState774[0],
+    setNewVehicle = _useState774[1];
   return React.createElement("div", null, React.createElement(PageHeader, {
     title: "IX. \uCC28\uB7C9/\uB9E4\uC7A5 \uB9E4\uD551",
     sub: "\uBC30\uC1A1 \uCC28\uB7C9\uC744 \uB4F1\uB85D\uD558\uACE0 \uB9E4\uC7A5(\uAD00\uD560\uC13C\uD130)\uC5D0 \uB9E4\uD551\uD569\uB2C8\uB2E4"
@@ -57710,38 +57776,38 @@ function ProductBrandModal(_ref395) {
       return pickingSupplierPriority(a.supplier) - pickingSupplierPriority(b.supplier) || a.supplier.localeCompare(b.supplier, "ko") || a.name.localeCompare(b.name, "ko");
     });
   }, [orders, productInfo]);
-  var _useState773 = useState({}),
-    _useState774 = _slicedToArray(_useState773, 2),
-    draft = _useState774[0],
-    setDraft = _useState774[1];
-  var _useState775 = useState(new Set()),
+  var _useState775 = useState({}),
     _useState776 = _slicedToArray(_useState775, 2),
-    checked = _useState776[0],
-    setChecked = _useState776[1];
-  var _useState777 = useState(""),
+    draft = _useState776[0],
+    setDraft = _useState776[1];
+  var _useState777 = useState(new Set()),
     _useState778 = _slicedToArray(_useState777, 2),
-    q = _useState778[0],
-    setQ = _useState778[1];
-  var _useState779 = useState("all"),
+    checked = _useState778[0],
+    setChecked = _useState778[1];
+  var _useState779 = useState(""),
     _useState780 = _slicedToArray(_useState779, 2),
-    supplier = _useState780[0],
-    setSupplier = _useState780[1];
+    q = _useState780[0],
+    setQ = _useState780[1];
   var _useState781 = useState("all"),
     _useState782 = _slicedToArray(_useState781, 2),
-    brandF = _useState782[0],
-    setBrandF = _useState782[1];
-  var _useState783 = useState("GSSUPER"),
+    supplier = _useState782[0],
+    setSupplier = _useState782[1];
+  var _useState783 = useState("all"),
     _useState784 = _slicedToArray(_useState783, 2),
-    bulk = _useState784[0],
-    setBulk = _useState784[1];
-  var _useState785 = useState(false),
+    brandF = _useState784[0],
+    setBrandF = _useState784[1];
+  var _useState785 = useState("GSSUPER"),
     _useState786 = _slicedToArray(_useState785, 2),
-    busy = _useState786[0],
-    setBusy = _useState786[1];
-  var _useState787 = useState(""),
+    bulk = _useState786[0],
+    setBulk = _useState786[1];
+  var _useState787 = useState(false),
     _useState788 = _slicedToArray(_useState787, 2),
-    msg = _useState788[0],
-    setMsg = _useState788[1];
+    busy = _useState788[0],
+    setBusy = _useState788[1];
+  var _useState789 = useState(""),
+    _useState790 = _slicedToArray(_useState789, 2),
+    msg = _useState790[0],
+    setMsg = _useState790[1];
   var brandOf = function brandOf(n) {
     return draft[n] || productBrandOf(n);
   };
@@ -58002,38 +58068,38 @@ function ProductInfoPage(_ref396) {
     authToken = _ref396.authToken,
     productInfo = _ref396.productInfo,
     onSaved = _ref396.onSaved;
-  var _useState789 = useState(false),
-    _useState790 = _slicedToArray(_useState789, 2),
-    showBrand = _useState790[0],
-    setShowBrand = _useState790[1];
-  var _useState791 = useState(""),
+  var _useState791 = useState(false),
     _useState792 = _slicedToArray(_useState791, 2),
-    q = _useState792[0],
-    setQ = _useState792[1];
-  var _useState793 = useState("all"),
+    showBrand = _useState792[0],
+    setShowBrand = _useState792[1];
+  var _useState793 = useState(""),
     _useState794 = _slicedToArray(_useState793, 2),
-    supplier = _useState794[0],
-    setSupplier = _useState794[1];
-  var _useState795 = useState(false),
+    q = _useState794[0],
+    setQ = _useState794[1];
+  var _useState795 = useState("all"),
     _useState796 = _slicedToArray(_useState795, 2),
-    onlyChanged = _useState796[0],
-    setOnlyChanged = _useState796[1];
+    supplier = _useState796[0],
+    setSupplier = _useState796[1];
   var _useState797 = useState(false),
     _useState798 = _slicedToArray(_useState797, 2),
-    showDeleted = _useState798[0],
-    setShowDeleted = _useState798[1];
-  var _useState799 = useState(null),
+    onlyChanged = _useState798[0],
+    setOnlyChanged = _useState798[1];
+  var _useState799 = useState(false),
     _useState800 = _slicedToArray(_useState799, 2),
-    editing = _useState800[0],
-    setEditing = _useState800[1];
+    showDeleted = _useState800[0],
+    setShowDeleted = _useState800[1];
   var _useState801 = useState(null),
     _useState802 = _slicedToArray(_useState801, 2),
-    rowBusy = _useState802[0],
-    setRowBusy = _useState802[1];
-  var _useState803 = useState(""),
+    editing = _useState802[0],
+    setEditing = _useState802[1];
+  var _useState803 = useState(null),
     _useState804 = _slicedToArray(_useState803, 2),
-    pageMsg = _useState804[0],
-    setPageMsg = _useState804[1];
+    rowBusy = _useState804[0],
+    setRowBusy = _useState804[1];
+  var _useState805 = useState(""),
+    _useState806 = _slicedToArray(_useState805, 2),
+    pageMsg = _useState806[0],
+    setPageMsg = _useState806[1];
   function updateStatus(_x246, _x247, _x248) {
     return _updateStatus.apply(this, arguments);
   }
@@ -58538,7 +58604,7 @@ function ProductInfoModal(_ref397) {
   var effDk = getInvDangchakInfo(key);
   var effCat = piCategoryOf(effDc, effDk).cat;
   var defaultGroup = baseDk && baseDk.group || baseDc && baseDc.group.key || row.supplier || "";
-  var _useState805 = useState(function () {
+  var _useState807 = useState(function () {
       var _cur$packQty, _cur$expiryDays, _cur$displayName;
       return {
         packQty: (_cur$packQty = cur.packQty) !== null && _cur$packQty !== void 0 ? _cur$packQty : "",
@@ -58553,9 +58619,9 @@ function ProductInfoModal(_ref397) {
         unzeroRegions: Array.isArray(cur.unzeroRegions) ? cur.unzeroRegions : []
       };
     }),
-    _useState806 = _slicedToArray(_useState805, 2),
-    f = _useState806[0],
-    setF = _useState806[1];
+    _useState808 = _slicedToArray(_useState807, 2),
+    f = _useState808[0],
+    setF = _useState808[1];
   var sysZeroOf = function sysZeroOf(code) {
     return gsSysZeroOf(key, row.supplier, code);
   };
@@ -58576,14 +58642,14 @@ function ProductInfoModal(_ref397) {
       });
     });
   };
-  var _useState807 = useState(false),
-    _useState808 = _slicedToArray(_useState807, 2),
-    busy = _useState808[0],
-    setBusy = _useState808[1];
-  var _useState809 = useState(""),
+  var _useState809 = useState(false),
     _useState810 = _slicedToArray(_useState809, 2),
-    msg = _useState810[0],
-    setMsg = _useState810[1];
+    busy = _useState810[0],
+    setBusy = _useState810[1];
+  var _useState811 = useState(""),
+    _useState812 = _slicedToArray(_useState811, 2),
+    msg = _useState812[0],
+    setMsg = _useState812[1];
   var set = function set(k, v) {
     return setF(function (x) {
       return _objectSpread(_objectSpread({}, x), {}, _defineProperty({}, k, v));
@@ -58593,10 +58659,10 @@ function ProductInfoModal(_ref397) {
     return !d ? "-" : d.style === "full" ? "full" : "c:".concat(d.group, ":").concat(_toConsumableArray(d.regions || [d.region]).sort().join());
   };
   var pickSeparate = (cur.pickDangchak !== undefined || cur.dangchak !== undefined) && dkSig(getDangchakInfo(key)) !== dkSig(effDk);
-  var _useState811 = useState(!pickSeparate),
-    _useState812 = _slicedToArray(_useState811, 2),
-    syncPick = _useState812[0],
-    setSyncPick = _useState812[1];
+  var _useState813 = useState(!pickSeparate),
+    _useState814 = _slicedToArray(_useState813, 2),
+    syncPick = _useState814[0],
+    setSyncPick = _useState814[1];
   useEffect(function () {
     var onKey = function onKey(e) {
       return e.key === "Escape" && onClose();
@@ -59270,10 +59336,10 @@ function ProductMaster(_ref400) {
     onZeroLines = _ref400.onZeroLines;
   var excludedCfg = useSetting(EXCLUDED_ITEMS_KEY, authToken);
   var exMap = excludedMapOf(excludedCfg);
-  var _useState813 = useState(null),
-    _useState814 = _slicedToArray(_useState813, 2),
-    exBusy = _useState814[0],
-    setExBusy = _useState814[1];
+  var _useState815 = useState(null),
+    _useState816 = _slicedToArray(_useState815, 2),
+    exBusy = _useState816[0],
+    setExBusy = _useState816[1];
   var touched = useSetting("wms_item_touched", authToken) || {};
   var nowMs = Date.now();
   var touchedAt = function touchedAt(sku) {
@@ -59307,23 +59373,23 @@ function ProductMaster(_ref400) {
       return out;
     })["catch"](function () {});
   };
-  var _useState815 = useState(((_items$4 = items[0]) === null || _items$4 === void 0 ? void 0 : _items$4.sku) || null),
-    _useState816 = _slicedToArray(_useState815, 2),
-    selectedSku = _useState816[0],
-    setSelectedSku = _useState816[1];
-  var _useState817 = useState(""),
+  var _useState817 = useState(((_items$4 = items[0]) === null || _items$4 === void 0 ? void 0 : _items$4.sku) || null),
     _useState818 = _slicedToArray(_useState817, 2),
-    query = _useState818[0],
-    setQuery = _useState818[1];
-  var _useState819 = useState(null),
+    selectedSku = _useState818[0],
+    setSelectedSku = _useState818[1];
+  var _useState819 = useState(""),
     _useState820 = _slicedToArray(_useState819, 2),
-    form = _useState820[0],
-    setForm = _useState820[1];
-  var _useState821 = useState("edit"),
+    query = _useState820[0],
+    setQuery = _useState820[1];
+  var _useState821 = useState(null),
     _useState822 = _slicedToArray(_useState821, 2),
-    mode = _useState822[0],
-    setMode = _useState822[1];
-  var _useState823 = useState({
+    form = _useState822[0],
+    setForm = _useState822[1];
+  var _useState823 = useState("edit"),
+    _useState824 = _slicedToArray(_useState823, 2),
+    mode = _useState824[0],
+    setMode = _useState824[1];
+  var _useState825 = useState({
       sku: "",
       name: "",
       category: "",
@@ -59338,37 +59404,37 @@ function ProductMaster(_ref400) {
       safety: 0,
       brands: "GS"
     }),
-    _useState824 = _slicedToArray(_useState823, 2),
-    createForm = _useState824[0],
-    setCreateForm = _useState824[1];
-  var _useState825 = useState(""),
     _useState826 = _slicedToArray(_useState825, 2),
-    createErr = _useState826[0],
-    setCreateErr = _useState826[1];
-  var _useState827 = useState("all"),
+    createForm = _useState826[0],
+    setCreateForm = _useState826[1];
+  var _useState827 = useState(""),
     _useState828 = _slicedToArray(_useState827, 2),
-    brandFilter = _useState828[0],
-    setBrandFilter = _useState828[1];
+    createErr = _useState828[0],
+    setCreateErr = _useState828[1];
   var _useState829 = useState("all"),
     _useState830 = _slicedToArray(_useState829, 2),
-    tempFilter = _useState830[0],
-    setTempFilter = _useState830[1];
+    brandFilter = _useState830[0],
+    setBrandFilter = _useState830[1];
+  var _useState831 = useState("all"),
+    _useState832 = _slicedToArray(_useState831, 2),
+    tempFilter = _useState832[0],
+    setTempFilter = _useState832[1];
   var PI_BRANDS = ["GSFROZEN", "GSSUPER", "EMART", "EMARTFROZEN", "SEVEN", "SEVENFROZEN", "BGF", "BGFFROZEN"];
   var piInfos = PI_BRANDS.map(function (b) {
     return useSetting(brandSettingKey("product_info", b), authToken);
   });
-  var _useState831 = useState(false),
-    _useState832 = _slicedToArray(_useState831, 2),
-    showDelItems = _useState832[0],
-    setShowDelItems = _useState832[1];
   var _useState833 = useState(false),
     _useState834 = _slicedToArray(_useState833, 2),
-    fixBusy = _useState834[0],
-    setFixBusy = _useState834[1];
-  var _useState835 = useState(""),
+    showDelItems = _useState834[0],
+    setShowDelItems = _useState834[1];
+  var _useState835 = useState(false),
     _useState836 = _slicedToArray(_useState835, 2),
-    fixMsg = _useState836[0],
-    setFixMsg = _useState836[1];
+    fixBusy = _useState836[0],
+    setFixBusy = _useState836[1];
+  var _useState837 = useState(""),
+    _useState838 = _slicedToArray(_useState837, 2),
+    fixMsg = _useState838[0],
+    setFixMsg = _useState838[1];
   function fixGsBrands() {
     return _fixGsBrands.apply(this, arguments);
   }
@@ -59516,14 +59582,14 @@ function ProductMaster(_ref400) {
   var selected = items.find(function (i) {
     return i.sku === selectedSku;
   }) || null;
-  var _useState837 = useState(false),
-    _useState838 = _slicedToArray(_useState837, 2),
-    pxBusy = _useState838[0],
-    setPxBusy = _useState838[1];
-  var _useState839 = useState(""),
+  var _useState839 = useState(false),
     _useState840 = _slicedToArray(_useState839, 2),
-    pxMsg = _useState840[0],
-    setPxMsg = _useState840[1];
+    pxBusy = _useState840[0],
+    setPxBusy = _useState840[1];
+  var _useState841 = useState(""),
+    _useState842 = _slicedToArray(_useState841, 2),
+    pxMsg = _useState842[0],
+    setPxMsg = _useState842[1];
   var isGoneBrand = function isGoneBrand(i, b) {
     if (isExcludedLine(exMap, b, i.sku, i.name)) return true;
     if (b === "GS") return !!(productInfoOf(i.name) || {}).discontinued;
@@ -60607,30 +60673,30 @@ function WarehouseCell(_ref409) {
   var cells = _ref409.cells,
     onAdd = _ref409.onAdd,
     onDelete = _ref409.onDelete;
-  var _useState841 = useState(""),
-    _useState842 = _slicedToArray(_useState841, 2),
-    area = _useState842[0],
-    setArea = _useState842[1];
-  var _useState843 = useState(1),
+  var _useState843 = useState(""),
     _useState844 = _slicedToArray(_useState843, 2),
-    startFloor = _useState844[0],
-    setStartFloor = _useState844[1];
-  var _useState845 = useState(4),
+    area = _useState844[0],
+    setArea = _useState844[1];
+  var _useState845 = useState(1),
     _useState846 = _slicedToArray(_useState845, 2),
-    endFloor = _useState846[0],
-    setEndFloor = _useState846[1];
-  var _useState847 = useState(10),
+    startFloor = _useState846[0],
+    setStartFloor = _useState846[1];
+  var _useState847 = useState(4),
     _useState848 = _slicedToArray(_useState847, 2),
-    cellCount = _useState848[0],
-    setCellCount = _useState848[1];
-  var _useState849 = useState(true),
+    endFloor = _useState848[0],
+    setEndFloor = _useState848[1];
+  var _useState849 = useState(10),
     _useState850 = _slicedToArray(_useState849, 2),
-    pickZoneDefault = _useState850[0],
-    setPickZoneDefault = _useState850[1];
-  var _useState851 = useState(""),
+    cellCount = _useState850[0],
+    setCellCount = _useState850[1];
+  var _useState851 = useState(true),
     _useState852 = _slicedToArray(_useState851, 2),
-    err = _useState852[0],
-    setErr = _useState852[1];
+    pickZoneDefault = _useState852[0],
+    setPickZoneDefault = _useState852[1];
+  var _useState853 = useState(""),
+    _useState854 = _slicedToArray(_useState853, 2),
+    err = _useState854[0],
+    setErr = _useState854[1];
   function submit() {
     setErr("");
     if (!area.trim()) return setErr("AREA 코드를 입력해주세요.");
@@ -60778,18 +60844,18 @@ function DeliveryCourse(_ref410) {
     vehicles = _ref410.vehicles,
     onAdd = _ref410.onAdd,
     onDelete = _ref410.onDelete;
-  var _useState853 = useState(COURSE_NAMES[0]),
-    _useState854 = _slicedToArray(_useState853, 2),
-    name = _useState854[0],
-    setName = _useState854[1];
-  var _useState855 = useState(((_vehicles$ = vehicles[0]) === null || _vehicles$ === void 0 ? void 0 : _vehicles$.id) || ""),
+  var _useState855 = useState(COURSE_NAMES[0]),
     _useState856 = _slicedToArray(_useState855, 2),
-    vehicleId = _useState856[0],
-    setVehicleId = _useState856[1];
-  var _useState857 = useState(1),
+    name = _useState856[0],
+    setName = _useState856[1];
+  var _useState857 = useState(((_vehicles$ = vehicles[0]) === null || _vehicles$ === void 0 ? void 0 : _vehicles$.id) || ""),
     _useState858 = _slicedToArray(_useState857, 2),
-    round = _useState858[0],
-    setRound = _useState858[1];
+    vehicleId = _useState858[0],
+    setVehicleId = _useState858[1];
+  var _useState859 = useState(1),
+    _useState860 = _slicedToArray(_useState859, 2),
+    round = _useState860[0],
+    setRound = _useState860[1];
   function submit() {
     if (!vehicleId) return;
     onAdd({
@@ -60904,31 +60970,31 @@ function Inbound(_ref411) {
   var _items$5;
   var items = _ref411.items,
     onSubmit = _ref411.onSubmit;
-  var _useState859 = useState("existing"),
-    _useState860 = _slicedToArray(_useState859, 2),
-    mode = _useState860[0],
-    setMode = _useState860[1];
-  var _useState861 = useState(((_items$5 = items[0]) === null || _items$5 === void 0 ? void 0 : _items$5.sku) || ""),
+  var _useState861 = useState("existing"),
     _useState862 = _slicedToArray(_useState861, 2),
-    sku = _useState862[0],
-    setSku = _useState862[1];
-  var _useState863 = useState(""),
+    mode = _useState862[0],
+    setMode = _useState862[1];
+  var _useState863 = useState(((_items$5 = items[0]) === null || _items$5 === void 0 ? void 0 : _items$5.sku) || ""),
     _useState864 = _slicedToArray(_useState863, 2),
-    qty = _useState864[0],
-    setQty = _useState864[1];
+    sku = _useState864[0],
+    setSku = _useState864[1];
   var _useState865 = useState(""),
     _useState866 = _slicedToArray(_useState865, 2),
-    location = _useState866[0],
-    setLocation = _useState866[1];
+    qty = _useState866[0],
+    setQty = _useState866[1];
   var _useState867 = useState(""),
     _useState868 = _slicedToArray(_useState867, 2),
-    memo = _useState868[0],
-    setMemo = _useState868[1];
-  var _useState869 = useState(todayStr()),
+    location = _useState868[0],
+    setLocation = _useState868[1];
+  var _useState869 = useState(""),
     _useState870 = _slicedToArray(_useState869, 2),
-    date = _useState870[0],
-    setDate = _useState870[1];
-  var _useState871 = useState({
+    memo = _useState870[0],
+    setMemo = _useState870[1];
+  var _useState871 = useState(todayStr()),
+    _useState872 = _slicedToArray(_useState871, 2),
+    date = _useState872[0],
+    setDate = _useState872[1];
+  var _useState873 = useState({
       sku: "",
       name: "",
       category: CATEGORIES[0],
@@ -60936,17 +61002,17 @@ function Inbound(_ref411) {
       unit: "개",
       safety: ""
     }),
-    _useState872 = _slicedToArray(_useState871, 2),
-    newItem = _useState872[0],
-    setNewItem = _useState872[1];
-  var _useState873 = useState(""),
     _useState874 = _slicedToArray(_useState873, 2),
-    err = _useState874[0],
-    setErr = _useState874[1];
+    newItem = _useState874[0],
+    setNewItem = _useState874[1];
   var _useState875 = useState(""),
     _useState876 = _slicedToArray(_useState875, 2),
-    toast = _useState876[0],
-    setToast = _useState876[1];
+    err = _useState876[0],
+    setErr = _useState876[1];
+  var _useState877 = useState(""),
+    _useState878 = _slicedToArray(_useState877, 2),
+    toast = _useState878[0],
+    setToast = _useState878[1];
   var selected = items.find(function (i) {
     return i.sku === sku;
   });
@@ -61189,30 +61255,30 @@ function Outbound(_ref412) {
   var _items$6;
   var items = _ref412.items,
     onSubmit = _ref412.onSubmit;
-  var _useState877 = useState(((_items$6 = items[0]) === null || _items$6 === void 0 ? void 0 : _items$6.sku) || ""),
-    _useState878 = _slicedToArray(_useState877, 2),
-    sku = _useState878[0],
-    setSku = _useState878[1];
-  var _useState879 = useState(""),
+  var _useState879 = useState(((_items$6 = items[0]) === null || _items$6 === void 0 ? void 0 : _items$6.sku) || ""),
     _useState880 = _slicedToArray(_useState879, 2),
-    qty = _useState880[0],
-    setQty = _useState880[1];
+    sku = _useState880[0],
+    setSku = _useState880[1];
   var _useState881 = useState(""),
     _useState882 = _slicedToArray(_useState881, 2),
-    memo = _useState882[0],
-    setMemo = _useState882[1];
-  var _useState883 = useState(todayStr()),
+    qty = _useState882[0],
+    setQty = _useState882[1];
+  var _useState883 = useState(""),
     _useState884 = _slicedToArray(_useState883, 2),
-    date = _useState884[0],
-    setDate = _useState884[1];
-  var _useState885 = useState(""),
+    memo = _useState884[0],
+    setMemo = _useState884[1];
+  var _useState885 = useState(todayStr()),
     _useState886 = _slicedToArray(_useState885, 2),
-    err = _useState886[0],
-    setErr = _useState886[1];
+    date = _useState886[0],
+    setDate = _useState886[1];
   var _useState887 = useState(""),
     _useState888 = _slicedToArray(_useState887, 2),
-    toast = _useState888[0],
-    setToast = _useState888[1];
+    err = _useState888[0],
+    setErr = _useState888[1];
+  var _useState889 = useState(""),
+    _useState890 = _slicedToArray(_useState889, 2),
+    toast = _useState890[0],
+    setToast = _useState890[1];
   var selected = items.find(function (i) {
     return i.sku === sku;
   });
@@ -61404,14 +61470,14 @@ function ModeToggle(_ref414) {
 }
 function HistoryView(_ref415) {
   var tx = _ref415.tx;
-  var _useState889 = useState("전체"),
-    _useState890 = _slicedToArray(_useState889, 2),
-    type = _useState890[0],
-    setType = _useState890[1];
-  var _useState891 = useState(""),
+  var _useState891 = useState("전체"),
     _useState892 = _slicedToArray(_useState891, 2),
-    q = _useState892[0],
-    setQ = _useState892[1];
+    type = _useState892[0],
+    setType = _useState892[1];
+  var _useState893 = useState(""),
+    _useState894 = _slicedToArray(_useState893, 2),
+    q = _useState894[0],
+    setQ = _useState894[1];
   var filtered = tx.filter(function (t) {
     var matchType = type === "전체" || t.type === type;
     var matchQ = !q || t.name.includes(q) || t.sku.toLowerCase().includes(q.toLowerCase());

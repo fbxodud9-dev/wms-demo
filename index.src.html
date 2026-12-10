@@ -2006,16 +2006,21 @@ const PERM_LIST = [
   { key: "edit", label: "수량·상품 수정", desc: "피킹지 수정(수량), 상품마스터 수정·입출고" },
   { key: "delete", label: "삭제", desc: "발주 날짜 삭제, 상품 삭제, 전체 초기화" },
   { key: "settings", label: "설정 변경", desc: "순서·피킹지·명세서·상품 정보·시트 색상 등 설정 저장" },
-  { key: "accounts", label: "계정 관리", desc: "직원 계정 만들기·권한 주기·비밀번호 초기화" },
+  { key: "accounts", label: "계정 관리 (아이디 만들기)", desc: "직원 아이디 만들기·권한 주기·비밀번호 초기화·사용 중지 (내가 가진 권한까지만 줄 수 있고, '계정 관리' 권한은 관리자만 줄 수 있음)" },
   { key: "logs", label: "작업 기록 보기", desc: "누가 언제 무엇을 했는지 보기" },
 ];
 let CURRENT_USER = null;
 function setCurrentUser(u) {
   CURRENT_USER = u || null;
 }
+// 조회 전용(viewer, 타 부서 공유 아이디 2026-12-11): 물동량(대시보드)·일별 발주 집계 보기만. 업로드·수정·설정 변경 전부 불가 (서버도 막음)
+const isViewer = () => !!(CURRENT_USER && CURRENT_USER.role === "viewer");
+const VIEWER_TABS = ["dashboard", "gsdaily", "myaccount"];
+const VIEWER_MSG = "조회 전용 계정이라 업로드·수정·설정 변경을 할 수 없어요.";
 function canDo(perm) {
   const u = CURRENT_USER;
   if (!u || !u.role) return true; // 권한 정보가 없는 예전 로그인: 화면은 막지 않고 서버가 판단
+  if (u.role === "viewer") return false;
   return u.role === "admin" || (Array.isArray(u.perms) && u.perms.includes(perm));
 }
 // 화면이 알아서 저장하는 설정(배운 업체코드·상품 연결·확인한 신제품)은 설정 권한 없이도 저장
@@ -2039,6 +2044,7 @@ function logUi(action, target, detail) {
   } catch (e) {}
 }
 async function apiFetch(path, token, options = {}) {
+  if (isViewer() && (options.method || "GET") !== "GET" && !/^\/(auth|audit$|shutdown\/redeem)/.test(path)) throw new Error(VIEWER_MSG);
   {
     const m = (options.method || "GET") === "PUT" && /^\/settings\/([a-z0-9_]+)/.exec(path);
     const need = m ? settingPermOf(m[1]) : null;
@@ -2190,7 +2196,7 @@ const settingKeyLabel = (k) => {
   const hit = SETTING_KEY_LABEL.find(([re]) => re.test(k));
   return hit ? `${hit[1]} (${k})` : k;
 };
-const roleLabel = (r) => (r === "admin" ? "관리자" : "직원");
+const roleLabel = (r) => (r === "admin" ? "관리자" : r === "viewer" ? "조회 전용" : "직원");
 const fmtDateTimeKst = (v) => {
   if (!v) return "-";
   const d = new Date(v);
@@ -2350,7 +2356,7 @@ function MyAccountPage({ authToken, user, onPwChanged }) {
             <div>
               역할: <b>{user?.role ? roleLabel(user.role) : "-"}</b>
             </div>
-            <div>권한: {perms.length ? perms.join(", ") : "보기만 가능 (업로드·수정·삭제·설정 권한 없음)"}</div>
+            <div>권한: {user && user.role === "viewer" ? "조회 전용 (물동량·일별 발주 집계 보기만)" : perms.length ? perms.join(", ") : "보기만 가능 (업로드·수정·삭제·설정 권한 없음)"}</div>
           </div>
           <div style={{ fontSize: 11.5, color: T.inkSoft, marginTop: 10 }}>권한이 더 필요하면 관리자에게 요청하세요.</div>
         </div>
@@ -2366,12 +2372,16 @@ function AccountsPage({ authToken, me }) {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(null); // 권한 수정 중인 계정
-  const [form, setForm] = useState(() => ({ name: "", username: "", password: randomTempPw(), role: "staff", perms: ["upload", "delete"] }));
+  const defaultPerms = () => ["upload", "delete"].filter((p) => (me && me.role === "admin") || ((me && me.perms) || []).includes(p));
+  const [form, setForm] = useState(() => ({ name: "", username: "", password: randomTempPw(), role: "staff", perms: defaultPerms() }));
   const isAdmin = me && me.role === "admin";
+  // 내가 줄 수 있는 권한 (관리자 = 전부, 계정 관리자 = 내가 가진 권한 중 '계정 관리' 빼고) - 서버가 알려 주고 최종 판단도 서버
+  const [grantable, setGrantable] = useState(() => (isAdmin ? PERM_LIST.map((p) => p.key) : ((me && me.perms) || []).filter((p) => p !== "accounts")));
   const load = useCallback(async () => {
     try {
       const r = await apiFetch("/users", authToken);
       setUsers(r.users || []);
+      if (Array.isArray(r.grantable)) setGrantable(r.grantable);
       setErr("");
     } catch (e) {
       setErr(e.message.includes("요청이 실패") || e.message.includes("404") ? "서버가 아직 계정 기능을 모르는 버전이에요. 백엔드(wms-backend)를 먼저 배포해 주세요." : e.message);
@@ -2390,7 +2400,7 @@ function AccountsPage({ authToken, me }) {
     try {
       const r = await apiFetch("/users", authToken, { method: "POST", body: form });
       setMsg(`만들었어요: ${r.user.name} (아이디 ${r.user.username} · 임시 비밀번호 ${form.password}) — 이 비밀번호를 직원에게 알려 주세요. 처음 로그인할 때 새 비밀번호로 바꾸게 돼요.`);
-      setForm({ name: "", username: "", password: randomTempPw(), role: "staff", perms: ["upload", "delete"] });
+      setForm({ name: "", username: "", password: randomTempPw(), role: "staff", perms: defaultPerms() });
       load();
     } catch (e2) {
       setErr(e2.message);
@@ -2438,16 +2448,30 @@ function AccountsPage({ authToken, me }) {
     cursor: "pointer",
     fontFamily: "inherit",
   });
+  // 줄 수 없는 권한(내가 없는 권한·계정 관리)은 새로 켤 수 없음 (이미 켜져 있는 건 끌 수 있음)
   const PermPicker = ({ value, onChange, disabled }) => (
     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-      {PERM_LIST.map((p) => (
-        <button key={p.key} type="button" disabled={disabled} title={p.desc} onClick={() => onChange(togglePerm(value, p.key))} style={{ ...chip(value.includes(p.key)), opacity: disabled ? 0.5 : 1 }}>
-          {value.includes(p.key) ? <Check size={12} /> : null}
-          {p.label}
-        </button>
-      ))}
+      {PERM_LIST.map((p) => {
+        const on = value.includes(p.key);
+        const blocked = !on && !grantable.includes(p.key);
+        const off = disabled || blocked;
+        return (
+          <button key={p.key} type="button" disabled={off} title={blocked ? (p.key === "accounts" ? "계정 관리 권한은 관리자만 줄 수 있어요" : "내가 가진 권한만 줄 수 있어요") : p.desc} onClick={() => onChange(togglePerm(value, p.key))} style={{ ...chip(on), opacity: off ? 0.45 : 1, cursor: off ? "not-allowed" : "pointer" }}>
+            {on ? <Check size={12} /> : null}
+            {p.label}
+          </button>
+        );
+      })}
     </div>
   );
+  const roleOptions = (
+    <>
+      <option value="staff">직원 (고른 권한)</option>
+      <option value="viewer">조회 전용 (타 부서 공유 · 물동량 보기만)</option>
+      {isAdmin && <option value="admin">관리자 (모든 권한)</option>}
+    </>
+  );
+  const VIEWER_HINT = "조회 전용: 대시보드(물동량)와 일별 발주 집계만 볼 수 있어요. 업로드·수정·삭제·설정 변경은 전부 막혀요 (권한 체크 없음).";
   return (
     <div>
       <PageHeader title="계정 관리" sub="직원마다 아이디를 만들고 권한을 골라서 줘요. 관리자는 모든 권한이 있고, 업로드·삭제·수정·설정 변경은 누가 했는지 작업 기록에 남아요." />
@@ -2473,19 +2497,19 @@ function AccountsPage({ authToken, me }) {
               </button>
             </div>
           </label>
-          {isAdmin && (
-            <label style={{ flex: "0 1 140px" }}>
-              <span style={lab}>역할</span>
-              <select style={{ ...inputStyle, width: "100%" }} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
-                <option value="staff">직원</option>
-                <option value="admin">관리자 (모든 권한)</option>
-              </select>
-            </label>
-          )}
+          <label style={{ flex: "0 1 220px" }}>
+            <span style={lab}>역할</span>
+            <select style={{ ...inputStyle, width: "100%" }} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value, perms: e.target.value === "viewer" ? [] : form.perms })}>
+              {roleOptions}
+            </select>
+          </label>
         </div>
         <span style={lab}>권한 (누르면 켜고 꺼져요)</span>
-        <PermPicker value={form.perms} onChange={(perms) => setForm({ ...form, perms })} disabled={form.role === "admin"} />
-        <div style={{ fontSize: 11.5, color: T.inkSoft, marginTop: 8 }}>권한이 하나도 없으면 화면 보기·피킹지·명세서 다운로드만 할 수 있어요.</div>
+        <PermPicker value={form.perms} onChange={(perms) => setForm({ ...form, perms })} disabled={form.role === "admin" || form.role === "viewer"} />
+        <div style={{ fontSize: 11.5, color: T.inkSoft, marginTop: 8 }}>
+          {form.role === "viewer" ? VIEWER_HINT : "권한이 하나도 없으면 화면 보기·피킹지·명세서 다운로드만 할 수 있어요."}
+          {!isAdmin && " · 내가 가진 권한까지만 줄 수 있고, '계정 관리' 권한은 관리자만 줄 수 있어요."}
+        </div>
         <button type="submit" disabled={busy} className="primary-btn" style={{ ...primaryBtnStyle, marginTop: 14, opacity: busy ? 0.7 : 1 }}>
           <Plus size={14} /> {busy ? "만드는 중..." : "계정 만들기"}
         </button>
@@ -2513,7 +2537,8 @@ function AccountsPage({ authToken, me }) {
             ) : (
               users.map((u) => {
                 const self = me && me.id === u.id;
-                const lockedAdmin = u.role === "admin" && !isAdmin;
+                // 관리자가 아니면 관리자·다른 계정 관리자 계정은 못 건드림 (서버도 막음)
+                const lockedAdmin = !isAdmin && !self && (u.role === "admin" || (u.perms || []).includes("accounts"));
                 return (
                   <tr key={u.id} style={{ opacity: u.active ? 1 : 0.5 }}>
                     <td style={{ fontWeight: 700 }}>
@@ -2522,9 +2547,9 @@ function AccountsPage({ authToken, me }) {
                     </td>
                     <td style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12.5 }}>{u.username}</td>
                     <td>
-                      <span style={{ fontSize: 11.5, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: u.role === "admin" ? "#FDF1DC" : "#EEF1F4", color: u.role === "admin" ? T.amberDeep : T.steelSoft }}>{roleLabel(u.role)}</span>
+                      <span style={{ fontSize: 11.5, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: u.role === "admin" ? "#FDF1DC" : u.role === "viewer" ? "#E4F2EE" : "#EEF1F4", color: u.role === "admin" ? T.amberDeep : u.role === "viewer" ? T.tealDeep : T.steelSoft }}>{roleLabel(u.role)}</span>
                     </td>
-                    <td style={{ fontSize: 12, color: T.inkSoft, maxWidth: 280 }}>{u.role === "admin" ? "모든 권한" : u.perms.map((x) => (PERM_LIST.find((p) => p.key === x) || {}).label || x).join(", ") || "보기만"}</td>
+                    <td style={{ fontSize: 12, color: T.inkSoft, maxWidth: 280 }}>{u.role === "admin" ? "모든 권한" : u.role === "viewer" ? "물동량·일별 집계 보기만" : u.perms.map((x) => (PERM_LIST.find((p) => p.key === x) || {}).label || x).join(", ") || "보기만"}</td>
                     <td style={{ fontSize: 12.5 }}>
                       {u.active ? "사용 중" : "사용 중지"}
                       {u.mustChange && <div style={{ fontSize: 11, color: T.amberDeep }}>첫 로그인 전 (비번 변경 대기)</div>}
@@ -2564,18 +2589,19 @@ function AccountsPage({ authToken, me }) {
               <span style={lab}>이름</span>
               <input style={{ ...inputStyle, width: "100%" }} value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
             </label>
-            {isAdmin && !(me && me.id === editing.id) && (
+            {!(me && me.id === editing.id) && (
               <label>
                 <span style={lab}>역할</span>
-                <select style={{ ...inputStyle, width: "100%" }} value={editing.role} onChange={(e) => setEditing({ ...editing, role: e.target.value })}>
-                  <option value="staff">직원</option>
-                  <option value="admin">관리자 (모든 권한)</option>
+                <select style={{ ...inputStyle, width: "100%" }} value={editing.role} onChange={(e) => setEditing({ ...editing, role: e.target.value, perms: e.target.value === "viewer" ? [] : editing.perms })}>
+                  {roleOptions}
                 </select>
               </label>
             )}
             <div>
               <span style={lab}>권한</span>
-              <PermPicker value={editing.perms} onChange={(perms) => setEditing({ ...editing, perms })} disabled={editing.role === "admin"} />
+              <PermPicker value={editing.perms} onChange={(perms) => setEditing({ ...editing, perms })} disabled={editing.role === "admin" || editing.role === "viewer" || (!isAdmin && me && me.id === editing.id)} />
+              {editing.role === "viewer" && <div style={{ fontSize: 12, color: T.tealDeep, marginTop: 6 }}>{VIEWER_HINT}</div>}
+              {!isAdmin && me && me.id === editing.id && <div style={{ fontSize: 12, color: T.inkSoft, marginTop: 6 }}>내 권한은 관리자만 바꿀 수 있어요.</div>}
               <div style={{ fontSize: 11.5, color: T.inkSoft, marginTop: 8, lineHeight: 1.6 }}>
                 {PERM_LIST.map((p) => (
                   <div key={p.key}>
@@ -2594,7 +2620,7 @@ function AccountsPage({ authToken, me }) {
               style={primaryBtnStyle}
               onClick={async () => {
                 const body = { name: editing.name, perms: editing.perms };
-                if (isAdmin && !(me && me.id === editing.id)) body.role = editing.role;
+                if (!(me && me.id === editing.id)) body.role = editing.role;
                 if (await patch(editing, body, `${editing.name} 권한을 저장했어요. 1분 안에 그 직원 화면에도 반영돼요.`)) setEditing(null);
               }}
             >
@@ -4128,6 +4154,7 @@ function WMSApp() {
   // 권한 없는 화면(예: 관리자가 보던 #accounts 주소로 직원이 로그인)이면 빈 화면 대신 대시보드로
   useEffect(() => {
     if (!authUser) return;
+    if (isViewer() && !VIEWER_TABS.includes(tab)) return setTab("dashboard");
     if ((tab === "accounts" && !canDo("accounts")) || (tab === "auditlog" && !canDo("logs")) || (tab === "security" && sd && !sd.canManage)) setTab("dashboard");
   }, [tab, authUser, setTab, sd]);
   // 로그인 뒤·새로고침 뒤 서버에서 최신 권한을 받아옴 (관리자가 권한을 바꿨을 수 있음). 1분마다 다시 확인
@@ -4729,6 +4756,12 @@ function WMSApp() {
       ],
     },
   ];
+  // 조회 전용 계정: 물동량(대시보드)·일별 발주 집계·내 계정만
+  if (isViewer())
+    navGroups.splice(0, navGroups.length,
+      { label: "조회 전용", items: [{ key: "dashboard", label: "대시보드 (물동량)", icon: LayoutDashboard }, { key: "gsdaily", label: "일별 발주 집계", icon: ListChecks }] },
+      { label: "계정", items: [{ key: "myaccount", label: "내 계정 (비밀번호)", icon: KeyRound }] }
+    );
   const badgeCount = { new: newOrderCount, alloc: allocatedCount, ship: readyToShipCount };
 
   if (!authReady) {
@@ -4925,7 +4958,7 @@ function WMSApp() {
         <div className="wms-footer" style={{ marginTop: "auto", padding: "10px", borderTop: "1px solid #3E4750", display: "flex", flexDirection: "column", gap: 6 }}>
           <div style={{ fontSize: 11.5, color: "#C7CCD1" }}>
             {authUser?.name || authUser?.username} 님
-            {authUser?.role && <span style={{ marginLeft: 6, fontSize: 10, color: authUser.role === "admin" ? T.amber : "#9AA3AC" }}>{authUser.role === "admin" ? "관리자" : "직원"}</span>}
+            {authUser?.role && <span style={{ marginLeft: 6, fontSize: 10, color: authUser.role === "admin" ? T.amber : "#9AA3AC" }}>{roleLabel(authUser.role)}</span>}
           </div>
           <button
             onClick={doLogout}
@@ -5404,13 +5437,13 @@ function VolumePanel({ variant, date, day, prevDay, onEdit }) {
         <span style={{ fontSize: 13, opacity: 0.8 }}>
           {fmtDate(date)} ({weekdayKo(date)})
         </span>
-        <button
+        {onEdit && <button
           onClick={onEdit}
           className="ghost-btn"
           style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 6, border: `1px solid ${primary ? "rgba(255,255,255,0.35)" : T.border}`, background: primary ? "transparent" : "#fff", color: primary ? "#fff" : T.ink, borderRadius: 6, padding: "6px 11px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}
         >
           <Pencil size={13} /> 입력·수정
-        </button>
+        </button>}
       </div>
 
       <div style={{ padding: primary ? 20 : 16 }}>
@@ -6325,9 +6358,9 @@ function VolumeDashboard({ orders, emartOrders = [], frozenOrders = [], emFrozen
         </div>
       )}
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        <VolumePanel variant="today" date={baseDate} day={dayToday} prevDay={dayPrev} onEdit={() => setEditingDate(baseDate)} />
+        <VolumePanel variant="today" date={baseDate} day={dayToday} prevDay={dayPrev} onEdit={isViewer() ? null : () => setEditingDate(baseDate)} />
         <VolumeTrend baseDate={baseDate} dayOf={trendDayOf} />
-        <VolumePanel variant="prev" date={prevDate} day={dayPrev} prevDay={null} onEdit={() => setEditingDate(prevDate)} />
+        <VolumePanel variant="prev" date={prevDate} day={dayPrev} prevDay={null} onEdit={isViewer() ? null : () => setEditingDate(prevDate)} />
       </div>
       {editingDate && (
         <VolumeEditModal
@@ -9016,7 +9049,7 @@ function GsDailyPage({ orders, emartOrders = [], frozenOrders = [], emFrozenOrde
     return t;
   }, [month, days, emDays, frDays, efDays, svDays, sfDays, bgDays, bfDays, dlDays, rules, emRules, frRules, efRules, svRules, sfRules, bgRules, bfRules, dlRules, editsSaved]);
   const sh = table.sheets[sheet];
-  const editable = sheet === "GS" || sheet === "GS재고" || sheet === "GS슈퍼" || sheet === "이마트" || sheet === "GS냉동" || sheet === "이마트냉동" || sheet === "세븐일레븐" || sheet === "세븐냉동" || sheet === "BGF" || sheet === "BGF냉동" || sheet === "이마트델리";
+  const editable = !isViewer() && (sheet === "GS" || sheet === "GS재고" || sheet === "GS슈퍼" || sheet === "이마트" || sheet === "GS냉동" || sheet === "이마트냉동" || sheet === "세븐일레븐" || sheet === "세븐냉동" || sheet === "BGF" || sheet === "BGF냉동" || sheet === "이마트델리"); // 조회 전용 계정은 칸 고치기 없음
   const editKeyOf = sheet === "이마트" ? "이마트" : sheet === "GS냉동" ? "GS냉동" : sheet === "이마트냉동" ? "이마트냉동" : sheet === "세븐일레븐" ? "세븐일레븐" : sheet === "세븐냉동" ? "세븐냉동" : sheet === "BGF" ? "BGF" : sheet === "BGF냉동" ? "BGF냉동" : sheet === "이마트델리" ? "이마트델리" : "GS";
   const editCount = useMemo(() => {
     const ed = editsSaved || {};
@@ -9099,10 +9132,10 @@ function GsDailyPage({ orders, emartOrders = [], frozenOrders = [], emFrozenOrde
         sub="날짜별 상품 총수량을 브랜드별 시트로 쌓아요. GS = 피킹지시서 총수량(0고정 지역은 0) + 당착 수량. 엑셀은 전산팀 파일처럼 세븐일레븐·BGF·GS·GS재고·이마트 시트로 나가요."
         action={
           <div style={{ display: "flex", gap: 8 }}>
-            <button onClick={() => setSettingOpen(true)} style={{ ...smallBtnStyle, padding: "9px 14px", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 6 }}>
+            {!isViewer() && <button onClick={() => setSettingOpen(true)} style={{ ...smallBtnStyle, padding: "9px 14px", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 6 }}>
               <SettingsGear size={15} /> {ch.label} 집계 설정
               {newCount > 0 && <span style={{ background: T.danger, color: "#fff", borderRadius: 10, padding: "1px 7px", fontSize: 11, fontWeight: 800 }}>신제품 {newCount}</span>}
-            </button>
+            </button>}
             <button onClick={() => downloadGsDailyExcel(table, setBusy)} disabled={busy} className="primary-btn" style={{ ...primaryBtnStyle, whiteSpace: "nowrap", opacity: busy ? 0.6 : 1 }}>
               <Download size={15} /> {busy ? "생성 중..." : "엑셀 다운로드"}
             </button>
