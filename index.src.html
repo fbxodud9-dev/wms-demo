@@ -10464,6 +10464,10 @@ function analyzeEmartTemplate(tpl, regionRe = /\(저온\)|\(상온\)|\(냉동\)/
     const regions = [];
     const regionRows = []; // 화면 미리보기용: [{ label, short }] (시트에 적힌 순서 그대로, 합계 줄 포함)
     let pack = 0;
+    // 원본에서 수량 칸이 빈 센터 줄 (2026-12-11 세븐 군고구마: 수도권·해인기흥·수원·오포 = 원본 0처리) → blank 표시
+    //  - 수량 열이 하나뿐인 상품 시트만 (여러 상품이 한 시트에 있는 시트는 빈 칸이 다른 뜻일 수 있어 표시 안 함)
+    const qCol = numToCol(link.col);
+    const oneCol = ![...s.cells].some(([ref, c]) => c.f && /VLOOKUP\(\$?A\$?\d+,/.test(c.f) && splitRef(ref).c !== link.col);
     for (let r = 1; r <= s.maxRow; r++) {
       const c = s.cells.get("A" + r);
       if (!c || typeof c.v !== "string") continue;
@@ -10479,7 +10483,9 @@ function analyzeEmartTemplate(tpl, regionRe = /\(저온\)|\(상온\)|\(냉동\)/
           const x = s.cells.get(col + r);
           if (!pack && x && !x.f && typeof x.v === "number" && x.v > 0) pack = x.v;
         }
-        regionRows.push({ label: c.v, short });
+        const qc = s.cells.get(qCol + r);
+        const blank = oneCol && (!qc || (!qc.f && (qc.v == null || qc.v === "")));
+        regionRows.push(blank ? { label: c.v, short, blank: true } : { label: c.v, short });
       } else if (/합계$/.test(c.v.trim()) && c.v.trim() !== "총합계") regionRows.push({ label: c.v.trim(), subtotal: true });
     }
     let sheetTitle = "";
@@ -11381,7 +11387,8 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
     mutate.pivot = pivot;
     await cloneEmartSheet(tpl, srcProd.sheet, newName, mutate);
     const boxQ0 = (opts.packOverride && opts.packOverride.get(item.name)) || ((item.formSrc || item.formSheet) && !(item.box > 1) && item.formOwnPack) || item.box;
-    const np = { sheet: newName, pivot, k, col: srcProd.col, title: item.name, keys: [emartNorm(item.name)], regions: srcProd.regions, regionRows: srcProd.regionRows, pack: boxQ0 > 1 ? boxQ0 : srcProd.pack, sheetTitle: pvRe || item.formSheet ? newTitleOf() : srcProd.sheetTitle, isNew: true };
+    const np = { sheet: newName, pivot, k, col: srcProd.col, title: item.name, keys: [emartNorm(item.name)], regions: srcProd.regions, regionRows: (srcProd.regionRows || []).map(({ blank, ...r }) => r), // 복사해 온 시트의 원본 0처리(빈 칸)는 물려받지 않음 (아래에서 수식으로 채움)
+      pack: boxQ0 > 1 ? boxQ0 : srcProd.pack, sheetTitle: pvRe || item.formSheet ? newTitleOf() : srcProd.sheetTitle, isNew: true };
     // 폼 변경 상품: 원래 시트 이름이 남아 있어서 "(00827)"이 붙었으면, 원래 시트가 빠진 뒤 원래 이름으로 되돌림
     if (item.formSrc || item.formSheet) {
       const plain = String(showName).replace(/[\\/?*[\]:]/g, " ").slice(0, 31).trim();
@@ -11807,6 +11814,67 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
       }
     }
   }
+  // 원본에서 수량 칸이 빈 센터 줄(원본 0처리)을 수량이 나가게 채움 (2026-12-11)
+  //  - 원본 상품 시트: 상품 정보 관리에서 그 센터 0처리를 [풀기] 한 것만 (opts.fillRegionRows: 시트 → 센터 코드 Set)
+  //  - 복사해 만든 새 상품 시트: 다른 상품(예: 군고구마)의 0처리를 물려받지 않게 빈 칸을 모두 채움 (이 상품 0처리는 발주 줄에서 따로 빠짐)
+  {
+    const qq = (n) => (/^[A-Za-z0-9_가-힣]+$/.test(n) && !/^\d/.test(n) ? n : `'${String(n).replace(/'/g, "''")}'`);
+    const codeOfR = opts.regionCodeOf || ((l) => String(l).trim());
+    report.filledRegionRows = [];
+    const doneFill = new Set();
+    links.forEach(({ prod, item }) => {
+      if (doneFill.has(prod.sheet)) return;
+      const cloned = !!prod.isNew || report.added.some((a) => a.sheet === prod.sheet);
+      const want = cloned ? null : opts.fillRegionRows && (opts.fillRegionRows.get(prod.sheet) || null);
+      if (!cloned && !(want && want.size)) return;
+      const ws = tpl.sheets.find((x) => x.name === prod.sheet);
+      if (!ws) return;
+      doneFill.add(prod.sheet);
+      readSheetCells(ws, tpl.sst);
+      const col = prod.col || 3;
+      const qc = numToCol(col);
+      // 같은 시트에 다른 상품 수량 열이 있으면 건드리지 않음
+      if ([...ws.cells].some(([ref, c]) => c.f && /VLOOKUP\(\$?A\$?\d+,/.test(c.f) && splitRef(ref).c !== col)) return;
+      const isRegion = (a) => a && !a.f && typeof a.v === "string" && tpl.regionRe.test(a.v) && !/합계/.test(a.v);
+      const okRows = [];
+      const blankRows = [];
+      for (let r = 1; r <= ws.maxRow; r++) {
+        const a = ws.cells.get("A" + r);
+        if (!isRegion(a)) continue;
+        const q = ws.cells.get(qc + r);
+        if (q && q.f && /VLOOKUP/i.test(q.f)) okRows.push(r);
+        else if (!q || (!q.f && (q.v == null || q.v === ""))) blankRows.push({ r, label: a.v.trim() });
+      }
+      if (!okRows.length || !blankRows.length) return;
+      const rowEls = Array.from(ws.doc.getElementsByTagName("row"));
+      const cellEl = (r, colL) => {
+        const re = rowEls.find((x) => Number(x.getAttribute("r")) === r);
+        return re ? Array.from(re.getElementsByTagName("c")).find((x) => x.getAttribute("r") === colL + r) : null;
+      };
+      blankRows.forEach(({ r, label }) => {
+        if (want && !want.has(codeOfR(label))) return;
+        // 서식: 가장 가까운 정상 센터 줄 서식으로 (원본은 빠진 센터 줄을 회색 등으로 칠해 둠)
+        const ref = okRows.reduce((b, x) => (Math.abs(x - r) < Math.abs(b - r) ? x : b), okRows[0]);
+        const qty = Number((item.qty || {})[label]) || 0;
+        const st = cellEl(ref, qc);
+        const c = setCellXml(ws, qc + r, qty, { s: st && st.getAttribute("s") });
+        const f = ws.doc.createElementNS(XL_NS, "f");
+        f.textContent = `IFERROR(VLOOKUP(A${r},${qq(prod.pivot)}!$A:$ZZ,${prod.k},FALSE),0)`;
+        c.insertBefore(f, c.firstChild);
+        // 줄 전체 서식(A~끝)도 정상 줄과 같게
+        const refRow = rowEls.find((x) => Number(x.getAttribute("r")) === ref);
+        if (refRow)
+          Array.from(refRow.getElementsByTagName("c")).forEach((src) => {
+            const colL = String(src.getAttribute("r")).replace(/\d+$/, "");
+            const dst = cellEl(r, colL) || (colL === qc ? c : null);
+            if (dst && src.getAttribute("s") != null) dst.setAttribute("s", src.getAttribute("s"));
+          });
+        report.filledRegionRows.push({ sheet: prod.sheet, name: item.name, center: label, qty, cloned });
+      });
+      readSheetCells(ws, tpl.sst);
+    });
+  }
+
   // 수식 결과값 다시 계산해서 넣기
   tpl.sheets.forEach((s) => readSheetCells(s, tpl.sst));
   const byName = new Map(tpl.sheets.map((s) => [s.name, s]));
@@ -12339,7 +12407,10 @@ function FrozenPickSettingModal({ item, tplInfo, pickCfg, orderCfg, authToken, o
   const p = item.prod;
   const ZL = cfg.zeroLabel || "0 처리"; // 이마트: "0으로 고정"
   const cur = ((pickCfg && pickCfg.products) || {})[p.sheet] || {};
-  const zeroSet = new Set(cur.zero || []);
+  // 원본 0처리: 피킹 원본에서 수량 칸이 빈 센터 줄 (예: 세븐 군고구마 수도권·해인기흥·수원·오포). [원래대로] = 풀기(unzero) (2026-12-11)
+  const unSet = new Set(cur.unzero || []);
+  const blankSet = new Set(String(p.sheet).startsWith("new:") ? [] : (p.regionRows || []).filter((r) => r.blank).map((r) => cfg.codeOf(r.label)));
+  const zeroSet = new Set([...(cur.zero || []), ...[...blankSet].filter((c) => !unSet.has(c))]);
   const removeSet = new Set(cur.remove || []);
   const dkSet = new Set(cur.dangchak || []); // 이마트만: 당착 (그 센터는 평소 시트 0, 공급사 끝 (오전현장) 시트로)
   const DK = !!cfg.allowDangchak;
@@ -12372,10 +12443,11 @@ function FrozenPickSettingModal({ item, tplInfo, pickCfg, orderCfg, authToken, o
     const lost = codes.reduce((a, c) => a + qtyOf(c), 0);
     const text =
       kind === "clear"
-        ? `[${item.title}] ${names(codes)} 지역을 원래대로 돌릴까요? (발주 수량 그대로 나가요)`
-        : `[${item.title}] 아래 지역을 "${label}" 할까요?\n\n${names(codes)} (${codes.length}곳)\n지금 발주 수량 ${lost.toLocaleString()}개가 피킹지에서 빠져요.\n\n` +
+        ? `[${item.title}] ${names(codes)} 지역의 0처리를 풀까요?\n\n· 발주 수량이 피킹지에 그대로 나가요\n· 그 센터 거래명세서도 다시 나와요` +
+          (codes.some((x) => blankSet.has(x)) ? `\n· 원본 피킹지에서 0처리돼 있던 센터(${names(codes.filter((x) => blankSet.has(x)))})도 수량 칸을 채워서 나가요` : "")
+        : `[${item.title}] 아래 지역을 "${label}" 할까요?\n\n${names(codes)} (${codes.length}곳)\n${item.noQty ? "" : `지금 발주 수량 ${lost.toLocaleString()}개가 피킹지에서 빠져요.\n`}\n` +
           (kind === "zero"
-            ? "· 시트에 그 지역 줄은 남고 수량만 0으로 나가요"
+            ? "· 시트에 그 지역 줄은 남고 수량만 0으로 나가요\n· 그 센터 거래명세서는 안 나와요"
             : kind === "dangchak"
             ? "· 평소 시트에는 0으로 나가고, 그 수량은 공급사 맨 끝 '(오전현장)' 당착 시트와 당착 거래명세서로 따로 나가요"
             : "· 그 지역 줄을 숨겨서 피킹지에 안 보여요 (합계에서도 빠져요)") +
@@ -12385,15 +12457,18 @@ function FrozenPickSettingModal({ item, tplInfo, pickCfg, orderCfg, authToken, o
     const r = await updateSetting(cfg.pickKey, authToken, (v) => {
       const products = { ...((v && v.products) || {}) };
       const old = products[p.sheet] || {};
-      const c = { zero: [...(old.zero || [])], remove: [...(old.remove || [])], dangchak: [...(old.dangchak || [])] };
+      const c = { zero: [...(old.zero || [])], remove: [...(old.remove || [])], dangchak: [...(old.dangchak || [])], unzero: [...(old.unzero || [])] };
       c.zero = c.zero.filter((x) => !codes.includes(x));
       c.remove = c.remove.filter((x) => !codes.includes(x));
       c.dangchak = c.dangchak.filter((x) => !codes.includes(x));
-      if (kind === "zero") c.zero.push(...codes);
+      c.unzero = c.unzero.filter((x) => !codes.includes(x));
+      if (kind === "zero") c.zero.push(...codes.filter((x) => !blankSet.has(x))); // 원본 0처리 센터는 [풀기]만 지우면 다시 0
       if (kind === "remove") c.remove.push(...codes);
       if (kind === "dangchak") c.dangchak.push(...codes);
+      if (kind === "clear") c.unzero.push(...codes.filter((x) => blankSet.has(x))); // 원본 0처리 센터 풀기 → 수량이 나가고 명세서도 다시
       if (!c.dangchak.length) delete c.dangchak;
-      if (c.zero.length || c.remove.length || (c.dangchak && c.dangchak.length)) products[p.sheet] = c;
+      if (!c.unzero.length) delete c.unzero;
+      if (c.zero.length || c.remove.length || (c.dangchak && c.dangchak.length) || (c.unzero && c.unzero.length)) products[p.sheet] = c;
       else delete products[p.sheet];
       return { ...v, products };
     });
@@ -12491,7 +12566,7 @@ function FrozenPickSettingModal({ item, tplInfo, pickCfg, orderCfg, authToken, o
                 </button>
               )}
               <button disabled={busy || !pick.size} onClick={() => apply("clear")} style={{ ...smallBtnStyle, opacity: busy || !pick.size ? 0.5 : 1 }}>
-                원래대로
+                원래대로 (0처리 풀기)
               </button>
               {pick.size > 0 && (
                 <button disabled={busy} onClick={() => setPick(new Set())} style={smallBtnStyle}>
@@ -12541,14 +12616,14 @@ function FrozenPickSettingModal({ item, tplInfo, pickCfg, orderCfg, authToken, o
                         <td style={{ ...cell, fontSize: 11.5, textDecoration: rm ? "line-through" : "none", color: rm ? T.inkSoft : T.ink }}>{String(r.label).replace(/ /g, " ")}</td>
                         <td style={{ ...num, textAlign: "center" }}>{pack || "-"}</td>
                         <td style={{ ...num, fontWeight: 700 }}>
-                          {q ? q.toLocaleString() : "- 0"}
+                          {item.noQty ? (z || rm || dk ? "0" : "발주대로") : q ? q.toLocaleString() : "- 0"}
                           {(z || rm || dk) && raw > 0 && <span style={{ color: T.amberDeep, fontSize: 11, fontWeight: 700 }}> ({dk ? "당착" : "발주"} {raw})</span>}
                         </td>
                         <td style={num}>{b.box || "- 0"}</td>
                         <td style={{ ...cell, textAlign: "center", fontWeight: 800 }}>
                           {r.short || r.code}
                           {on && <span style={{ marginLeft: 4, fontSize: 10.5, color: "#fff", background: T.danger, borderRadius: 8, padding: "1px 6px" }}>선택</span>}
-                          {!on && z && <span style={{ marginLeft: 4, fontSize: 10.5, color: "#fff", background: T.amberDeep, borderRadius: 8, padding: "1px 6px" }}>{ZL}</span>}
+                          {!on && z && <span title={blankSet.has(r.code) && !(cur.zero || []).includes(r.code) ? "원본 피킹지에서 수량 칸이 비어 있는 센터 (원본 0처리) - [원래대로]로 풀 수 있어요" : undefined} style={{ marginLeft: 4, fontSize: 10.5, color: "#fff", background: T.amberDeep, borderRadius: 8, padding: "1px 6px" }}>{ZL}{blankSet.has(r.code) && !(cur.zero || []).includes(r.code) ? "(원본)" : ""}</span>}
                           {!on && dk && <span style={{ marginLeft: 4, fontSize: 10.5, color: "#fff", background: "#C1562F", borderRadius: 8, padding: "1px 6px" }}>당착</span>}
                           {!on && rm && <span style={{ marginLeft: 4, fontSize: 10.5, color: "#fff", background: "#B03A2E", borderRadius: 8, padding: "1px 6px" }}>빠짐</span>}
                         </td>
@@ -12614,7 +12689,7 @@ function FrozenPickSettingModal({ item, tplInfo, pickCfg, orderCfg, authToken, o
               )}
             </div>
             <div style={{ fontSize: 11.5, color: T.inkSoft, marginTop: 8, lineHeight: 1.6 }}>
-              · <b>{ZL}</b>: 피킹지에 그 지역 줄은 남고 수량만 0이에요.
+              · <b>{ZL}</b>: 피킹지에 그 지역 줄은 남고 수량만 0이에요. 그 센터 거래명세서는 안 나가요 (원래대로 풀면 다시 나가요). "(원본)" = 원본 피킹지에서 수량 칸이 비어 있던 센터.
               <br />· <b>지역 빼기</b>: 그 지역 줄을 숨겨서 안 보여요 (합계에서도 빠져요).
               {DK && (
                 <>
@@ -12786,6 +12861,8 @@ function GsFrozenPickingView({ frozenOrders, authToken, cfg = GS_FROZEN_PICK_CFG
       });
       const hideRegionRows = new Map();
       if (!(mode && mode.customer)) Object.entries((pickCfg && pickCfg.products) || {}).forEach(([sheet, c]) => (c.remove || []).length && hideRegionRows.set(sheet, new Set(c.remove)));
+      const fillRegionRows = new Map(); // 원본 0처리(빈 칸) 센터 [풀기] (2026-12-11)
+      Object.entries((pickCfg && pickCfg.products) || {}).forEach(([sheet, c]) => (c.unzero || []).length && fillRegionRows.set(sheet, new Set(c.unzero)));
       if (mode && !rowsOut.length) throw new Error("이 공급사 발주가 없어요.");
       // 순서 설정이 있으면 시트 순서도 (피벗 → 그 피벗 상품 시트들)
       let sheetRank = null;
@@ -12833,6 +12910,7 @@ function GsFrozenPickingView({ frozenOrders, authToken, cfg = GS_FROZEN_PICK_CFG
         // 순서 설정대로 피벗 열·시트 탭 순서 (GS 냉동은 예전 그대로 - 2026-11-01)
         productRank: sheetRank && cfg.colorKind !== "gsfrozen_picking" ? new Map(list.flatMap((x, i) => (x.names || [x.title]).map((n) => [n, i]))) : null,
         hideRegionRows,
+        fillRegionRows,
         ...bo,
         formMap,
         productFormMap,
@@ -14749,6 +14827,25 @@ const GS_FROZEN_INV_CFG = {
   filePrefix: "GS냉동_거래명세서",
 };
 
+// 템플릿 채널 상품 한 개의 "명세서에서 빠지는 센터" (2026-12-11)
+//  = 0처리(zero) + 지역 빼기(remove) + 원본에서 수량 칸이 빈 센터(군고구마 수도권 등) 중 [풀기](unzero) 안 한 것
+//  entry: 피킹지 설정 products[시트] / tp: 피킹 원본 상품(없으면 새 상품 → 원본 빈 칸 없음) / codeOf: 센터 이름 → 설정에 적는 코드
+function tplCenterOffSet(entry, tp, codeOf = (l) => String(l).trim()) {
+  const c = entry || {};
+  const out = new Set([...(c.zero || []), ...(c.remove || [])]);
+  const un = new Set(c.unzero || []);
+  if (tp && !c.allDangchak) (tp.regionRows || []).forEach((r) => r.blank && !un.has(codeOf(r.label)) && out.add(codeOf(r.label)));
+  return out;
+}
+const tplPickKeyOfBrand = (brand) => {
+  const pv = TPL_PICK_CFG_OF()[brand];
+  return pv ? (pv.pick ? pv.pick.pickKey : pv.pickKey) : null;
+};
+const tplCodeOfBrand = (brand) => {
+  const pv = TPL_PICK_CFG_OF()[brand];
+  return (pv && ((pv.pick && pv.pick.codeOf) || pv.codeOf)) || ((l) => String(l).trim());
+};
+
 // ---------- 화면: 이마트 거래명세서 (이마트 냉동·GS 냉동도 같은 화면) ----------
 function EmartInvoiceView({ emartOrders, authToken, cfg = EM_INV_CFG }) {
   const [inv, setInv] = useState(null);
@@ -14791,25 +14888,36 @@ function EmartInvoiceView({ emartOrders, authToken, cfg = EM_INV_CFG }) {
   // 이마트·세븐(일반): 피킹지 설정에서 "당착"으로 정한 상품·센터는 평소 명세서에서 빼고 [당착 거래명세서]로 따로 (GS 당착 명세서처럼)
   const dkCfg = cfg.dangchak || null;
   const isEmart = !!dkCfg;
-  const emPick = useSetting(dkCfg ? dkCfg.pickKey : EM_PICK_CFG.pickKey, authToken);
+  // 피킹지 설정(상품별 센터 0처리·당착): 당착 채널이 아니어도 0처리는 모든 템플릿 채널에 적용 (2026-12-11)
+  const pickPv = TPL_PICK_CFG_OF()[cfg.brand] || null;
+  const pickKey = dkCfg ? dkCfg.pickKey : tplPickKeyOfBrand(cfg.brand);
+  const codeOfC = tplCodeOfBrand(cfg.brand);
+  const emPick = useSetting(pickKey || EM_PICK_CFG.pickKey, authToken);
   const emAlias = useSetting(dkCfg ? dkCfg.aliasKey : "emart_product_alias", authToken);
   if (isEmart) setEmartAlias(emAlias);
   const [pickTpl, setPickTpl] = useState(null);
   useEffect(() => {
     if (dkCfg) dkCfg.loadTpl().then(setPickTpl).catch(() => {});
+    else if (pickPv && pickPv.loadInfo) pickPv.loadInfo().then(setPickTpl).catch(() => {});
   }, [cfg.brand]); // eslint-disable-line
-  const { rows, dkRows } = useMemo(() => {
-    const prods = (emPick && emPick.products) || {};
-    if (!isEmart || !Object.values(prods).some((c) => c.allDangchak || (c.dangchak || []).length)) return { rows: allRows, dkRows: [] };
+  const { rows, dkRows, zeroRows } = useMemo(() => {
+    const prods = (pickKey && emPick && emPick.products) || {};
+    const hasDk = isEmart && Object.values(prods).some((c) => c.allDangchak || (c.dangchak || []).length);
+    const hasBlank = !!(pickTpl && (pickTpl.products || []).some((p) => (p.regionRows || []).some((r) => r.blank)));
+    const hasZero = Object.values(prods).some((c) => (c.zero || []).length || (c.remove || []).length);
+    if (!hasDk && !hasBlank && !hasZero) return { rows: allRows, dkRows: [], zeroRows: [] };
     const normal = [];
     const dk = [];
+    const zr = []; // 0처리 센터라 명세서에서 빠진 줄 (화면 안내용)
     allRows.forEach((r) => {
       const tp = pickTpl ? matchEmartProduct(pickTpl, r.name, r.code) : null;
       const c = prods[tp ? tp.sheet : "new:" + r.name];
-      ((c && (c.allDangchak || (c.dangchak || []).includes(r.center))) ? dk : normal).push(r);
+      if (hasDk && c && (c.allDangchak || (c.dangchak || []).includes(r.center))) return dk.push(r);
+      if (tplCenterOffSet(c, tp, codeOfC).has(codeOfC(r.center))) return zr.push(r);
+      normal.push(r);
     });
-    return { rows: normal, dkRows: dk };
-  }, [allRows, emPick, pickTpl, isEmart]);
+    return { rows: normal, dkRows: dk, zeroRows: zr };
+  }, [allRows, emPick, pickTpl, isEmart]); // eslint-disable-line
   const plan = useMemo(() => (inv && inv.inv ? emartInvoicePlan(inv.inv, rows, settings) : null), [inv, rows, settings]);
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
@@ -14834,6 +14942,8 @@ function EmartInvoiceView({ emartOrders, authToken, cfg = EM_INV_CFG }) {
     return list;
   }, [inv, plan]);
   const run = async (key, only, rowsOverride, cfgOverride, fileLabel) => {
+    // 센터 0처리(피킹 원본의 빈 칸 포함)를 알기 전에 만들면 0처리 센터 명세서가 섞여 나올 수 있음
+    if (pickPv && pickPv.loadInfo && !pickTpl) return setMsg("피킹 원본을 읽는 중이에요. 잠시 뒤 다시 눌러주세요.");
     setBusy(key);
     setMsg("");
     try {
@@ -14889,6 +14999,25 @@ function EmartInvoiceView({ emartOrders, authToken, cfg = EM_INV_CFG }) {
           </div>
         }
       />
+      {zeroRows.length > 0 && (
+        <div style={{ ...cardStyle, padding: "10px 14px", marginBottom: 12, background: "#FFF8E6", borderColor: "#F0D9A0", fontSize: 12.5, lineHeight: 1.6 }}>
+          <b>센터 0처리로 명세서에서 뺀 발주</b> <span style={{ color: T.inkSoft }}>(상품 정보 관리 › 상품 › 센터 0처리에서 풀면 다시 들어가요)</span>
+          <div style={{ marginTop: 4 }}>
+            {Array.from(
+              zeroRows.reduce((m, r) => {
+                const k = r.name;
+                const x = m.get(k) || { name: r.name, centers: new Map() };
+                x.centers.set(r.center, (x.centers.get(r.center) || 0) + r.qty);
+                return m.set(k, x);
+              }, new Map()).values()
+            ).map((x) => (
+              <div key={x.name}>
+                · {x.name}: {Array.from(x.centers.entries()).map(([c, q]) => `${c} ${q.toLocaleString()}`).join(", ")}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {setOpen && <BrandInvoiceSettingsModal brand={cfg.brand} label={cfg.label} authToken={authToken} detected={detected} onClose={() => setSetOpen(false)} />}
       {supAddOpen && (
         <BrandSupplierAddModal
@@ -17302,6 +17431,12 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
     if ((c.zero || []).includes(center)) return "zero";
     return null;
   };
+  // 원본 피킹지에서 수량 칸이 빈 센터(원본 0처리) 중 [풀기] 안 한 것 (2026-12-11) - 엑셀은 원래대로 빈 칸, 2차 검증은 고정값
+  const blankZeroOf = (name, tp, center) => {
+    if (!tp || !(tp.regionRows || []).some((x) => x.blank && x.label === center)) return false;
+    const c = regCfgOfName(name, tp) || {};
+    return !c.allDangchak && !(c.unzero || []).includes(center);
+  };
   const firstSeen = useMemo(() => emartFirstSeenMap(emartOrders, knownEm, pv.channelKey), [emartOrders, knownEm]);
 
   useEffect(() => {
@@ -17472,6 +17607,7 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
       }
       const tpOf = (r) => (tplInfo ? matchEmartProduct(tplInfo, r.name, r.code) : null);
       const adjusted = []; // 피킹지 설정으로 0 고정·지역 빼기 한 줄 (2차 검증 고정값 안내용)
+      const blankKeys = new Set(); // 원본 0처리(빈 칸) 센터 줄: 발주는 피벗에 그대로, 상품 시트는 빈 칸 → 2차 검증 대조에서 뺌
       const dkByVendor = new Map(); // 당착: 공급사 -> { names, items: 상품 -> {센터: 수량}, centers }
       const ccPick = tplCentersKeyOf(pv) ? await settingNow(tplCentersKeyOf(pv)) : null; // 피킹지 센터 설정에서 뺀 센터
       const outRows = rows.filter((r) => {
@@ -17479,6 +17615,10 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
         if (tplCenterOff(ccPick, r.center, "removedPick")) return false;
         const tp = tpOf(r);
         const a = regAdjOf(r.name, tp, r.center);
+        if (!a && blankZeroOf(r.name, tp, r.center)) {
+          blankKeys.add(`${r.name}|${r.center}`);
+          adjusted.push({ name: r.name, center: r.center, qty: r.qty, reason: "원본 피킹지 0처리 센터 (상품 정보 관리 › 센터 0처리에서 풀 수 있어요)" });
+        }
         if (a === "dangchak") {
           const v = pv.supKey(r.vendor);
           const d = dkByVendor.get(v) || { vendor: v, items: new Map(), centers: new Set() };
@@ -17535,6 +17675,9 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
       );
       const hideRegionRows = new Map();
       Object.entries((pickCfg && pickCfg.products) || {}).forEach(([sheet, c]) => (c.remove || []).length && hideRegionRows.set(sheet, new Set(c.remove)));
+      // 원본 0처리(빈 칸) 센터를 상품 정보 관리에서 [풀기] 한 것 → 그 칸에 수량 수식 (2026-12-11)
+      const fillRegionRows = new Map();
+      Object.entries((pickCfg && pickCfg.products) || {}).forEach(([sheet, c]) => (c.unzero || []).length && fillRegionRows.set(sheet, new Set(c.unzero)));
       if (mode && mode.customer) {
         // 고객사 배포: 우리 피킹지에서 0고정·당착·지역 빼기 한 지역도 실제 발주 수량으로, 당착(오전현장) 시트 없이
         outRows.length = 0;
@@ -17551,7 +17694,7 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
           date: activeDate,
           bytes,
           report: rep,
-          rows: moved.length ? outRows.filter((r) => !movedKey.has(`${r.name}|${r.center}`)) : outRows,
+          rows: (moved.length ? outRows.filter((r) => !movedKey.has(`${r.name}|${r.center}`)) : outRows).filter((r) => !blankKeys.has(`${r.name}|${r.center}`)),
           allRows,
           adjusted: moved.length ? [...adjusted, ...moved.map((m) => ({ name: m.name, center: m.center, qty: m.qty, reason: "제주권(AZ공유) 시트로 (상품 시트는 0 고정)" }))] : adjusted,
           fullExport: !filterOn,
@@ -17573,7 +17716,7 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
       const productRank = sheetRank ? new Map(products.map((p, i) => [p.name, i])) : null;
       const fileName = mode ? `${pv.label}_${mode.vendor}_${mode.customer ? "고객사배포" : "수정용"}_${activeDate}.xlsx`.replace(/[\\/:*?"<>|]/g, "") : undefined;
       if (mode && !outRows.length) throw new Error("이 공급사 발주가 없어요.");
-      const rep = await pv.download(outRows, activeDate, customTpl, activeName, { dnInfo: emInfo, packOverride, sheetRank, productRank, formMap, centerOrder: pv.centerOrderKey ? centerOrderCfg : null, productFormMap, verify: mode ? null : verifyFn, hideRegionRows, regionCodeOf: (l) => String(l).trim(), dangchakSheets, customerCopy: !!(mode && mode.customer), fileName });
+      const rep = await pv.download(outRows, activeDate, customTpl, activeName, { dnInfo: emInfo, packOverride, sheetRank, productRank, formMap, centerOrder: pv.centerOrderKey ? centerOrderCfg : null, productFormMap, verify: mode ? null : verifyFn, hideRegionRows, fillRegionRows, regionCodeOf: (l) => String(l).trim(), dangchakSheets, customerCopy: !!(mode && mode.customer), fileName });
       if (mode) {
         logUi(mode.customer ? "download_customer_picking" : "download_edit_picking", `${pv.label} ${mode.vendor} ${activeDate}`, { channel: pv.brand, date: activeDate, vendor: mode.vendor });
         return;
@@ -17614,7 +17757,7 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
           return;
         }
         const raw = selected.qty[r.label] || 0;
-        const adj = regAdjOf(selected.name, selected.tpl, r.label);
+        const adj = regAdjOf(selected.name, selected.tpl, r.label) || (blankZeroOf(selected.name, selected.tpl, r.label) ? "zero" : null);
         const q = adj ? 0 : raw;
         seen.add(r.label);
         sub += q;
@@ -18649,6 +18792,9 @@ function gsZeroReason(p, key) {
   const name = p.name;
   const dk = getDangchakInfo(name);
   if (dk && dk.style === "combined" && dangchakHasRegion(dk, key)) return "당착 지역 → 당착(오전현장) 시트로 따로 나감";
+  const iz = gsInfoZeroOf(name, key);
+  if (iz === "zero") return "상품 정보 관리 0처리 (이 지역은 0으로 고정)";
+  if (iz === "unzero") return null;
   if (PICKING_QTY_ZERO_BY_NAME.some((o) => o.name === name && o.regionCode === key) || isQtyZeroByNorm(name, key)) return "상품 0고정 (이 지역은 0으로 고정)";
   const zk = dcVendorKey(name) || supplierGroupKey(p.supplier || "");
   if (isQtyZeroOverride(zk, key)) return `공급사 0고정 (${zk} · 이 지역은 0으로 고정)`;
@@ -21206,6 +21352,35 @@ function BrandProductInfoView({ brand, label, rows: allRowsIn, authToken, loadin
   const [editing, setEditing] = useState(null);
   const [busy, setBusy] = useState(null);
   const [msg, setMsg] = useState("");
+  // 센터 0처리 (2026-12-11): 피킹지 설정과 같은 설정(채널 피킹지 설정 products[시트])을 상품 정보 관리에서 바로 고침
+  //  0처리 → 피킹지 0 + 그 센터 거래명세서 안 나감 / 풀기 → 수량·명세서 다시 (원본에서 빈 칸인 센터도 풀 수 있음)
+  const zpv = TPL_PICK_CFG_OF()[brand] || null;
+  const zcfg = zpv ? zpv.pick || zpv : null;
+  const zPick = useSetting(zcfg ? zcfg.pickKey : "tpl_pick_none", authToken);
+  const zOrder = useSetting(zcfg ? zcfg.orderKey : "picking_order_none", authToken);
+  const [zTpl, setZTpl] = useState(null);
+  const [zeroFor, setZeroFor] = useState(null);
+  useEffect(() => {
+    if (zpv && zpv.loadInfo) zpv.loadInfo().then(setZTpl).catch(() => setZTpl({ products: [] }));
+  }, [brand]); // eslint-disable-line
+  const zItemOf = (r) => {
+    if (!zcfg || !zTpl) return null;
+    const tp = matchEmartProduct(zTpl, r.name, r.sku || undefined);
+    if (tp) return { tp, item: { title: r.name, byCode: {}, noQty: true, prod: { ...tp, pivot: r.supplier, pack: r.pack || tp.pack, sheet: tp.sheet } } };
+    // 새 상품: 표준 센터 목록 (없으면 원본에서 센터가 가장 많은 상품 시트 센터)
+    let labels = zpv.stdRegions && zpv.stdRegions.length ? [...zpv.stdRegions] : null;
+    if (!labels) {
+      const big = (zTpl.products || []).reduce((b, x) => ((x.regionRows || []).filter((y) => !y.subtotal).length > ((b && b.regionRows) || []).filter((y) => !y.subtotal).length ? x : b), null);
+      labels = big ? big.regionRows.filter((y) => !y.subtotal).map((y) => y.label) : [];
+    }
+    return { tp: null, item: { title: r.name, byCode: {}, noQty: true, prod: { sheet: "new:" + r.name, pivot: r.supplier, pack: r.pack, regionRows: labels.map((l) => ({ label: l, short: String(l).replace(/\(.*$/, "").replace(/\d+$/, "") })) } } };
+  };
+  const zOffOf = (r) => {
+    const z = zItemOf(r);
+    if (!z) return null;
+    const entry = ((zPick && zPick.products) || {})[z.item.prod.sheet];
+    return tplCenterOffSet(entry, z.tp, zcfg.codeOf || ((l) => String(l).trim()));
+  };
   const list = rows
     .map((r) => {
       const ov = info[r.name] || null;
@@ -21335,6 +21510,14 @@ function BrandProductInfoView({ brand, label, rows: allRowsIn, authToken, loadin
                       <BrandBadge brand={brand} />
                       <span style={{ fontWeight: 600 }}>{r.displayName}</span>
                       {!r.lastDate && brand === "EMART" && <span style={{ fontSize: 10.5, color: T.inkSoft }}>(최근 발주 없음)</span>}
+                      {(() => {
+                        const off = zOffOf(r);
+                        return off && off.size ? (
+                          <span title="이 센터들은 피킹지 0 · 거래명세서 안 나감 ([센터 0처리]에서 풀 수 있어요)" style={{ fontSize: 10.5, fontWeight: 700, color: "#fff", background: T.amberDeep, borderRadius: 8, padding: "1px 7px" }}>
+                            0처리 {off.size}곳
+                          </span>
+                        ) : null;
+                      })()}
                     </div>
                     {r.displayName !== r.name && <div style={{ fontSize: 11.5, color: T.inkSoft }}>원래 이름: {r.name}</div>}
                   </td>
@@ -21356,6 +21539,11 @@ function BrandProductInfoView({ brand, label, rows: allRowsIn, authToken, loadin
                         <button onClick={() => setEditing(r)} style={btn}>
                           <Pencil size={13} /> 수정
                         </button>
+                        {zcfg && (
+                          <button disabled={!zTpl} onClick={() => setZeroFor(r)} title="센터별 0처리 / 풀기 (0처리한 센터는 피킹지 0, 거래명세서 안 나감)" style={{ ...btn, color: T.steel, borderColor: T.steel + "66", opacity: zTpl ? 1 : 0.5 }}>
+                            센터 0처리
+                          </button>
+                        )}
                         <button
                           disabled={busy === r.name}
                           onClick={() => setEntry(r.name, (e) => (e.paused ? (delete e.paused, !e.discontinued && closeInactiveRange(e)) : ((e.paused = true), openInactiveRange(e)), e), r.paused ? `"${r.displayName}" 다시 나가요.` : `"${r.displayName}" 일시중지했어요.`)}
@@ -21379,10 +21567,15 @@ function BrandProductInfoView({ brand, label, rows: allRowsIn, authToken, loadin
           </tbody>
         </table>
       </div>
+      {zeroFor && zItemOf(zeroFor) && (
+        <FrozenPickSettingModal item={zItemOf(zeroFor).item} tplInfo={zTpl} pickCfg={zPick} orderCfg={zOrder} authToken={authToken} cfg={zcfg} onClose={() => setZeroFor(null)} />
+      )}
       {editing && (
         <BrandProductInfoModal
           row={editing}
           label={label}
+          onZero={zcfg && zTpl ? () => (setZeroFor(editing), setEditing(null)) : null}
+          zeroOff={zOffOf(editing)}
           onClose={() => setEditing(null)}
           onSave={async (vals) => {
             await setEntry(
@@ -21400,7 +21593,7 @@ function BrandProductInfoView({ brand, label, rows: allRowsIn, authToken, loadin
     </div>
   );
 }
-function BrandProductInfoModal({ row, label, onClose, onSave }) {
+function BrandProductInfoModal({ row, label, onClose, onSave, onZero, zeroOff }) {
   const ov = row.ov || {};
   const [displayName, setDisplayName] = useState(ov.displayName || "");
   const [packQty, setPackQty] = useState(ov.packQty ?? "");
@@ -21425,6 +21618,18 @@ function BrandProductInfoModal({ row, label, onClose, onSave }) {
             <input style={inputStyle} type="number" value={expiryDays} placeholder="공란" onChange={(e) => setExpiryDays(e.target.value)} />
           </Field>
         </div>
+        {onZero && (
+          <div style={{ border: `1px solid ${T.border}`, borderRadius: 6, padding: "10px 12px", display: "flex", alignItems: "center", gap: 10, background: "#FAFAF7" }}>
+            <div style={{ flex: 1, fontSize: 12.5, lineHeight: 1.55 }}>
+              <b>센터 0처리</b>{" "}
+              {zeroOff && zeroOff.size ? <span style={{ color: T.amberDeep, fontWeight: 700 }}>지금 {zeroOff.size}곳: {Array.from(zeroOff).join(", ")}</span> : <span style={{ color: T.inkSoft }}>지금 0처리한 센터 없음 (전 센터 나감)</span>}
+              <div style={{ color: T.inkSoft, fontSize: 11.5 }}>0처리한 센터는 피킹지 0, 거래명세서 안 나감 · 풀면 다시 나가요</div>
+            </div>
+            <button onClick={onZero} style={{ ...smallBtnStyle, fontWeight: 700, color: T.steel, borderColor: T.steel }}>
+              센터 0처리 설정
+            </button>
+          </div>
+        )}
         {err && <div style={{ fontSize: 12.5, color: T.danger, fontWeight: 600 }}>{err}</div>}
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
           <button onClick={onClose} style={smallBtnStyle}>
@@ -26235,9 +26440,26 @@ function isQtyZeroByNorm(name, regionCode) {
   const k = zeroNameKey(name);
   return PICKING_QTY_ZERO_BY_NORM.some((o) => o.key === k && (regionCode == null || o.regions.includes(regionCode)));
 }
+// 상품 정보 관리(GS)에서 정한 센터 0처리 / 0처리 풀기 (2026-12-11): zeroRegions = 0처리, unzeroRegions = 원래 0고정(시스템) 지역 풀기
+function gsInfoZeroOf(name, regionCode) {
+  const ov = productInfoOf(name);
+  if (!ov) return null;
+  if (Array.isArray(ov.unzeroRegions) && ov.unzeroRegions.includes(regionCode)) return "unzero";
+  if (Array.isArray(ov.zeroRegions) && ov.zeroRegions.includes(regionCode)) return "zero";
+  return null;
+}
+// 시스템(코드에 정해 둔) 0고정: 공급사 0고정 + 상품 0고정
+function gsSysZeroOf(name, supplier, regionCode) {
+  const zk = dcVendorKey(name) || supplierGroupKey(supplier || "");
+  if (isQtyZeroOverride(zk, regionCode)) return "supplier";
+  if (isQtyZeroByNorm(name, regionCode) || PICKING_QTY_ZERO_BY_NAME.some((o) => o.name === name && o.regionCode === regionCode)) return "product";
+  return null;
+}
 function isQtyZeroByNameInv(name, regionCode) {
   const dk = getInvDangchakInfo(name);
   if (dk && dk.style === "combined" && dangchakHasRegion(dk, regionCode)) return true;
+  const iz = gsInfoZeroOf(name, regionCode);
+  if (iz) return iz === "zero";
   if (isQtyZeroByNorm(name, regionCode)) return true;
   return PICKING_QTY_ZERO_BY_NAME.some((o) => o.name === name && o.regionCode === regionCode);
 }
@@ -26245,6 +26467,8 @@ function isQtyZeroByName(name, regionCode) {
   // 당착(오전현장)으로 따로 빠지는 지역은 평소 피킹지시서에서도 0으로 고정 (중복 집계 방지) - 상품마스터에서 바꾼 당착 분류도 그대로 따름
   const dk = getDangchakInfo(name);
   if (dk && dk.style === "combined" && dangchakHasRegion(dk, regionCode)) return true;
+  const iz = gsInfoZeroOf(name, regionCode);
+  if (iz) return iz === "zero";
   if (isQtyZeroByNorm(name, regionCode)) return true;
   return PICKING_QTY_ZERO_BY_NAME.some((o) => o.name === name && o.regionCode === regionCode);
 }
@@ -26279,8 +26503,9 @@ function buildProductsForDate(orders, activeDate, opts = {}) {
       if (opts.forDaily ? isProductInactiveOn(l.name, activeDate || o.createdAt) : isProductInactive(l.name)) return;
       // 이 상품이 DC 상품이면 DC 공급사 기준으로, 아니면 발주서 공급사 기준으로 0고정 여부를 판단 (상품마다 다를 수 있음)
       const zeroKey = dcVendorKey(l.name) || supplierKey;
-      const zeroed = regionKey && (isQtyZeroOverride(zeroKey, regionKey) || isQtyZeroByName(l.name, regionKey));
-      const zeroedInv = regionKey && (isQtyZeroOverride(zeroKey, regionKey) || isQtyZeroByNameInv(l.name, regionKey)); // 거래명세서용 (거래명세서 당착 기준)
+      const supZero = regionKey && isQtyZeroOverride(zeroKey, regionKey) && gsInfoZeroOf(l.name, regionKey) !== "unzero"; // 상품 정보 관리에서 푼 지역은 공급사 0고정도 안 씀
+      const zeroed = regionKey && (supZero || isQtyZeroByName(l.name, regionKey));
+      const zeroedInv = regionKey && (supZero || isQtyZeroByNameInv(l.name, regionKey)); // 거래명세서용 (거래명세서 당착 기준)
       if (!bySku[l.sku]) bySku[l.sku] = { sku: l.sku, name: l.name, packQty: l.packQty, supplier: o.supplier || "", regions: {} };
       if (Number(l.packQty) > 0) LAST_PACK_BY_NAME[l.name] = Number(l.packQty); // 발주 없는 날 0짜리 당착 시트의 입수용
       if (!bySku[l.sku].regions[regionKey]) {
@@ -29314,7 +29539,21 @@ function ProductInfoModal({ row, authToken, productInfo, onSaved, onClose }) {
     dkScope: effDk && effDk.style === "full" ? "full" : "regions",
     dkRegions: effDk && effDk.style === "combined" ? effDk.regions || [effDk.region] : [],
     dkGroup: (effDk && effDk.group) || defaultGroup,
+    zeroRegions: Array.isArray(cur.zeroRegions) ? cur.zeroRegions : [],
+    unzeroRegions: Array.isArray(cur.unzeroRegions) ? cur.unzeroRegions : [],
   }));
+  // 센터 0처리 (2026-12-11): 시스템 0고정(공급사·상품) + 상품 정보 관리 0처리 / 풀기
+  const sysZeroOf = (code) => gsSysZeroOf(key, row.supplier, code);
+  const zeroOn = (code) => (f.unzeroRegions.includes(code) ? false : f.zeroRegions.includes(code) || !!sysZeroOf(code));
+  const toggleZero = (code) => {
+    const sys = !!sysZeroOf(code);
+    const on = zeroOn(code);
+    setF((x) => ({
+      ...x,
+      zeroRegions: on || sys ? x.zeroRegions.filter((c) => c !== code) : [...x.zeroRegions, code],
+      unzeroRegions: sys && on ? [...x.unzeroRegions, code] : x.unzeroRegions.filter((c) => c !== code),
+    }));
+  };
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
@@ -29333,7 +29572,7 @@ function ProductInfoModal({ row, authToken, productInfo, onSaved, onClose }) {
     // 이 창이 다루지 않는 값(일시중지·삭제·기간·브랜드·편·피킹지 당착 등)은 그대로 유지 (2026-11-19)
     const keep = {};
     Object.entries(cur).forEach(([k, v]) => {
-      if (!["packQty", "expiryDays", "displayName", "dc", "dangchak", "invDangchak", "pickDangchak"].includes(k)) keep[k] = v;
+      if (!["packQty", "expiryDays", "displayName", "dc", "dangchak", "invDangchak", "pickDangchak", "zeroRegions", "unzeroRegions"].includes(k)) keep[k] = v;
     });
     // 피킹지 당착은 이 창에서 안 바꿈: 예전 값(dangchak)이 있으면 피킹지 쪽으로 옮겨서 피킹지는 지금 그대로
     if (cur.pickDangchak !== undefined) keep.pickDangchak = cur.pickDangchak;
@@ -29387,6 +29626,9 @@ function ProductInfoModal({ row, authToken, productInfo, onSaved, onClose }) {
     }
     const dn = String(f.displayName).trim();
     if (dn && dn !== key) entry.displayName = dn;
+    // 센터 0처리 / 풀기
+    if (f.zeroRegions.length) entry.zeroRegions = REGION_ORDER_TABLE.map((r) => r.code).filter((c) => f.zeroRegions.includes(c)).concat(f.zeroRegions.filter((c) => !REGION_ORDER_TABLE.some((r) => r.code === c)));
+    if (f.unzeroRegions.length) entry.unzeroRegions = [...f.unzeroRegions];
     // 명세서 구분: 기본과 같으면 저장하지 않음. DC와 당착은 같이 고를 수 있음 (2026-11-18)
     const wantDc = f.cat.includes("DC");
     const wantDk = f.cat.includes("당착");
@@ -29603,6 +29845,40 @@ function ProductInfoModal({ row, authToken, productInfo, onSaved, onClose }) {
             <div style={baseTxt}>
               기본: <b>{baseCat}</b>
               {baseCat !== "일반" ? ` · ${piCategoryOf(baseDc, baseDk).detail}` : ""} — {catHelp}
+            </div>
+          </div>
+
+          <div>
+            <div style={label}>센터 0처리</div>
+            <div style={{ border: `1px solid ${T.border}`, borderRadius: 10, padding: 12 }}>
+              <div style={{ fontSize: 12.5, color: T.inkSoft, marginBottom: 8 }}>
+                누르면 0처리 ↔ 풀기. <b style={{ color: T.amberDeep }}>0처리</b>한 지역은 피킹지 수량 0, 그 지역 거래명세서에서 빠져요. 풀면 다시 나가요. (지금 {REGION_ORDER_TABLE.filter((r) => zeroOn(r.code)).length}곳 0처리)
+              </div>
+              {["A", "B"].map((zone) => (
+                <div key={zone} style={{ marginBottom: zone === "A" ? 10 : 0 }}>
+                  <div style={{ fontSize: 11.5, fontWeight: 700, color: T.inkSoft, marginBottom: 5 }}>{zone}구역</div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                    {REGION_ORDER_TABLE.filter((r) => r.zone === zone).map((r) => {
+                      const on = zeroOn(r.code);
+                      const sys = sysZeroOf(r.code);
+                      const released = sys && f.unzeroRegions.includes(r.code);
+                      return (
+                        <button
+                          key={r.code}
+                          onClick={() => toggleZero(r.code)}
+                          title={sys ? (released ? "원래 0고정인 지역을 풀었어요 (누르면 다시 0처리)" : `원래 0고정 (${sys === "supplier" ? "공급사" : "상품"} 규칙) - 누르면 풀려요`) : on ? "0처리 (누르면 풀기)" : "누르면 0처리"}
+                          style={{ ...chip(on), padding: "5px 10px", fontSize: 12, ...(on ? { borderColor: T.amberDeep, background: "#FFF2CC", color: "#7A4A00" } : released ? { borderStyle: "dashed", borderColor: T.teal } : {}) }}
+                        >
+                          {r.name}
+                          {on ? " · 0" : ""}
+                          {sys && !released ? " (기본)" : ""}
+                          {released ? " (풀림)" : ""}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
 
