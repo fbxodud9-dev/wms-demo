@@ -5859,15 +5859,31 @@ function VolumeTrend({ baseDate, dayOf, onMonthsNeed }) {
     if (onMonthsNeed) onMonthsNeed(monthly ? (compare ? TREND_MONTHS * 2 : TREND_MONTHS) : 0);
   }, [monthly, compare]); // eslint-disable-line
   const dates = useMemo(() => (monthly ? trendMonthsOf(baseDate).map((m) => m + "-01") : trendDatesOf(baseDate, range)), [baseDate, range]); // eslint-disable-line
+  // 월별: 달 합계는 한 번 계산하면 기억 (데이터가 바뀌면 dayOf가 새로 만들어져서 다시 계산) · 버튼은 바로 반응하고 계산은 그다음에
+  const monthCache = useRef({ fn: null, map: new Map() });
+  const aggMonth = (ym, upTo) => {
+    if (monthCache.current.fn !== dayOf) monthCache.current = { fn: dayOf, map: new Map() };
+    const k = ym + "|" + upTo;
+    const mc = monthCache.current.map;
+    if (!mc.has(k)) mc.set(k, sumVolumeDays(monthDatesOf(ym, upTo).map(dayOf)));
+    return mc.get(k);
+  };
+  const buildMonthly = () =>
+    trendMonthsOf(baseDate).map((m) => ({ date: m + "-01", month: m, day: aggMonth(m, baseDate), prev: compare ? aggMonth(prevYearMonth(m), shiftDateStr(baseDate, -365)) : null, partial: m === baseDate.slice(0, 7) }));
+  const [monthDays, setMonthDays] = useState(null);
+  const [monthBusy, setMonthBusy] = useState(false);
+  useEffect(() => {
+    if (!monthly) return;
+    setMonthBusy(true);
+    const t = setTimeout(() => {
+      setMonthDays(buildMonthly());
+      setMonthBusy(false);
+    }, 30);
+    return () => clearTimeout(t);
+  }, [monthly, compare, baseDate, dayOf]); // eslint-disable-line
   const days = useMemo(
-    () =>
-      monthly
-        ? trendMonthsOf(baseDate).map((m) => {
-            const py = prevYearMonth(m);
-            return { date: m + "-01", month: m, day: sumVolumeDays(monthDatesOf(m, baseDate).map(dayOf)), prev: compare ? sumVolumeDays(monthDatesOf(py, shiftDateStr(baseDate, -365)).map(dayOf)) : null, partial: m === baseDate.slice(0, 7) };
-          })
-        : dates.map((d) => ({ date: d, day: dayOf(d), prev: dayOf(shiftDateStr(d, -7)) })),
-    [dates, dayOf, monthly, compare, baseDate]
+    () => (monthly ? monthDays || trendMonthsOf(baseDate).map((m) => ({ date: m + "-01", month: m, day: null, prev: null, partial: m === baseDate.slice(0, 7) })) : dates.map((d) => ({ date: d, day: dayOf(d), prev: dayOf(shiftDateStr(d, -7)) }))),
+    [dates, dayOf, monthly, monthDays, baseDate]
   );
   const isBaseX = (x) => (monthly ? x.month === baseDate.slice(0, 7) : x.date === baseDate);
   const monthLab = (x, i) => `${i === 0 || x.month.slice(5) === "01" ? `'${x.month.slice(2, 4)}.` : ""}${Number(x.month.slice(5))}월`;
@@ -5891,15 +5907,20 @@ function VolumeTrend({ baseDate, dayOf, onMonthsNeed }) {
     B = 34;
   // 세로 눈금: 10만이 넘는 그래프는 10만 단위 (40만이 넘으면 50만·60만…으로 자동으로 늘어남), 작은 채널은 자동
   const peak = Math.max(...vals, ...(compare ? prevVals : [0]), 1);
-  const STEP = 100000;
-  const top = peak >= STEP ? Math.ceil((peak * 1.06) / STEP) * STEP : niceMax(peak * 1.08);
+  // 눈금 간격: 10만 단위가 기본, 값이 크면(월별 등) 눈금이 6개 안팎이 되게 20만·50만·100만…으로 넓힘
+  const STEP = (() => {
+    if (peak < 100000) return 100000;
+    const cands = [1, 2, 2.5, 5].flatMap((f) => [1e5, 1e6, 1e7, 1e8].map((b) => f * b)).sort((a, b) => a - b);
+    return cands.find((st) => (peak * 1.06) / st <= 6) || cands[cands.length - 1];
+  })();
+  const top = peak >= 100000 ? Math.ceil((peak * 1.06) / STEP) * STEP : niceMax(peak * 1.08);
   const n = days.length;
   const xs = days.map((_, i) => L + ((W - L - R) * (i + 0.5)) / n);
   const Y = (v) => TP + (H - TP - B) * (1 - v / top);
   const linePts = xs.map((x, i) => `${x.toFixed(1)},${Y(vals[i]).toFixed(1)}`).join(" ");
   const areaD = n ? `M${xs[0].toFixed(1)},${Y(0).toFixed(1)} ` + xs.map((x, i) => `L${x.toFixed(1)},${Y(vals[i]).toFixed(1)}`).join(" ") + ` L${xs[n - 1].toFixed(1)},${Y(0).toFixed(1)} Z` : "";
   const prevPts = xs.map((x, i) => `${x.toFixed(1)},${Y(prevVals[i]).toFixed(1)}`).join(" ");
-  const ticks = peak >= STEP ? Array.from({ length: top / STEP + 1 }, (_, i) => i * STEP) : [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(top * f));
+  const ticks = peak >= 100000 ? Array.from({ length: top / STEP + 1 }, (_, i) => i * STEP) : [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(top * f));
   const tickLabel = (t) => (!t ? "0" : fmtK(t));
   const labelEvery = n > 20 ? 3 : n > 14 ? 2 : 1;
   const gid = "trendg-" + cur.id;
@@ -6074,6 +6095,7 @@ function VolumeTrend({ baseDate, dayOf, onMonthsNeed }) {
       `}</style>
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "14px 18px 6px", flexWrap: "wrap" }}>
         <div style={{ fontSize: 15, fontWeight: 700 }}>물동량 추이</div>
+        {monthly && monthBusy && <span style={{ fontSize: 12, color: T.inkSoft, display: "inline-flex", alignItems: "center", gap: 5 }}><Loader2 size={13} className="spin" /> 월별 합계 계산 중…</span>}
         <div style={{ display: "inline-flex", border: `1px solid ${T.border}`, borderRadius: 8, overflow: "hidden" }}>
           {TREND_RANGES.map((r) => (
             <button key={r.id} onClick={() => setRange(r.id)} style={segBtn(range === r.id)}>
@@ -6298,19 +6320,23 @@ function VolumeDashboard({ orders, emartOrders = [], frozenOrders = [], emFrozen
   const editsPrev = useSetting(dailyEditsKey(prevDate.slice(0, 7)), authToken);
   // 지워진 지난 날짜용: 일별 집계에 저장된 날짜별 스냅샷
   const [gsStored, setGsStored] = useState({});
+  const gsLoadedRef = useRef(new Set());
   useEffect(() => {
     if (!authToken) return;
     let cancelled = false;
-    Array.from(new Set([baseDate.slice(0, 7), prevDate.slice(0, 7), shiftDateStr(baseDate, -20).slice(0, 7), shiftDateStr(baseDate, -40).slice(0, 7), ...extraMonths])).forEach((m) =>
-      apiFetch(`/gs-daily?month=${m}`, authToken)
-        .then((r) => {
-          if (cancelled) return;
-          const add = {};
-          (r.days || []).forEach((d) => (add[String(d.date).slice(0, 10)] = d.data));
-          setGsStored((prev) => ({ ...prev, ...add }));
-        })
-        .catch(() => {})
-    );
+    // 이미 받은 달은 다시 안 받고, 받은 것을 한 번에 반영 (월별 렉 방지)
+    const months = Array.from(new Set([baseDate.slice(0, 7), prevDate.slice(0, 7), shiftDateStr(baseDate, -20).slice(0, 7), shiftDateStr(baseDate, -40).slice(0, 7), ...extraMonths])).filter((m) => !gsLoadedRef.current.has(m));
+    if (!months.length) return;
+    Promise.all(months.map((m) => apiFetch(`/gs-daily?month=${m}`, authToken).then((r) => [m, r]).catch(() => null))).then((got) => {
+      if (cancelled) return;
+      const add = {};
+      got.forEach((x) => {
+        if (!x) return;
+        if (x[0] !== localDateStr().slice(0, 7)) gsLoadedRef.current.add(x[0]); // 이번 달은 매번 새로 받음
+        (x[1].days || []).forEach((d) => (add[String(d.date).slice(0, 10)] = d.data));
+      });
+      if (Object.keys(add).length) setGsStored((prev) => ({ ...prev, ...add }));
+    });
     return () => {
       cancelled = true;
     };
@@ -6383,17 +6409,40 @@ function VolumeDashboard({ orders, emartOrders = [], frozenOrders = [], emFrozen
     const keys = trendKeys;
     const need = keys.filter((k) => !(k in SETTING_CACHE));
     if (!need.length) return;
+    // 다 받은 뒤 한 번에 반영 (하나 받을 때마다 그래프를 다시 계산하면 월별에서 크게 느려짐)
     Promise.all(
       need.map((k) =>
         apiFetch(`/settings/${k}`, authToken)
-          .then((r) => !(k in SETTING_CACHE) && publishSetting(k, r ? r.value ?? null : null))
-          .catch(() => {})
+          .then((r) => [k, r ? r.value ?? null : null])
+          .catch(() => null)
       )
-    ).then(() => !cancelled && setTrendTick((t) => t + 1));
+    ).then((got) => {
+      got.forEach((x) => x && !(x[0] in SETTING_CACHE) && publishSetting(x[0], x[1]));
+      if (!cancelled) setTrendTick((t) => t + 1);
+    });
     return () => {
       cancelled = true;
     };
   }, [authToken, trendMonths]); // eslint-disable-line
+  // 그래프용 빠른 계산 (2026-12-11 월별 렉): 그날 발주가 없는 채널은 빈 목록으로 계산 (결과는 같고, 전체 발주를 날짜마다 다시 훑지 않음)
+  const chDates = useMemo(() => {
+    const ds = (arr) => new Set(arr.map((o) => o.createdAt));
+    return { gs: ds(orders), em: ds(emartOrders), fr: ds(frozenOrders), ef: ds(emFrozenOrders), sv: ds(sevenOrders), sf: ds(sevenFrozenOrders), bg: ds(bgfOrders), bf: ds(bgfFrozenOrders) };
+  }, [orders, emartOrders, frozenOrders, emFrozenOrders, sevenOrders, sevenFrozenOrders, bgfOrders, bgfFrozenOrders]);
+  const NO_ORDERS = useMemo(() => [], []);
+  const autoOfFast = (date, edits, emSaved, frSaved, efSaved, svSaved, sfSaved, bgSaved, bfSaved) => {
+    const pk = (arr, set) => (set.has(date) ? arr : NO_ORDERS);
+    return {
+      ...computeBgfAuto(pk(bgfOrders, chDates.bg), pk(bgfFrozenOrders, chDates.bf), date, bgRules, bfRules, edits && edits["BGF"], edits && edits["BGF냉동"], bgSaved, bfSaved),
+      ...computeDeliAuto(date, dlRules, edits && edits["이마트델리"], dlSavedOf(date)),
+      ...computeSevenAuto(pk(sevenOrders, chDates.sv), date, svRules, edits && edits["세븐일레븐"], svSaved),
+      ...computeSevenFrozenAuto(pk(sevenFrozenOrders, chDates.sf), date, sfRules, edits && edits["세븐냉동"], sfSaved),
+      ...computeEmFrozenAuto(pk(emFrozenOrders, chDates.ef), date, efRules, edits && edits["이마트냉동"], efSaved),
+      ...computeGsAuto(pk(orders, chDates.gs), date, dailyRules, edits && edits.GS, gsStored[date]),
+      ...computeEmartAuto(pk(emartOrders, chDates.em), date, emRules, edits && edits["이마트"], emSaved),
+      ...computeFrozenAuto(pk(frozenOrders, chDates.fr), date, frRules, edits && edits["GS냉동"], frSaved),
+    };
+  };
   const trendDayOf = useMemo(() => {
     const cache = new Map();
     return (date) => {
@@ -6403,7 +6452,23 @@ function VolumeDashboard({ orders, emartOrders = [], frozenOrders = [], emFrozen
       if (cache.has(date)) return cache.get(date);
       const m = date.slice(0, 7);
       const C = (k) => SETTING_CACHE[k];
-      const d = computeVolumeDay(autoOf(date, C(dailyEditsKey(m)) || {}, C(emartDailyKey(m)), C(gsFrozenDailyKey(m)), C(emFrozenDailyKey(m)), C(sevenDailyKey(m)), C(sevenFrozenDailyKey(m)), C(bgfDailyKey(m)), C(bgfFrozenDailyKey(m))), savedMap[date]);
+      // 그날 아무 기록도 없는 날(발주·저장 물동량·일별 집계 저장·직접 고친 값 모두 없음)은 계산 없이 0 (월별에서 빈 날이 대부분이라 크게 빨라짐)
+      const ed = C(dailyEditsKey(m)) || {};
+      const noData =
+        !Object.values(chDates).some((st) => st.has(date)) &&
+        !(savedMap[date] && Object.keys(savedMap[date]).length) &&
+        !gsStored[date] &&
+        !Object.values(ed).some((x) => x && typeof x === "object" && x[date]) &&
+        ![emartDailyKey, gsFrozenDailyKey, emFrozenDailyKey, sevenDailyKey, sevenFrozenDailyKey, bgfDailyKey, bgfFrozenDailyKey, emdeliDailyKey].some((kf) => {
+          const v = C(kf(m));
+          return !!(v && v.days && v.days[date]);
+        });
+      if (noData) {
+        if (!cache.has("__empty")) cache.set("__empty", computeVolumeDay(autoOfFast("0000-01-01", {}, null, null, null, null, null, null, null), undefined));
+        cache.set(date, cache.get("__empty"));
+        return cache.get("__empty");
+      }
+      const d = computeVolumeDay(autoOfFast(date, C(dailyEditsKey(m)) || {}, C(emartDailyKey(m)), C(gsFrozenDailyKey(m)), C(emFrozenDailyKey(m)), C(sevenDailyKey(m)), C(sevenFrozenDailyKey(m)), C(bgfDailyKey(m)), C(bgfFrozenDailyKey(m))), savedMap[date]);
       cache.set(date, d);
       return d;
     };
@@ -8739,7 +8804,19 @@ function computeEmartDailySnapshot(emartOrders, date, rules) {
   return { products: Array.from(m.values()).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) };
 }
 // 저장 형식(용량 절약): { sups: [공급사...], days: { 날짜: [[상품명, 공급사번호, 수량], ...] } }
+// 같은 달 저장값을 날짜마다 다시 풀지 않게 기억 (2026-12-11 대시보드 월별 렉: 날짜마다 한 달치를 통째로 풀고 있었음)
+//  - 설정 값은 바뀔 때 새 객체로 바뀌므로 객체 기준으로 기억해도 안전
+const PACK_EMART_MEMO = new WeakMap();
 function packEmartMonth(v) {
+  if (v && typeof v === "object") {
+    // 바깥 객체는 매번 새로 (일별 집계 화면이 d[날짜] = …로 날짜를 덧붙이므로 기억한 것과 섞이지 않게)
+    let hit = PACK_EMART_MEMO.get(v);
+    if (!hit) PACK_EMART_MEMO.set(v, (hit = packEmartMonthRaw(v)));
+    return { ...hit };
+  }
+  return packEmartMonthRaw(v);
+}
+function packEmartMonthRaw(v) {
   const out = {};
   Object.entries((v && v.days) || {}).forEach(([d, list]) => (out[d] = { products: (list || []).map(([name, si, qty]) => ({ name, supplier: (v.sups || [])[si] || "미지정", qty })) }));
   return out;
