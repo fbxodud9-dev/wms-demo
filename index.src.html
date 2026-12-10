@@ -10484,7 +10484,8 @@ function analyzeEmartTemplate(tpl, regionRe = /\(저온\)|\(상온\)|\(냉동\)/
           if (!pack && x && !x.f && typeof x.v === "number" && x.v > 0) pack = x.v;
         }
         const qc = s.cells.get(qCol + r);
-        const blank = oneCol && (!qc || (!qc.f && (qc.v == null || qc.v === "")));
+        // 고정값: 수량 칸이 비었거나 수식 없이 숫자(0 등)만 적힌 칸 = 원본 0처리
+        const blank = oneCol && (!qc || !qc.f);
         regionRows.push(blank ? { label: c.v, short, blank: true } : { label: c.v, short });
       } else if (/합계$/.test(c.v.trim()) && c.v.trim() !== "총합계") regionRows.push({ label: c.v.trim(), subtotal: true });
     }
@@ -11222,6 +11223,8 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
     return v && tpl.products.some((p) => p.pivot === v) ? v : null;
   };
   const formPivotOf = {};
+  // 폼을 바꾼 원래 상품의 원본 고정값(0) 센터 - 상품 자기 것이라 폼을 바꿔도 유지 (2026-12-11). 복사해 온 폼 상품의 고정값은 안 따라감
+  const ownBlankOf = (cur) => (cur && !cur.isNew ? { sheet: cur.sheet, labels: (cur.regionRows || []).filter((r) => r.blank).map((r) => String(r.label).trim()) } : null);
   {
     const own = new Set();
     agg.forEach((item) => {
@@ -11237,6 +11240,7 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
       item.formKey = key;
       item.formOwnPack = cur ? cur.pack : 0; // 원래 시트 입수 (복사한 시트 입수 대신)
       item.formOwnTitle = cur ? cur.sheetTitle : "";
+      item.formOwnBlank = ownBlankOf(cur);
     });
     // 상품별 폼 변경 (opts.productFormMap: 상품명 → 틀로 쓸 상품 시트, 2026-11-05): 그 상품만 고른 시트 모양으로 새로 만듦 (피벗은 원래 공급사 피벗)
     const ownSheets = new Set();
@@ -11252,6 +11256,7 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
           if (!item.formSrc) item.formPivotKeep = cur.pivot;
           if (item.formOwnPack == null) item.formOwnPack = cur.pack;
           if (!item.formOwnTitle) item.formOwnTitle = cur.sheetTitle;
+          if (!item.formOwnBlank) item.formOwnBlank = ownBlankOf(cur);
           ownSheets.add(cur.sheet);
         }
         item.prod = null;
@@ -11387,7 +11392,7 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
     mutate.pivot = pivot;
     await cloneEmartSheet(tpl, srcProd.sheet, newName, mutate);
     const boxQ0 = (opts.packOverride && opts.packOverride.get(item.name)) || ((item.formSrc || item.formSheet) && !(item.box > 1) && item.formOwnPack) || item.box;
-    const np = { sheet: newName, pivot, k, col: srcProd.col, title: item.name, keys: [emartNorm(item.name)], regions: srcProd.regions, regionRows: (srcProd.regionRows || []).map(({ blank, ...r }) => r), // 복사해 온 시트의 원본 0처리(빈 칸)는 물려받지 않음 (아래에서 수식으로 채움)
+    const np = { sheet: newName, pivot, k, col: srcProd.col, title: item.name, keys: [emartNorm(item.name)], regions: srcProd.regions, regionRows: (srcProd.regionRows || []).map(({ blank, ...r }) => r), srcBlank: (srcProd.regionRows || []).filter((r) => r.blank).map((r) => String(r.label).trim()), // 복사해 온 시트의 원본 0처리(빈 칸)는 물려받지 않음 (아래에서 수식으로 채움)
       pack: boxQ0 > 1 ? boxQ0 : srcProd.pack, sheetTitle: pvRe || item.formSheet ? newTitleOf() : srcProd.sheetTitle, isNew: true };
     // 폼 변경 상품: 원래 시트 이름이 남아 있어서 "(00827)"이 붙었으면, 원래 시트가 빠진 뒤 원래 이름으로 되돌림
     if (item.formSrc || item.formSheet) {
@@ -11836,6 +11841,28 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
       // 같은 시트에 다른 상품 수량 열이 있으면 건드리지 않음
       if ([...ws.cells].some(([ref, c]) => c.f && /VLOOKUP\(\$?A\$?\d+,/.test(c.f) && splitRef(ref).c !== col)) return;
       const isRegion = (a) => a && !a.f && typeof a.v === "string" && tpl.regionRe.test(a.v) && !/합계/.test(a.v);
+      // 원본(손대기 전 템플릿)에서 고정값이던 센터만 - 이 빌드 중에 일부러 0을 넣은 칸(제주권 이동 등)은 건드리지 않음
+      const pristine = new Set(cloned ? prod.srcBlank || [] : (prod.regionRows || []).filter((x) => x.blank).map((x) => String(x.label).trim()));
+      (report.jejuMoved || []).forEach((m) => m.sheet === prod.sheet && pristine.delete(String(m.center).trim()));
+      // 폼을 바꾼 상품: 자기 원래 시트의 고정값(0) 센터는 그대로 0 (상품 정보 관리에서 푼 센터만 채움)
+      const ownB = cloned && item.formOwnBlank;
+      const ownUn = ownB && opts.fillRegionRows ? opts.fillRegionRows.get(ownB.sheet) : null;
+      if (ownB) ownB.labels.forEach((l) => !(ownUn && ownUn.has(codeOfR(l))) && pristine.delete(l));
+      //  폼 시트에서는 그 센터에 수식이 있으면 비워서 0 (원래 시트처럼)
+      const ownZero = new Set(ownB ? ownB.labels.filter((l) => !(ownUn && ownUn.has(codeOfR(l)))) : []);
+      if (ownZero.size) {
+        report.keptOwnZero = report.keptOwnZero || [];
+        for (let r = 1; r <= ws.maxRow; r++) {
+          const a = ws.cells.get("A" + r);
+          if (!isRegion(a) || !ownZero.has(a.v.trim())) continue;
+          const q = ws.cells.get(qc + r);
+          if (!q || !q.f) continue;
+          setCellXml(ws, qc + r, null);
+          report.keptOwnZero.push({ sheet: prod.sheet, name: item.name, center: a.v.trim() });
+        }
+        readSheetCells(ws, tpl.sst);
+      }
+      if (!pristine.size) return;
       const okRows = [];
       const blankRows = [];
       for (let r = 1; r <= ws.maxRow; r++) {
@@ -11843,7 +11870,7 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
         if (!isRegion(a)) continue;
         const q = ws.cells.get(qc + r);
         if (q && q.f && /VLOOKUP/i.test(q.f)) okRows.push(r);
-        else if (!q || (!q.f && (q.v == null || q.v === ""))) blankRows.push({ r, label: a.v.trim() });
+        else if ((!q || !q.f) && pristine.has(a.v.trim())) blankRows.push({ r, label: a.v.trim() }); // 원본에서 빈 칸·고정값(0 등)이던 센터
       }
       if (!okRows.length || !blankRows.length) return;
       const rowEls = Array.from(ws.doc.getElementsByTagName("row"));
@@ -12410,7 +12437,10 @@ function FrozenPickSettingModal({ item, tplInfo, pickCfg, orderCfg, authToken, o
   // 원본 0처리: 피킹 원본에서 수량 칸이 빈 센터 줄 (예: 세븐 군고구마 수도권·해인기흥·수원·오포). [원래대로] = 풀기(unzero) (2026-12-11)
   const unSet = new Set(cur.unzero || []);
   const blankSet = new Set(String(p.sheet).startsWith("new:") ? [] : (p.regionRows || []).filter((r) => r.blank).map((r) => cfg.codeOf(r.label)));
-  const zeroSet = new Set([...(cur.zero || []), ...[...blankSet].filter((c) => !unSet.has(c))]);
+  // 새 상품 0처리는 상품코드별 (item.prodId, 2026-12-11) - 이름이 같은 다른 공급사 상품은 따라가지 않음
+  const zid = String(p.sheet).startsWith("new:") ? item.prodId || "" : "";
+  const ownZero = tplZeroList(cur, zid);
+  const zeroSet = new Set([...ownZero, ...[...blankSet].filter((c) => !unSet.has(c))]);
   const removeSet = new Set(cur.remove || []);
   const dkSet = new Set(cur.dangchak || []); // 이마트만: 당착 (그 센터는 평소 시트 0, 공급사 끝 (오전현장) 시트로)
   const DK = !!cfg.allowDangchak;
@@ -12457,18 +12487,26 @@ function FrozenPickSettingModal({ item, tplInfo, pickCfg, orderCfg, authToken, o
     const r = await updateSetting(cfg.pickKey, authToken, (v) => {
       const products = { ...((v && v.products) || {}) };
       const old = products[p.sheet] || {};
-      const c = { zero: [...(old.zero || [])], remove: [...(old.remove || [])], dangchak: [...(old.dangchak || [])], unzero: [...(old.unzero || [])] };
-      c.zero = c.zero.filter((x) => !codes.includes(x));
+      const c = { zero: [...(zid ? old.zero || [] : old.zero || [])], remove: [...(old.remove || [])], dangchak: [...(old.dangchak || [])], unzero: [...(old.unzero || [])] };
+      const zb = { ...(old.zeroBy || {}) };
+      let zl = zid ? [...tplZeroList(old, zid)] : c.zero; // 상품코드별이면 이 상품 목록만 고침 (이름 공통 zero는 그대로)
+      zl = zl.filter((x) => !codes.includes(x));
       c.remove = c.remove.filter((x) => !codes.includes(x));
       c.dangchak = c.dangchak.filter((x) => !codes.includes(x));
       c.unzero = c.unzero.filter((x) => !codes.includes(x));
-      if (kind === "zero") c.zero.push(...codes.filter((x) => !blankSet.has(x))); // 원본 0처리 센터는 [풀기]만 지우면 다시 0
+      if (kind === "zero") zl.push(...codes.filter((x) => !blankSet.has(x))); // 원본 0처리 센터는 [풀기]만 지우면 다시 0
+      if (zid) {
+        // 이름 공통 zero가 없고 이 상품도 0처리 없으면 지움, 아니면 (빈 목록이어도) 이 상품 것으로 저장 → 공통 zero를 안 따라감
+        if (zl.length || (old.zero || []).length) zb[zid] = zl;
+        else delete zb[zid];
+      } else c.zero = zl;
+      if (Object.keys(zb).length) c.zeroBy = zb;
       if (kind === "remove") c.remove.push(...codes);
       if (kind === "dangchak") c.dangchak.push(...codes);
       if (kind === "clear") c.unzero.push(...codes.filter((x) => blankSet.has(x))); // 원본 0처리 센터 풀기 → 수량이 나가고 명세서도 다시
       if (!c.dangchak.length) delete c.dangchak;
       if (!c.unzero.length) delete c.unzero;
-      if (c.zero.length || c.remove.length || (c.dangchak && c.dangchak.length) || (c.unzero && c.unzero.length)) products[p.sheet] = c;
+      if (c.zero.length || c.remove.length || (c.dangchak && c.dangchak.length) || (c.unzero && c.unzero.length) || c.zeroBy) products[p.sheet] = c;
       else delete products[p.sheet];
       return { ...v, products };
     });
@@ -12623,7 +12661,7 @@ function FrozenPickSettingModal({ item, tplInfo, pickCfg, orderCfg, authToken, o
                         <td style={{ ...cell, textAlign: "center", fontWeight: 800 }}>
                           {r.short || r.code}
                           {on && <span style={{ marginLeft: 4, fontSize: 10.5, color: "#fff", background: T.danger, borderRadius: 8, padding: "1px 6px" }}>선택</span>}
-                          {!on && z && <span title={blankSet.has(r.code) && !(cur.zero || []).includes(r.code) ? "원본 피킹지에서 수량 칸이 비어 있는 센터 (원본 0처리) - [원래대로]로 풀 수 있어요" : undefined} style={{ marginLeft: 4, fontSize: 10.5, color: "#fff", background: T.amberDeep, borderRadius: 8, padding: "1px 6px" }}>{ZL}{blankSet.has(r.code) && !(cur.zero || []).includes(r.code) ? "(원본)" : ""}</span>}
+                          {!on && z && <span title={blankSet.has(r.code) && !ownZero.includes(r.code) ? "원본 피킹지에서 수량 칸이 비어 있는 센터 (원본 0처리) - [원래대로]로 풀 수 있어요" : undefined} style={{ marginLeft: 4, fontSize: 10.5, color: "#fff", background: T.amberDeep, borderRadius: 8, padding: "1px 6px" }}>{ZL}{blankSet.has(r.code) && !ownZero.includes(r.code) ? "(원본)" : ""}</span>}
                           {!on && dk && <span style={{ marginLeft: 4, fontSize: 10.5, color: "#fff", background: "#C1562F", borderRadius: 8, padding: "1px 6px" }}>당착</span>}
                           {!on && rm && <span style={{ marginLeft: 4, fontSize: 10.5, color: "#fff", background: "#B03A2E", borderRadius: 8, padding: "1px 6px" }}>빠짐</span>}
                         </td>
@@ -14830,9 +14868,20 @@ const GS_FROZEN_INV_CFG = {
 // 템플릿 채널 상품 한 개의 "명세서에서 빠지는 센터" (2026-12-11)
 //  = 0처리(zero) + 지역 빼기(remove) + 원본에서 수량 칸이 빈 센터(군고구마 수도권 등) 중 [풀기](unzero) 안 한 것
 //  entry: 피킹지 설정 products[시트] / tp: 피킹 원본 상품(없으면 새 상품 → 원본 빈 칸 없음) / codeOf: 센터 이름 → 설정에 적는 코드
-function tplCenterOffSet(entry, tp, codeOf = (l) => String(l).trim()) {
+// 새 상품(원본 시트 없음)은 설정이 상품명으로 묶여서, 이름이 같은 다른 공급사 상품(화산농협·농협김제 꿀고구마)이 같이 따라감.
+//  당착·지역 빼기는 같이 따라가도 되지만 0처리는 상품마다 따로 (2026-12-11): products["new:이름"].zeroBy[상품코드] = [센터]
+//  - zeroBy에 이 상품코드가 있으면 그것만, 없으면 예전 방식(zero, 이름 공통)
+const tplZeroIdOf = (code, name) => {
+  const k = String(code || "").trim();
+  return k && k !== String(name || "").trim() ? k : "";
+};
+function tplZeroList(entry, id) {
   const c = entry || {};
-  const out = new Set([...(c.zero || []), ...(c.remove || [])]);
+  return id && c.zeroBy && Array.isArray(c.zeroBy[id]) ? c.zeroBy[id] : c.zero || [];
+}
+function tplCenterOffSet(entry, tp, codeOf = (l) => String(l).trim(), id = "") {
+  const c = entry || {};
+  const out = new Set([...tplZeroList(c, tp ? "" : id), ...(c.remove || [])]);
   const un = new Set(c.unzero || []);
   if (tp && !c.allDangchak) (tp.regionRows || []).forEach((r) => r.blank && !un.has(codeOf(r.label)) && out.add(codeOf(r.label)));
   return out;
@@ -14904,7 +14953,7 @@ function EmartInvoiceView({ emartOrders, authToken, cfg = EM_INV_CFG }) {
     const prods = (pickKey && emPick && emPick.products) || {};
     const hasDk = isEmart && Object.values(prods).some((c) => c.allDangchak || (c.dangchak || []).length);
     const hasBlank = !!(pickTpl && (pickTpl.products || []).some((p) => (p.regionRows || []).some((r) => r.blank)));
-    const hasZero = Object.values(prods).some((c) => (c.zero || []).length || (c.remove || []).length);
+    const hasZero = Object.values(prods).some((c) => (c.zero || []).length || (c.remove || []).length || (c.zeroBy && Object.values(c.zeroBy).some((a) => (a || []).length)));
     if (!hasDk && !hasBlank && !hasZero) return { rows: allRows, dkRows: [], zeroRows: [] };
     const normal = [];
     const dk = [];
@@ -14913,7 +14962,7 @@ function EmartInvoiceView({ emartOrders, authToken, cfg = EM_INV_CFG }) {
       const tp = pickTpl ? matchEmartProduct(pickTpl, r.name, r.code) : null;
       const c = prods[tp ? tp.sheet : "new:" + r.name];
       if (hasDk && c && (c.allDangchak || (c.dangchak || []).includes(r.center))) return dk.push(r);
-      if (tplCenterOffSet(c, tp, codeOfC).has(codeOfC(r.center))) return zr.push(r);
+      if (tplCenterOffSet(c, tp, codeOfC, tplZeroIdOf(r.code, r.name)).has(codeOfC(r.center))) return zr.push(r);
       normal.push(r);
     });
     return { rows: normal, dkRows: dk, zeroRows: zr };
@@ -17422,13 +17471,13 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
   const [setFor, setSetFor] = useState(null);
   const sheetKeyOf = (name, tp) => (tp ? tp.sheet : "new:" + name);
   const regCfgOfName = (name, tp) => ((pickCfg && pickCfg.products) || {})[sheetKeyOf(name, tp)] || null;
-  const regAdjOf = (name, tp, center) => {
+  const regAdjOf = (name, tp, center, code) => {
     const c = regCfgOfName(name, tp);
     if (!c) return null;
     if (c.allDangchak) return "dangchak"; // 상품 자체가 당착 (전 지역)
     if ((c.remove || []).includes(center)) return "remove";
     if ((c.dangchak || []).includes(center)) return "dangchak";
-    if ((c.zero || []).includes(center)) return "zero";
+    if (tplZeroList(c, tp ? "" : tplZeroIdOf(code, name)).includes(center)) return "zero"; // 새 상품 0처리는 상품코드별
     return null;
   };
   // 원본 피킹지에서 수량 칸이 빈 센터(원본 0처리) 중 [풀기] 안 한 것 (2026-12-11) - 엑셀은 원래대로 빈 칸, 2차 검증은 고정값
@@ -17614,7 +17663,7 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
         if (!names.has(r.name)) return false;
         if (tplCenterOff(ccPick, r.center, "removedPick")) return false;
         const tp = tpOf(r);
-        const a = regAdjOf(r.name, tp, r.center);
+        const a = regAdjOf(r.name, tp, r.center, r.code);
         if (!a && blankZeroOf(r.name, tp, r.center)) {
           blankKeys.add(`${r.name}|${r.center}`);
           adjusted.push({ name: r.name, center: r.center, qty: r.qty, reason: "원본 피킹지 0처리 센터 (상품 정보 관리 › 센터 0처리에서 풀 수 있어요)" });
@@ -17757,7 +17806,7 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
           return;
         }
         const raw = selected.qty[r.label] || 0;
-        const adj = regAdjOf(selected.name, selected.tpl, r.label) || (blankZeroOf(selected.name, selected.tpl, r.label) ? "zero" : null);
+        const adj = regAdjOf(selected.name, selected.tpl, r.label, selected.code) || (blankZeroOf(selected.name, selected.tpl, r.label) ? "zero" : null);
         const q = adj ? 0 : raw;
         seen.add(r.label);
         sub += q;
@@ -17793,7 +17842,7 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
         const g = m.get(p.vendor) || { key: p.vendor, products: [], total: 0, customer: 0 };
         let ours = 0;
         Object.entries(p.qty).forEach(([c, q]) => {
-          if (!regAdjOf(p.name, p.tpl, c) && !(jejuRegs.includes(c) && azVendorSet.has(p.vendor))) ours += q;
+          if (!regAdjOf(p.name, p.tpl, c, p.code) && !(jejuRegs.includes(c) && azVendorSet.has(p.vendor))) ours += q;
         });
         g.products.push({ ...p, ours });
         g.total += ours;
@@ -18012,6 +18061,7 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
               item={{
                 title: setFor.name,
                 byCode: setFor.qty,
+                prodId: setFor.tpl ? "" : tplZeroIdOf(setFor.code, setFor.name),
                 prod: setFor.tpl
                   ? { ...setFor.tpl, pivot: setFor.vendor, pack: setFor.pack, sheet: setFor.tpl.sheet }
                   : {
@@ -21042,6 +21092,9 @@ function ProductInfoCenter({ orders, items, emartOrders, sevenOrders = [], seven
   }, [channel]); // eslint-disable-line
   const rowsFor = (brand) => {
     const map = new Map();
+    // 원본 시트 없는 새 상품은 공급사별로 따로 한 줄 (2026-12-11: 화산농협·농협김제 꿀고구마처럼 이름이 같아도 0처리는 따로 정해야 함)
+    const hasName = (n) => map.has(n) || Array.from(map.values()).some((x) => x.name === n);
+    const rowKey = (name, tp, sup) => (tp ? name : `${name}\u0001${sup || ""}`);
     if (["SEVEN", "SEVENFROZEN", "BGF", "BGFFROZEN"].includes(brand)) {
       // 세븐·BGF(냉동) 발주에 나온 상품 + 피킹지 원본 상품 전부
       const isB = /^BGF/.test(brand);
@@ -21059,14 +21112,14 @@ function ProductInfoCenter({ orders, items, emartOrders, sevenOrders = [], seven
             if (!name) return;
             const tp = sevenTpl ? matchEmartProduct(sevenTpl, name, l.sku) : null;
             if (tp) usedSheets.add(tp.sheet);
-            map.set(name, { name, sku: l.sku !== name ? l.sku : "", supplier: supOfO(o.supplier), basePack: (tp && tp.pack) || Number(l.packQty) || 0, lastDate: o.createdAt, tplTitle: tp ? emartNorm(tp.title) : "" });
+            map.set(rowKey(name, tp, supOfO(o.supplier)), { name, sku: l.sku !== name ? l.sku : "", supplier: supOfO(o.supplier), basePack: (tp && tp.pack) || Number(l.packQty) || 0, lastDate: o.createdAt, tplTitle: tp ? emartNorm(tp.title) : "" });
           })
         );
       if (sevenTpl)
         sevenTpl.products.forEach((tp) => {
           if (usedSheets.has(tp.sheet) || !regionRe.test((tp.regions || [])[0] || "")) return; // GS 시트(신라명과 등) 제외
           const name = String(tp.title || tp.sheet).replace(/\s*\n\s*/g, "").trim();
-          if (map.has(name)) return;
+          if (hasName(name)) return;
           map.set(name, { name, sku: "", supplier: supOfPivot(tp.pivot), basePack: tp.pack || 0, lastDate: "", tplTitle: emartNorm(tp.title) });
         });
     }
@@ -21086,14 +21139,14 @@ function ProductInfoCenter({ orders, items, emartOrders, sevenOrders = [], seven
               usedSheets.add(tp.sheet);
               pivotVendor[tp.pivot] = emartVendorKey(o.supplier);
             }
-            map.set(name, { name, sku: l.sku !== name ? l.sku : "", supplier: emartVendorKey(o.supplier), basePack: (tp && tp.pack) || Number(l.packQty) || 0, lastDate: o.createdAt, tplTitle: tp ? emartNorm(tp.title) : "" });
+            map.set(rowKey(name, tp, emartVendorKey(o.supplier)), { name, sku: l.sku !== name ? l.sku : "", supplier: emartVendorKey(o.supplier), basePack: (tp && tp.pack) || Number(l.packQty) || 0, lastDate: o.createdAt, tplTitle: tp ? emartNorm(tp.title) : "" });
           })
         );
       if (tplInfo)
         tplInfo.products.forEach((tp) => {
           if (usedSheets.has(tp.sheet)) return;
           const name = String(tp.title || tp.sheet).replace(/\s*\n\s*/g, "").trim();
-          if (map.has(name)) return;
+          if (hasName(name)) return;
           const sup = pivotVendor[tp.pivot] || String(tp.sheetTitle || tp.pivot).replace(/\s*-\s*이마트24.*$/, "").replace(/\s*피벗\s*$/, "").trim();
           map.set(name, { name, sku: "", supplier: sup, basePack: tp.pack || 0, lastDate: "", tplTitle: emartNorm(tp.title) });
         });
@@ -21104,7 +21157,7 @@ function ProductInfoCenter({ orders, items, emartOrders, sevenOrders = [], seven
       const have = new Set(gsRows.map((r) => r.name));
       Object.keys(DEFAULT_PRODUCT_BRAND).forEach((n) => !have.has(n) && gsRows.push({ name: n, sku: "", supplier: "(발주 기록 없음)", basePack: 0, lastDate: "" }));
       gsRows.forEach((r) => {
-        if (productBrandOf(r.name) === brand && !map.has(r.name)) map.set(r.name, { ...r, basePack: packQtyOverrideOf(r.name) || r.basePack, fromGs: true });
+        if (productBrandOf(r.name) === brand && !hasName(r.name)) map.set(r.name, { ...r, basePack: packQtyOverrideOf(r.name) || r.basePack, fromGs: true });
       });
     }
     // 상품마스터에 그 브랜드로 등록된 품목도 같이 (단, GS 발주에만 나오는 GS 상품은 빼고 - 섞인 파일 때문에 이마트 브랜드가 붙은 GS 상품)
@@ -21121,11 +21174,25 @@ function ProductInfoCenter({ orders, items, emartOrders, sevenOrders = [], seven
       .filter((i) => itemBrandsOf(i).includes(brand))
       .forEach((i) => {
         const name = String(i.name || "").trim();
-        if (!name || map.has(name)) return;
+        if (!name || hasName(name)) return;
         if (brand !== "GS" && (gsNames.has(name) || gsSkus.has(String(i.sku || ""))) && productBrandOf(name) !== brand) return;
         map.set(name, { name, sku: i.sku, supplier: "-", basePack: Number(i.boxQty) > 1 ? Number(i.boxQty) : 0, lastDate: "" });
       });
-    return Array.from(map.values()).filter((r) => !isExcludedLine(exMapPI, brand, r.sku, r.name));
+    // 상품마스터에서 삭제(취급 안 함)한 상품: 목록에서 아예 없애지 않고 [삭제된 상품]에 "상품마스터에서 삭제"로 보여줌 (2026-12-11)
+    //  - 이름만 같은 다른 상품(상품코드가 다른 상품, 예: 화산농협 꿀고구마 vs 농협김제 꿀고구마)은 삭제로 보지 않음
+    const exOf = (r) => {
+      const m = exMapPI && exMapPI[brand];
+      if (!m) return null;
+      const k = String(r.sku || "").trim();
+      if (k && m[k]) return m[k];
+      const n = String(r.name || "").trim();
+      const hit = Object.entries(m).find(([, e]) => e && String(e.name || "").trim() === n);
+      if (!hit) return null;
+      const hk = String(hit[0] || "").trim();
+      if (k && hk && hk !== n && hk !== k) return null; // 코드가 다른 같은 이름 상품
+      return hit[1];
+    };
+    return Array.from(map.values()).map((r) => (exOf(r) ? { ...r, exMaster: true } : r));
   };
   return (
     <BrandTabs
@@ -21373,18 +21440,20 @@ function BrandProductInfoView({ brand, label, rows: allRowsIn, authToken, loadin
       const big = (zTpl.products || []).reduce((b, x) => ((x.regionRows || []).filter((y) => !y.subtotal).length > ((b && b.regionRows) || []).filter((y) => !y.subtotal).length ? x : b), null);
       labels = big ? big.regionRows.filter((y) => !y.subtotal).map((y) => y.label) : [];
     }
-    return { tp: null, item: { title: r.name, byCode: {}, noQty: true, prod: { sheet: "new:" + r.name, pivot: r.supplier, pack: r.pack, regionRows: labels.map((l) => ({ label: l, short: String(l).replace(/\(.*$/, "").replace(/\d+$/, "") })) } } };
+    // 새 상품 0처리는 상품코드별 (이름 같은 다른 공급사 상품이 안 따라가게) - 이마트·세븐·BGF 화면만 (GS냉동·이마트냉동 피킹 화면은 아직 이름 공통)
+    const prodId = zpv.pick ? tplZeroIdOf(r.sku, r.name) : "";
+    return { tp: null, id: prodId, item: { title: r.name, byCode: {}, noQty: true, prodId, prod: { sheet: "new:" + r.name, pivot: r.supplier, pack: r.pack, regionRows: labels.map((l) => ({ label: l, short: String(l).replace(/\(.*$/, "").replace(/\d+$/, "") })) } } };
   };
   const zOffOf = (r) => {
     const z = zItemOf(r);
     if (!z) return null;
     const entry = ((zPick && zPick.products) || {})[z.item.prod.sheet];
-    return tplCenterOffSet(entry, z.tp, zcfg.codeOf || ((l) => String(l).trim()));
+    return tplCenterOffSet(entry, z.tp, zcfg.codeOf || ((l) => String(l).trim()), z.id || "");
   };
   const list = rows
     .map((r) => {
       const ov = info[r.name] || null;
-      return { ...r, ov, pack: (ov && ov.packQty) || r.basePack, expiry: ov && ov.expiryDays != null ? ov.expiryDays : null, displayName: (ov && ov.displayName) || r.name, paused: !!(ov && ov.paused), deleted: !!(ov && ov.discontinued), changed: !!ov && ["packQty", "expiryDays", "displayName"].some((k) => ov[k] != null && ov[k] !== "") };
+      return { ...r, ov, pack: (ov && ov.packQty) || r.basePack, expiry: ov && ov.expiryDays != null ? ov.expiryDays : null, displayName: (ov && ov.displayName) || r.name, paused: !!(ov && ov.paused), deleted: !!(ov && ov.discontinued) || !!r.exMaster, changed: !!ov && ["packQty", "expiryDays", "displayName"].some((k) => ov[k] != null && ov[k] !== "") };
     })
     // 최근 발주가 있는 상품 먼저(최신 날짜순), 그다음 공급사·상품명 순
     .sort((a, b) => (b.lastDate || "").localeCompare(a.lastDate || "") || a.supplier.localeCompare(b.supplier, "ko") || a.name.localeCompare(b.name, "ko"));
@@ -21503,7 +21572,7 @@ function BrandProductInfoView({ brand, label, rows: allRowsIn, authToken, loadin
               </tr>
             ) : (
               shown.map((r) => (
-                <tr key={r.name} className="rowhover" style={{ cursor: r.deleted ? "default" : "pointer", opacity: r.paused || r.deleted ? 0.55 : 1 }} onClick={() => !r.deleted && setEditing(r)}>
+                <tr key={r.name + "\u0001" + (r.supplier || "") + "\u0001" + (r.sku || "")} className="rowhover" style={{ cursor: r.deleted ? "default" : "pointer", opacity: r.paused || r.deleted ? 0.55 : 1 }} onClick={() => !r.deleted && setEditing(r)}>
                   <td style={{ color: T.inkSoft, fontSize: 12.5, whiteSpace: "nowrap" }}>{r.supplier}</td>
                   <td>
                     <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -21530,7 +21599,11 @@ function BrandProductInfoView({ brand, label, rows: allRowsIn, authToken, loadin
                   <td style={{ textAlign: "right", whiteSpace: "nowrap" }} onClick={(e) => e.stopPropagation()}>
                     {r.paused && !r.deleted && <span style={{ fontSize: 11.5, fontWeight: 700, color: "#fff", background: T.inkSoft, padding: "3px 8px", borderRadius: 999, marginRight: 8 }}>일시중지</span>}
                     {r.changed && !r.deleted && <span style={{ fontSize: 11.5, fontWeight: 700, color: T.amberDeep, background: "#FDF1DC", padding: "3px 8px", borderRadius: 999, marginRight: 8 }}>변경됨</span>}
-                    {r.deleted ? (
+                    {r.deleted && r.exMaster ? (
+                      <span title="상품마스터에서 삭제(취급 안 함)한 상품이에요. 상품마스터 › 삭제된 상품에서 복구하면 여기서도 다시 나와요." style={{ fontSize: 11.5, fontWeight: 700, color: T.danger, background: "#FDECEA", padding: "3px 8px", borderRadius: 999 }}>
+                        상품마스터에서 삭제됨 (상품마스터에서 복구)
+                      </span>
+                    ) : r.deleted ? (
                       <button disabled={busy === r.name} onClick={() => setEntry(r.name, (e) => (closeInactiveRange(e), delete e.discontinued, e), `"${r.displayName}" 복구했어요.`)} style={{ ...btn, color: T.teal, borderColor: T.teal + "66" }}>
                         복구
                       </button>

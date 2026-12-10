@@ -15860,10 +15860,10 @@ function _syncPackedDaily() {
                   }).forEach(function (d) {
                     return fresh[d] = computeFn(d);
                   });
-                  if (!(curDays && Object.entries(fresh).every(function (_ref414) {
-                    var _ref415 = _slicedToArray(_ref414, 2),
-                      d = _ref415[0],
-                      snap = _ref415[1];
+                  if (!(curDays && Object.entries(fresh).every(function (_ref416) {
+                    var _ref417 = _slicedToArray(_ref416, 2),
+                      d = _ref417[0],
+                      snap = _ref417[1];
                     return JSON.stringify(curDays[d]) === JSON.stringify(snap);
                   }))) {
                     _context145.next = 8;
@@ -15875,10 +15875,10 @@ function _syncPackedDaily() {
                   return updateSetting(key, authToken, function (v) {
                     var sups = _toConsumableArray(v.sups || []);
                     var days = _objectSpread({}, v.days || {});
-                    Object.entries(fresh).forEach(function (_ref416) {
-                      var _ref417 = _slicedToArray(_ref416, 2),
-                        d = _ref417[0],
-                        snap = _ref417[1];
+                    Object.entries(fresh).forEach(function (_ref418) {
+                      var _ref419 = _slicedToArray(_ref418, 2),
+                        d = _ref419[0],
+                        snap = _ref419[1];
                       days[d] = snap.products.map(function (p) {
                         var i = sups.indexOf(p.supplier);
                         if (i === -1) i = sups.push(p.supplier) - 1;
@@ -16559,10 +16559,10 @@ function _syncEmartDaily() {
                   }).forEach(function (d) {
                     return fresh[d] = computeEmartDailySnapshot(emartOrders, d, rules);
                   });
-                  if (!(curDays && Object.entries(fresh).every(function (_ref418) {
-                    var _ref419 = _slicedToArray(_ref418, 2),
-                      d = _ref419[0],
-                      snap = _ref419[1];
+                  if (!(curDays && Object.entries(fresh).every(function (_ref420) {
+                    var _ref421 = _slicedToArray(_ref420, 2),
+                      d = _ref421[0],
+                      snap = _ref421[1];
                     return JSON.stringify(curDays[d]) === JSON.stringify(snap);
                   }))) {
                     _context147.next = 8;
@@ -16574,10 +16574,10 @@ function _syncEmartDaily() {
                   return updateSetting(key, authToken, function (v) {
                     var sups = _toConsumableArray(v.sups || []);
                     var days = _objectSpread({}, v.days || {});
-                    Object.entries(fresh).forEach(function (_ref420) {
-                      var _ref421 = _slicedToArray(_ref420, 2),
-                        d = _ref421[0],
-                        snap = _ref421[1];
+                    Object.entries(fresh).forEach(function (_ref422) {
+                      var _ref423 = _slicedToArray(_ref422, 2),
+                        d = _ref423[0],
+                        snap = _ref423[1];
                       days[d] = snap.products.map(function (p) {
                         var i = sups.indexOf(p.supplier);
                         if (i === -1) i = sups.push(p.supplier) - 1;
@@ -20307,7 +20307,7 @@ function _loadEmartTemplate() {
           zip = _context151.sent;
           parser = new DOMParser();
           readXml = function () {
-            var _ref422 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee146(p) {
+            var _ref424 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee146(p) {
               return _regeneratorRuntime().wrap(function _callee146$(_context150) {
                 while (1) switch (_context150.prev = _context150.next) {
                   case 0:
@@ -20324,7 +20324,7 @@ function _loadEmartTemplate() {
               }, _callee146);
             }));
             return function readXml(_x255) {
-              return _ref422.apply(this, arguments);
+              return _ref424.apply(this, arguments);
             };
           }();
           _context151.next = 7;
@@ -20519,7 +20519,7 @@ function analyzeEmartTemplate(tpl) {
           if (!pack && _x102 && !_x102.f && typeof _x102.v === "number" && _x102.v > 0) pack = _x102.v;
         }
         var qc = s.cells.get(qCol + _r2);
-        var blank = oneCol && (!qc || !qc.f && (qc.v == null || qc.v === ""));
+        var blank = oneCol && (!qc || !qc.f);
         regionRows.push(blank ? {
           label: _c2.v,
           "short": _short,
@@ -21436,6 +21436,7 @@ function _buildEmartPickingWorkbook() {
       formSupKey,
       formOf,
       formPivotOf,
+      ownBlankOf,
       own,
       ownSheets,
       ex,
@@ -21534,7 +21535,7 @@ function _buildEmartPickingWorkbook() {
       tabRenames,
       nameMap,
       pvSet,
-      _q2,
+      _q3,
       escRe,
       fixF,
       sctx,
@@ -21663,10 +21664,10 @@ function _buildEmartPickingWorkbook() {
               }, 0);
             };
             mergeInto = function mergeInto(dst, src) {
-              Object.entries(src.qty).forEach(function (_ref423) {
-                var _ref424 = _slicedToArray(_ref423, 2),
-                  c = _ref424[0],
-                  q = _ref424[1];
+              Object.entries(src.qty).forEach(function (_ref425) {
+                var _ref426 = _slicedToArray(_ref425, 2),
+                  c = _ref426[0],
+                  q = _ref426[1];
                 return dst.qty[c] = (dst.qty[c] || 0) + q;
               });
               src.names.forEach(function (n) {
@@ -21750,6 +21751,16 @@ function _buildEmartPickingWorkbook() {
             }) ? v : null;
           };
           formPivotOf = {};
+          ownBlankOf = function ownBlankOf(cur) {
+            return cur && !cur.isNew ? {
+              sheet: cur.sheet,
+              labels: (cur.regionRows || []).filter(function (r) {
+                return r.blank;
+              }).map(function (r) {
+                return String(r.label).trim();
+              })
+            } : null;
+          };
           own = new Set();
           agg.forEach(function (item) {
             var key = formSupKey(item.vendor);
@@ -21764,6 +21775,7 @@ function _buildEmartPickingWorkbook() {
             item.formKey = key;
             item.formOwnPack = cur ? cur.pack : 0;
             item.formOwnTitle = cur ? cur.sheetTitle : "";
+            item.formOwnBlank = ownBlankOf(cur);
           });
           ownSheets = new Set();
           if (opts.productFormMap && opts.productFormMap.size) agg.forEach(function (item) {
@@ -21781,6 +21793,7 @@ function _buildEmartPickingWorkbook() {
               if (!item.formSrc) item.formPivotKeep = cur.pivot;
               if (item.formOwnPack == null) item.formOwnPack = cur.pack;
               if (!item.formOwnTitle) item.formOwnTitle = cur.sheetTitle;
+              if (!item.formOwnBlank) item.formOwnBlank = ownBlankOf(cur);
               ownSheets.add(cur.sheet);
             }
             item.prod = null;
@@ -21973,10 +21986,15 @@ function _buildEmartPickingWorkbook() {
                     title: item.name,
                     keys: [emartNorm(item.name)],
                     regions: srcProd.regions,
-                    regionRows: (srcProd.regionRows || []).map(function (_ref425) {
-                      var blank = _ref425.blank,
-                        r = _objectWithoutProperties(_ref425, _excluded5);
+                    regionRows: (srcProd.regionRows || []).map(function (_ref427) {
+                      var blank = _ref427.blank,
+                        r = _objectWithoutProperties(_ref427, _excluded5);
                       return r;
+                    }),
+                    srcBlank: (srcProd.regionRows || []).filter(function (r) {
+                      return r.blank;
+                    }).map(function (r) {
+                      return String(r.label).trim();
                     }),
                     pack: boxQ0 > 1 ? boxQ0 : srcProd.pack,
                     sheetTitle: pvRe || item.formSheet ? newTitleOf() : srcProd.sheetTitle,
@@ -22017,29 +22035,29 @@ function _buildEmartPickingWorkbook() {
             }, _loop16);
           });
           _i18 = 0, _unmatched = unmatched;
-        case 48:
+        case 49:
           if (!(_i18 < _unmatched.length)) {
-            _context157.next = 55;
+            _context157.next = 56;
             break;
           }
-          return _context157.delegateYield(_loop16(), "t5", 50);
-        case 50:
+          return _context157.delegateYield(_loop16(), "t5", 51);
+        case 51:
           if (!_context157.t5) {
-            _context157.next = 52;
+            _context157.next = 53;
             break;
           }
-          return _context157.abrupt("continue", 52);
-        case 52:
+          return _context157.abrupt("continue", 53);
+        case 53:
           _i18++;
-          _context157.next = 48;
+          _context157.next = 49;
           break;
-        case 55:
+        case 56:
           if (opts.centerOrder && (opts.centerOrder.all || opts.centerOrder.products)) {
             report.centerReordered = [];
             doneSheets = new Set();
-            coTargets = links.map(function (_ref426) {
-              var prod = _ref426.prod,
-                item = _ref426.item;
+            coTargets = links.map(function (_ref428) {
+              var prod = _ref428.prod,
+                item = _ref428.item;
               return {
                 prod: prod,
                 item: item,
@@ -22057,10 +22075,10 @@ function _buildEmartPickingWorkbook() {
                 names: [prod.title, frozenTitleOf(prod)]
               });
             });
-            coTargets.forEach(function (_ref427) {
-              var prod = _ref427.prod,
-                item = _ref427.item,
-                names = _ref427.names;
+            coTargets.forEach(function (_ref429) {
+              var prod = _ref429.prod,
+                item = _ref429.item,
+                names = _ref429.names;
               if (doneSheets.has(prod.sheet)) return;
               var want = centerOrderOf(opts.centerOrder, names);
               if (!want) return;
@@ -22207,19 +22225,19 @@ function _buildEmartPickingWorkbook() {
             }
           }
           byPivot = {};
-          links.forEach(function (_ref428) {
-            var prod = _ref428.prod,
-              item = _ref428.item;
+          links.forEach(function (_ref430) {
+            var prod = _ref430.prod,
+              item = _ref430.item;
             (byPivot[prod.pivot] = byPivot[prod.pivot] || []).push({
               k: prod.k,
               header: displayNameAmong([item.name].concat(_toConsumableArray(item.names ? _toConsumableArray(item.names) : []), [prod.title]), DN) || (item.code && DN(item.name, item.code) !== item.name ? DN(item.name, item.code) : null) || item.name,
               qty: item.qty
             });
             var regSet = new Set(prod.regions);
-            Object.entries(item.qty).forEach(function (_ref429) {
-              var _ref430 = _slicedToArray(_ref429, 2),
-                reg = _ref430[0],
-                q = _ref430[1];
+            Object.entries(item.qty).forEach(function (_ref431) {
+              var _ref432 = _slicedToArray(_ref431, 2),
+                reg = _ref432[0],
+                q = _ref432[1];
               if (!regSet.has(reg) && !(!tpl.frozen && EMART_NOT_OUR_CENTERS.has(String(reg).replace(/\(.*$/, "").trim()))) report.missingRegions.push({
                 name: item.name,
                 sheet: prod.sheet,
@@ -22348,7 +22366,7 @@ function _buildEmartPickingWorkbook() {
           });
           dangchakKeep = [];
           _iterator34 = _createForOfIteratorHelper(opts.dangchakSheets || []);
-          _context157.prev = 65;
+          _context157.prev = 66;
           _loop20 = _regeneratorRuntime().mark(function _loop20() {
             var dk, link, own, supK, sameVendor, pivot, nm, m0, sh, cols;
             return _regeneratorRuntime().wrap(function _loop20$(_context156) {
@@ -22361,8 +22379,8 @@ function _buildEmartPickingWorkbook() {
                   }
                   return _context156.abrupt("return", 0);
                 case 3:
-                  link = links.find(function (_ref453) {
-                    var item = _ref453.item;
+                  link = links.find(function (_ref455) {
+                    var item = _ref455.item;
                     return dk.names.some(function (n) {
                       return (item.names || new Set([item.name])).has(n);
                     });
@@ -22371,8 +22389,8 @@ function _buildEmartPickingWorkbook() {
                     return matchEmartProduct(tpl, n);
                   }).find(Boolean);
                   supK = opts.supKey || emartVendorKey;
-                  sameVendor = links.find(function (_ref454) {
-                    var item = _ref454.item;
+                  sameVendor = links.find(function (_ref456) {
+                    var item = _ref456.item;
                     return supK(item.vendor) === dk.vendor;
                   });
                   pivot = link && link.prod.pivot || own && own.pivot || sameVendor && sameVendor.prod.pivot || (opts.pivotForVendor ? opts.pivotForVendor(tpl, dk.vendor) : emartPivotByVendorName(tpl, dk.vendor));
@@ -22414,34 +22432,34 @@ function _buildEmartPickingWorkbook() {
             }, _loop20);
           });
           _iterator34.s();
-        case 68:
+        case 69:
           if ((_step34 = _iterator34.n()).done) {
-            _context157.next = 75;
+            _context157.next = 76;
             break;
           }
-          return _context157.delegateYield(_loop20(), "t6", 70);
-        case 70:
+          return _context157.delegateYield(_loop20(), "t6", 71);
+        case 71:
           _ret7 = _context157.t6;
           if (!(_ret7 === 0)) {
-            _context157.next = 73;
+            _context157.next = 74;
             break;
           }
-          return _context157.abrupt("continue", 73);
-        case 73:
-          _context157.next = 68;
+          return _context157.abrupt("continue", 74);
+        case 74:
+          _context157.next = 69;
           break;
-        case 75:
-          _context157.next = 80;
+        case 76:
+          _context157.next = 81;
           break;
-        case 77:
-          _context157.prev = 77;
-          _context157.t7 = _context157["catch"](65);
+        case 78:
+          _context157.prev = 78;
+          _context157.t7 = _context157["catch"](66);
           _iterator34.e(_context157.t7);
-        case 80:
-          _context157.prev = 80;
+        case 81:
+          _context157.prev = 81;
           _iterator34.f();
-          return _context157.finish(80);
-        case 83:
+          return _context157.finish(81);
+        case 84:
           if (opts.wideLookup) {
             pivotNames = new Set(tpl.products.map(function (p) {
               return p.pivot;
@@ -22476,9 +22494,9 @@ function _buildEmartPickingWorkbook() {
             });
           });
           if (opts.packOverride && opts.packOverride.size) {
-            links.forEach(function (_ref431) {
-              var prod = _ref431.prod,
-                item = _ref431.item;
+            links.forEach(function (_ref433) {
+              var prod = _ref433.prod,
+                item = _ref433.item;
               var np = opts.packOverride.get(item.name);
               if (!np || prod.isNew || !prod.pack || np === prod.pack) return;
               var s = tpl.sheets.find(function (x) {
@@ -22529,9 +22547,9 @@ function _buildEmartPickingWorkbook() {
                 });
                 azVendors.add(l ? supK(l.item.vendor) : opts.vendorOfPivot ? opts.vendorOfPivot(p.pivot) : p.pivot);
               });
-              inAz = function inAz(_ref432) {
-                var prod = _ref432.prod,
-                  item = _ref432.item;
+              inAz = function inAz(_ref434) {
+                var prod = _ref434.prod,
+                  item = _ref434.item;
                 return have.has(prod.pivot + "|" + prod.k) || azVendors.has(supK(item.vendor)) || opts.vendorOfPivot && azVendors.has(opts.vendorOfPivot(prod.pivot));
               };
               hasQty = function hasQty(item) {
@@ -22544,9 +22562,9 @@ function _buildEmartPickingWorkbook() {
               });
               if (js.zeroInProduct) {
                 report.jejuMoved = [];
-                links.filter(inAz).forEach(function (_ref433) {
-                  var prod = _ref433.prod,
-                    item = _ref433.item;
+                links.filter(inAz).forEach(function (_ref435) {
+                  var prod = _ref435.prod,
+                    item = _ref435.item;
                   var ws = tpl.sheets.find(function (x) {
                     return x.name === prod.sheet;
                   });
@@ -22640,9 +22658,9 @@ function _buildEmartPickingWorkbook() {
                   return src && srcVend && src.includes(supK(srcVend.item.vendor)) ? src.replace(supK(srcVend.item.vendor), vend) : js.titleOf ? js.titleOf(vend) : "".concat(vend, " \u25A1");
                 };
                 last = 0;
-                need.forEach(function (_ref434, i) {
-                  var prod = _ref434.prod,
-                    item = _ref434.item;
+                need.forEach(function (_ref436, i) {
+                  var prod = _ref436.prod,
+                    item = _ref436.item;
                   var S = firstNew + gap * i;
                   var d = S - L;
                   srcRows.forEach(function (r) {
@@ -22707,8 +22725,8 @@ function _buildEmartPickingWorkbook() {
                   }
                 });
                 readSheetCells(az, tpl.sst);
-                report.jejuAdded = need.map(function (_ref435) {
-                  var item = _ref435.item;
+                report.jejuAdded = need.map(function (_ref437) {
+                  var item = _ref437.item;
                   return item.name;
                 });
               }
@@ -22722,9 +22740,9 @@ function _buildEmartPickingWorkbook() {
           };
           report.filledRegionRows = [];
           doneFill = new Set();
-          links.forEach(function (_ref436) {
-            var prod = _ref436.prod,
-              item = _ref436.item;
+          links.forEach(function (_ref438) {
+            var prod = _ref438.prod,
+              item = _ref438.item;
             if (doneFill.has(prod.sheet)) return;
             var cloned = !!prod.isNew || report.added.some(function (a) {
               return a.sheet === prod.sheet;
@@ -22739,24 +22757,57 @@ function _buildEmartPickingWorkbook() {
             readSheetCells(ws, tpl.sst);
             var col = prod.col || 3;
             var qc = numToCol(col);
-            if (_toConsumableArray(ws.cells).some(function (_ref437) {
-              var _ref438 = _slicedToArray(_ref437, 2),
-                ref = _ref438[0],
-                c = _ref438[1];
+            if (_toConsumableArray(ws.cells).some(function (_ref439) {
+              var _ref440 = _slicedToArray(_ref439, 2),
+                ref = _ref440[0],
+                c = _ref440[1];
               return c.f && /VLOOKUP\(\$?A\$?\d+,/.test(c.f) && splitRef(ref).c !== col;
             })) return;
             var isRegion = function isRegion(a) {
               return a && !a.f && typeof a.v === "string" && tpl.regionRe.test(a.v) && !/합계/.test(a.v);
             };
+            var pristine = new Set(cloned ? prod.srcBlank || [] : (prod.regionRows || []).filter(function (x) {
+              return x.blank;
+            }).map(function (x) {
+              return String(x.label).trim();
+            }));
+            (report.jejuMoved || []).forEach(function (m) {
+              return m.sheet === prod.sheet && pristine["delete"](String(m.center).trim());
+            });
+            var ownB = cloned && item.formOwnBlank;
+            var ownUn = ownB && opts.fillRegionRows ? opts.fillRegionRows.get(ownB.sheet) : null;
+            if (ownB) ownB.labels.forEach(function (l) {
+              return !(ownUn && ownUn.has(codeOfR(l))) && pristine["delete"](l);
+            });
+            var ownZero = new Set(ownB ? ownB.labels.filter(function (l) {
+              return !(ownUn && ownUn.has(codeOfR(l)));
+            }) : []);
+            if (ownZero.size) {
+              report.keptOwnZero = report.keptOwnZero || [];
+              for (var r = 1; r <= ws.maxRow; r++) {
+                var a = ws.cells.get("A" + r);
+                if (!isRegion(a) || !ownZero.has(a.v.trim())) continue;
+                var _q = ws.cells.get(qc + r);
+                if (!_q || !_q.f) continue;
+                setCellXml(ws, qc + r, null);
+                report.keptOwnZero.push({
+                  sheet: prod.sheet,
+                  name: item.name,
+                  center: a.v.trim()
+                });
+              }
+              readSheetCells(ws, tpl.sst);
+            }
+            if (!pristine.size) return;
             var okRows = [];
             var blankRows = [];
-            for (var r = 1; r <= ws.maxRow; r++) {
-              var a = ws.cells.get("A" + r);
-              if (!isRegion(a)) continue;
-              var _q = ws.cells.get(qc + r);
-              if (_q && _q.f && /VLOOKUP/i.test(_q.f)) okRows.push(r);else if (!_q || !_q.f && (_q.v == null || _q.v === "")) blankRows.push({
-                r: r,
-                label: a.v.trim()
+            for (var _r12 = 1; _r12 <= ws.maxRow; _r12++) {
+              var _a4 = ws.cells.get("A" + _r12);
+              if (!isRegion(_a4)) continue;
+              var _q2 = ws.cells.get(qc + _r12);
+              if (_q2 && _q2.f && /VLOOKUP/i.test(_q2.f)) okRows.push(_r12);else if ((!_q2 || !_q2.f) && pristine.has(_a4.v.trim())) blankRows.push({
+                r: _r12,
+                label: _a4.v.trim()
               });
             }
             if (!okRows.length || !blankRows.length) return;
@@ -22769,9 +22820,9 @@ function _buildEmartPickingWorkbook() {
                 return x.getAttribute("r") === colL + r;
               }) : null;
             };
-            blankRows.forEach(function (_ref439) {
-              var r = _ref439.r,
-                label = _ref439.label;
+            blankRows.forEach(function (_ref441) {
+              var r = _ref441.r,
+                label = _ref441.label;
               if (want && !want.has(codeOfR(label))) return;
               var ref = okRows.reduce(function (b, x) {
                 return Math.abs(x - r) < Math.abs(b - r) ? x : b;
@@ -22846,12 +22897,12 @@ function _buildEmartPickingWorkbook() {
             });
           });
           if (opts.keepAll) {
-            _context157.next = 138;
+            _context157.next = 139;
             break;
           }
           keep = new Set();
-          links.forEach(function (_ref440) {
-            var prod = _ref440.prod;
+          links.forEach(function (_ref442) {
+            var prod = _ref442.prod;
             keep.add(prod.sheet);
             keep.add(prod.pivot);
           });
@@ -22890,8 +22941,8 @@ function _buildEmartPickingWorkbook() {
                 }
               });
             });
-            links.forEach(function (_ref441) {
-              var prod = _ref441.prod;
+            links.forEach(function (_ref443) {
+              var prod = _ref443.prod;
               var sh = tpl.sheets.find(function (x) {
                 return x.name === prod.sheet;
               });
@@ -22936,19 +22987,19 @@ function _buildEmartPickingWorkbook() {
             });
           }
           if (!(keep.size === 0)) {
-            _context157.next = 110;
+            _context157.next = 111;
             break;
           }
           throw new Error("이 날짜 발주 중에 피킹지 시트에 들어갈 상품이 없어요.");
-        case 110:
-          _context157.next = 112;
+        case 111:
+          _context157.next = 113;
           return tpl.zip.file("[Content_Types].xml").async("string");
-        case 112:
+        case 113:
           ct = _context157.sent;
           _iterator35 = _createForOfIteratorHelper(tpl.sheets.filter(function (x) {
             return !keep.has(x.name);
           }));
-          _context157.prev = 114;
+          _context157.prev = 115;
           _loop19 = _regeneratorRuntime().mark(function _loop19() {
             var sh, relPath, rels, dm, pm, rid;
             return _regeneratorRuntime().wrap(function _loop19$(_context155) {
@@ -22993,27 +23044,27 @@ function _buildEmartPickingWorkbook() {
             }, _loop19);
           });
           _iterator35.s();
-        case 117:
+        case 118:
           if ((_step35 = _iterator35.n()).done) {
-            _context157.next = 121;
+            _context157.next = 122;
             break;
           }
-          return _context157.delegateYield(_loop19(), "t8", 119);
-        case 119:
-          _context157.next = 117;
+          return _context157.delegateYield(_loop19(), "t8", 120);
+        case 120:
+          _context157.next = 118;
           break;
-        case 121:
-          _context157.next = 126;
+        case 122:
+          _context157.next = 127;
           break;
-        case 123:
-          _context157.prev = 123;
-          _context157.t9 = _context157["catch"](114);
+        case 124:
+          _context157.prev = 124;
+          _context157.t9 = _context157["catch"](115);
           _iterator35.e(_context157.t9);
-        case 126:
-          _context157.prev = 126;
+        case 127:
+          _context157.prev = 127;
           _iterator35.f();
-          return _context157.finish(126);
-        case 129:
+          return _context157.finish(127);
+        case 130:
           tpl.sheets = tpl.sheets.filter(function (x) {
             return keep.has(x.name);
           });
@@ -23049,16 +23100,16 @@ function _buildEmartPickingWorkbook() {
             np.sheet = np.formWant;
           });
           if (!tpl.zip.file("docProps/app.xml")) {
-            _context157.next = 138;
+            _context157.next = 139;
             break;
           }
-          _context157.next = 135;
+          _context157.next = 136;
           return tpl.zip.file("docProps/app.xml").async("string");
-        case 135:
+        case 136:
           app = _context157.sent;
           app = app.replace(/<HeadingPairs>[\s\S]*?<\/HeadingPairs>/, "").replace(/<TitlesOfParts>[\s\S]*?<\/TitlesOfParts>/, "");
           tpl.zip.file("docProps/app.xml", app);
-        case 138:
+        case 139:
           if (opts.sheetRank && opts.sheetRank.size) {
             sheetEls = Array.from(tpl.wbXml.getElementsByTagName("sheet"));
             parent = sheetEls.length ? sheetEls[0].parentNode : null;
@@ -23120,9 +23171,9 @@ function _buildEmartPickingWorkbook() {
             });
           });
           vendorOfSheet = new Map();
-          links.forEach(function (_ref442) {
-            var prod = _ref442.prod,
-              item = _ref442.item;
+          links.forEach(function (_ref444) {
+            var prod = _ref444.prod,
+              item = _ref444.item;
             var v = (opts.supKey || emartVendorKey)(item.vendor);
             if (!vendorOfSheet.has(prod.sheet)) vendorOfSheet.set(prod.sheet, v);
             if (!vendorOfSheet.has(prod.pivot)) vendorOfSheet.set(prod.pivot, v);
@@ -23172,15 +23223,15 @@ function _buildEmartPickingWorkbook() {
             });
           }
           if (!(opts.displayNames !== false)) {
-            _context157.next = 176;
+            _context157.next = 177;
             break;
           }
           nm = function nm(x) {
             return String(x == null ? "" : x).replace(/\s+/g, "").toLowerCase();
           };
-          dnTargets = links.map(function (_ref443) {
-            var prod = _ref443.prod,
-              item = _ref443.item;
+          dnTargets = links.map(function (_ref445) {
+            var prod = _ref445.prod,
+              item = _ref445.item;
             return {
               prod: prod,
               code: item.code,
@@ -23200,9 +23251,9 @@ function _buildEmartPickingWorkbook() {
           }));
           doneSheet = new Set();
           fitCells = [];
-          links.forEach(function (_ref444) {
-            var prod = _ref444.prod,
-              item = _ref444.item;
+          links.forEach(function (_ref446) {
+            var prod = _ref446.prod,
+              item = _ref446.item;
             if (!prod.isNew && !report.added.some(function (a) {
               return a.sheet === prod.sheet;
             })) return;
@@ -23216,10 +23267,10 @@ function _buildEmartPickingWorkbook() {
             if (c && !c.f && typeof c.v === "string") fitCells.push([sh, ref, c.v]);
           });
           tabRenames = [];
-          dnTargets.forEach(function (_ref445) {
-            var prod = _ref445.prod,
-              names = _ref445.names,
-              code = _ref445.code;
+          dnTargets.forEach(function (_ref447) {
+            var prod = _ref447.prod,
+              names = _ref447.names,
+              code = _ref447.code;
             if (doneSheet.has(prod.sheet)) return;
             var sh = tpl.sheets.find(function (x) {
               return x.name === prod.sheet;
@@ -23255,8 +23306,8 @@ function _buildEmartPickingWorkbook() {
             tabRenames.push([sh.name, tab]);
           });
           nameMap = new Map();
-          dnTargets.forEach(function (_ref446) {
-            var names = _ref446.names;
+          dnTargets.forEach(function (_ref448) {
+            var names = _ref448.names;
             return names.forEach(function (n) {
               var t = String(n || "").replace(/\s*\n\s*/g, "").trim();
               if (t && DN(t) !== t) nameMap.set(nm(t), String(DN(t)).trim());
@@ -23284,21 +23335,21 @@ function _buildEmartPickingWorkbook() {
             });
           }
           if (tabRenames.length) {
-            _q2 = function _q2(n) {
+            _q3 = function _q3(n) {
               return "'" + n.replace(/'/g, "''") + "'";
             };
             escRe = function escRe(x) {
               return x.replace(/[.*+?^$()|[\]\\{}]/g, "\\$&");
             };
             fixF = function fixF(txt, oldT, newT) {
-              return txt.replace(new RegExp(escRe(_q2(oldT)) + "!", "g"), _q2(newT) + "!").replace(new RegExp("(^|[^A-Za-z0-9_.가-힣'])" + escRe(oldT) + "!", "g"), function (m0, pre) {
-                return pre + _q2(newT) + "!";
+              return txt.replace(new RegExp(escRe(_q3(oldT)) + "!", "g"), _q3(newT) + "!").replace(new RegExp("(^|[^A-Za-z0-9_.가-힣'])" + escRe(oldT) + "!", "g"), function (m0, pre) {
+                return pre + _q3(newT) + "!";
               });
             };
-            tabRenames.forEach(function (_ref447) {
-              var _ref448 = _slicedToArray(_ref447, 2),
-                oldT = _ref448[0],
-                newT = _ref448[1];
+            tabRenames.forEach(function (_ref449) {
+              var _ref450 = _slicedToArray(_ref449, 2),
+                oldT = _ref450[0],
+                newT = _ref450[1];
               var sh = tpl.sheets.find(function (x) {
                 return x.name === oldT;
               });
@@ -23324,10 +23375,10 @@ function _buildEmartPickingWorkbook() {
                 return p.sheet === oldT && (p.sheet = newT);
               });
             });
-            report.renamedSheets = tabRenames.map(function (_ref449) {
-              var _ref450 = _slicedToArray(_ref449, 2),
-                from = _ref450[0],
-                to = _ref450[1];
+            report.renamedSheets = tabRenames.map(function (_ref451) {
+              var _ref452 = _slicedToArray(_ref451, 2),
+                from = _ref452[0],
+                to = _ref452[1];
               return {
                 from: from,
                 to: to
@@ -23335,23 +23386,23 @@ function _buildEmartPickingWorkbook() {
             });
           }
           if (!fitCells.length) {
-            _context157.next = 176;
+            _context157.next = 177;
             break;
           }
-          _context157.next = 172;
+          _context157.next = 173;
           return xlStylesCtx(tpl.zip);
-        case 172:
+        case 173:
           sctx = _context157.sent;
-          fitCells.forEach(function (_ref451) {
-            var _ref452 = _slicedToArray(_ref451, 3),
-              sh = _ref452[0],
-              ref = _ref452[1],
-              text = _ref452[2];
+          fitCells.forEach(function (_ref453) {
+            var _ref454 = _slicedToArray(_ref453, 3),
+              sh = _ref454[0],
+              ref = _ref454[1],
+              text = _ref454[2];
             return xlFitCellText(sh, ref, text, sctx);
           });
           xlStylesSave(tpl.zip, sctx);
           report.fittedCells = fitCells.length;
-        case 176:
+        case 177:
           ser = new XMLSerializer();
           XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n';
           out = function out(doc) {
@@ -23370,53 +23421,53 @@ function _buildEmartPickingWorkbook() {
           tpl.zip.file("xl/workbook.xml", out(tpl.wbXml));
           tpl.zip.file("xl/_rels/workbook.xml.rels", out(tpl.relsXml));
           if (!tpl.newParts.length) {
-            _context157.next = 193;
+            _context157.next = 194;
             break;
           }
-          _context157.next = 189;
+          _context157.next = 190;
           return tpl.zip.file("[Content_Types].xml").async("string");
-        case 189:
+        case 190:
           _ct = _context157.sent;
           add = tpl.newParts.map(function (p) {
             return "<Override PartName=\"".concat(p.part, "\" ContentType=\"").concat(p.type, "\"/>");
           }).join("");
           _ct = _ct.replace("</Types>", add + "</Types>");
           tpl.zip.file("[Content_Types].xml", _ct);
-        case 193:
+        case 194:
           if (!tpl.zip.file("xl/calcChain.xml")) {
-            _context157.next = 205;
+            _context157.next = 206;
             break;
           }
           tpl.zip.remove("xl/calcChain.xml");
-          _context157.next = 197;
+          _context157.next = 198;
           return tpl.zip.file("[Content_Types].xml").async("string");
-        case 197:
+        case 198:
           ct2 = _context157.sent;
           ct2 = ct2.replace(/<Override PartName="\/xl\/calcChain\.xml"[^>]*\/>/, "");
           tpl.zip.file("[Content_Types].xml", ct2);
-          _context157.next = 202;
+          _context157.next = 203;
           return tpl.zip.file("xl/_rels/workbook.xml.rels").async("string");
-        case 202:
+        case 203:
           wr = _context157.sent;
           wr = wr.replace(/<Relationship [^>]*Target="calcChain\.xml"[^>]*\/>/, "");
           tpl.zip.file("xl/_rels/workbook.xml.rels", wr);
-        case 205:
-          _context157.next = 207;
+        case 206:
+          _context157.next = 208;
           return tpl.zip.generateAsync({
             type: "uint8array",
             compression: "DEFLATE"
           });
-        case 207:
+        case 208:
           blob = _context157.sent;
           return _context157.abrupt("return", {
             bytes: blob,
             report: report
           });
-        case 209:
+        case 210:
         case "end":
           return _context157.stop();
       }
-    }, _callee150, null, [[65, 77, 80, 83], [114, 123, 126, 129]]);
+    }, _callee150, null, [[66, 78, 81, 84], [115, 124, 127, 130]]);
   }));
   return _buildEmartPickingWorkbook.apply(this, arguments);
 }
@@ -23659,9 +23710,9 @@ function _analyzeGsFrozenBuffer() {
               labs.sort(function (a, b) {
                 return a[0] - b[0];
               });
-              labs.forEach(function (_ref455) {
-                var _ref456 = _slicedToArray(_ref455, 2),
-                  v = _ref456[1];
+              labs.forEach(function (_ref457) {
+                var _ref458 = _slicedToArray(_ref457, 2),
+                  v = _ref458[1];
                 var code = v.slice(0, 4);
                 if (!labelOf[code]) labelOf[code] = v;
               });
@@ -23747,7 +23798,9 @@ function FrozenPickSettingModal(_ref177) {
   }).map(function (r) {
     return cfg.codeOf(r.label);
   }));
-  var zeroSet = new Set([].concat(_toConsumableArray(cur.zero || []), _toConsumableArray(_toConsumableArray(blankSet).filter(function (c) {
+  var zid = String(p.sheet).startsWith("new:") ? item.prodId || "" : "";
+  var ownZero = tplZeroList(cur, zid);
+  var zeroSet = new Set([].concat(_toConsumableArray(ownZero), _toConsumableArray(_toConsumableArray(blankSet).filter(function (c) {
     return !unSet.has(c);
   }))));
   var removeSet = new Set(cur.remove || []);
@@ -23844,16 +23897,18 @@ function FrozenPickSettingModal(_ref177) {
             setBusy(true);
             _context68.next = 11;
             return updateSetting(cfg.pickKey, authToken, function (v) {
-              var _c$zero, _c$remove, _c$dangchak, _c$unzero;
+              var _zl, _c$remove, _c$dangchak, _c$unzero;
               var products = _objectSpread({}, v && v.products || {});
               var old = products[p.sheet] || {};
               var c = {
-                zero: _toConsumableArray(old.zero || []),
+                zero: _toConsumableArray(zid ? old.zero || [] : old.zero || []),
                 remove: _toConsumableArray(old.remove || []),
                 dangchak: _toConsumableArray(old.dangchak || []),
                 unzero: _toConsumableArray(old.unzero || [])
               };
-              c.zero = c.zero.filter(function (x) {
+              var zb = _objectSpread({}, old.zeroBy || {});
+              var zl = zid ? _toConsumableArray(tplZeroList(old, zid)) : c.zero;
+              zl = zl.filter(function (x) {
                 return !codes.includes(x);
               });
               c.remove = c.remove.filter(function (x) {
@@ -23865,9 +23920,13 @@ function FrozenPickSettingModal(_ref177) {
               c.unzero = c.unzero.filter(function (x) {
                 return !codes.includes(x);
               });
-              if (kind === "zero") (_c$zero = c.zero).push.apply(_c$zero, _toConsumableArray(codes.filter(function (x) {
+              if (kind === "zero") (_zl = zl).push.apply(_zl, _toConsumableArray(codes.filter(function (x) {
                 return !blankSet.has(x);
               })));
+              if (zid) {
+                if (zl.length || (old.zero || []).length) zb[zid] = zl;else delete zb[zid];
+              } else c.zero = zl;
+              if (Object.keys(zb).length) c.zeroBy = zb;
               if (kind === "remove") (_c$remove = c.remove).push.apply(_c$remove, codes);
               if (kind === "dangchak") (_c$dangchak = c.dangchak).push.apply(_c$dangchak, codes);
               if (kind === "clear") (_c$unzero = c.unzero).push.apply(_c$unzero, _toConsumableArray(codes.filter(function (x) {
@@ -23875,7 +23934,7 @@ function FrozenPickSettingModal(_ref177) {
               })));
               if (!c.dangchak.length) delete c.dangchak;
               if (!c.unzero.length) delete c.unzero;
-              if (c.zero.length || c.remove.length || c.dangchak && c.dangchak.length || c.unzero && c.unzero.length) products[p.sheet] = c;else delete products[p.sheet];
+              if (c.zero.length || c.remove.length || c.dangchak && c.dangchak.length || c.unzero && c.unzero.length || c.zeroBy) products[p.sheet] = c;else delete products[p.sheet];
               return _objectSpread(_objectSpread({}, v), {}, {
                 products: products
               });
@@ -24335,7 +24394,7 @@ function FrozenPickSettingModal(_ref177) {
         padding: "1px 6px"
       }
     }, "\uC120\uD0DD"), !on && z && React.createElement("span", {
-      title: blankSet.has(r.code) && !(cur.zero || []).includes(r.code) ? "원본 피킹지에서 수량 칸이 비어 있는 센터 (원본 0처리) - [원래대로]로 풀 수 있어요" : undefined,
+      title: blankSet.has(r.code) && !ownZero.includes(r.code) ? "원본 피킹지에서 수량 칸이 비어 있는 센터 (원본 0처리) - [원래대로]로 풀 수 있어요" : undefined,
       style: {
         marginLeft: 4,
         fontSize: 10.5,
@@ -24344,7 +24403,7 @@ function FrozenPickSettingModal(_ref177) {
         borderRadius: 8,
         padding: "1px 6px"
       }
-    }, ZL, blankSet.has(r.code) && !(cur.zero || []).includes(r.code) ? "(원본)" : ""), !on && dk && React.createElement("span", {
+    }, ZL, blankSet.has(r.code) && !ownZero.includes(r.code) ? "(원본)" : ""), !on && dk && React.createElement("span", {
       style: {
         marginLeft: 4,
         fontSize: 10.5,
@@ -27408,23 +27467,23 @@ function _buildEmartInvoiceWorkbook() {
                               }
                               if (caps.mirror) {
                                 var cols = Object.keys(caps.mirror.cols);
-                                var _loop28 = function _loop28(_r14) {
-                                  var bc = srcWs.cells.get("B" + _r14);
-                                  if (bc && _r14 > caps.mirror.row && (bc.f && /^\$?B\$?\d+$/.test(bc.f.trim()) || typeof bc.v === "string" && bc.v.replace(/\s/g, "") === "총수량")) return 1;
+                                var _loop28 = function _loop28(_r15) {
+                                  var bc = srcWs.cells.get("B" + _r15);
+                                  if (bc && _r15 > caps.mirror.row && (bc.f && /^\$?B\$?\d+$/.test(bc.f.trim()) || typeof bc.v === "string" && bc.v.replace(/\s/g, "") === "총수량")) return 1;
                                   cols.forEach(function (col) {
-                                    return setCellXml(tmp, col + _r14, null);
+                                    return setCellXml(tmp, col + _r15, null);
                                   });
                                 };
-                                for (var _r14 = caps.mirror.row; _r14 < caps.mirror.row + (caps.totalRow - 13); _r14++) {
-                                  if (_loop28(_r14)) break;
+                                for (var _r15 = caps.mirror.row; _r15 < caps.mirror.row + (caps.totalRow - 13); _r15++) {
+                                  if (_loop28(_r15)) break;
                                 }
                               }
                             }
                             var info = supSettings[label] && supSettings[label].info || {};
-                            Object.entries(EM_INV_INFO_CELLS).forEach(function (_ref461) {
-                              var _ref462 = _slicedToArray(_ref461, 2),
-                                key = _ref462[0],
-                                ref = _ref462[1];
+                            Object.entries(EM_INV_INFO_CELLS).forEach(function (_ref463) {
+                              var _ref464 = _slicedToArray(_ref463, 2),
+                                key = _ref464[0],
+                                ref = _ref464[1];
                               return setCellXml(tmp, ref, info[key] || null);
                             });
                           };
@@ -27707,10 +27766,10 @@ function _buildEmartInvoiceWorkbook() {
               });
               if (ov.centerName && !curN) edits.push([lay.centerName, ov.centerName]);
               if (ov.address && !curA) edits.push([lay.centerAddr, ov.address]);
-              edits.forEach(function (_ref457) {
-                var _ref458 = _slicedToArray(_ref457, 2),
-                  ref = _ref458[0],
-                  v = _ref458[1];
+              edits.forEach(function (_ref459) {
+                var _ref460 = _slicedToArray(_ref459, 2),
+                  ref = _ref460[0],
+                  v = _ref460[1];
                 return setCellXml(ws, ref, v);
               });
               if (edits.length) readSheetCells(ws, tpl.sst);
@@ -27923,17 +27982,17 @@ function _buildEmartInvoiceWorkbook() {
                 }
               }
               var info = s.info || {};
-              Object.entries(EM_INV_INFO_CELLS).forEach(function (_ref459) {
-                var _ref460 = _slicedToArray(_ref459, 2),
-                  key = _ref460[0],
-                  ref = _ref460[1];
+              Object.entries(EM_INV_INFO_CELLS).forEach(function (_ref461) {
+                var _ref462 = _slicedToArray(_ref461, 2),
+                  key = _ref462[0],
+                  ref = _ref462[1];
                 return info[key] && setCellXml(ws, ref, info[key]);
               });
               if (info.agent) {
-                for (var _r12 = 18; _r12 <= 40; _r12++) {
-                  var _c14 = ws.cells.get("B" + _r12);
+                for (var _r13 = 18; _r13 <= 40; _r13++) {
+                  var _c14 = ws.cells.get("B" + _r13);
                   if (_c14 && !_c14.f && typeof _c14.v === "string" && /3자물류|담당자/.test(_c14.v)) {
-                    setCellXml(ws, "B" + _r12, info.agent);
+                    setCellXml(ws, "B" + _r13, info.agent);
                     break;
                   }
                 }
@@ -28024,7 +28083,7 @@ function _buildEmartInvoiceWorkbook() {
               if (mm) off = m - 13;
             }
             var pairs = [];
-            if (off != null && topTotal) for (var _r13 = 13; _r13 < topTotal; _r13++) pairs.push([_r13, _r13 + off]);
+            if (off != null && topTotal) for (var _r14 = 13; _r14 < topTotal; _r14++) pairs.push([_r14, _r14 + off]);
             var aaFirst = off != null ? ws.cells.get("AA" + (13 + off)) : null;
             var aaStyle = aaFirst ? aaFirst.el.getAttribute("s") : null;
             var _loop23 = function _loop23() {
@@ -28696,12 +28755,21 @@ var GS_FROZEN_INV_CFG = {
   sub: "실물 GS 냉동 거래명세서 파일 그대로 만들어요 (GS 냉동 발주만). 발주량 피벗 + 센터별 명세서. 원본에 없는 공급사는 같은 모양으로 복사해 만들고, 사업자 정보는 설정에서 넣어요. 설정은 GS와 따로 저장돼요.",
   filePrefix: "GS냉동_거래명세서"
 };
+var tplZeroIdOf = function tplZeroIdOf(code, name) {
+  var k = String(code || "").trim();
+  return k && k !== String(name || "").trim() ? k : "";
+};
+function tplZeroList(entry, id) {
+  var c = entry || {};
+  return id && c.zeroBy && Array.isArray(c.zeroBy[id]) ? c.zeroBy[id] : c.zero || [];
+}
 function tplCenterOffSet(entry, tp) {
   var codeOf = arguments.length > 2 && arguments[2] !== undefined ? arguments[2] : function (l) {
     return String(l).trim();
   };
+  var id = arguments.length > 3 && arguments[3] !== undefined ? arguments[3] : "";
   var c = entry || {};
-  var out = new Set([].concat(_toConsumableArray(c.zero || []), _toConsumableArray(c.remove || [])));
+  var out = new Set([].concat(_toConsumableArray(tplZeroList(c, tp ? "" : id)), _toConsumableArray(c.remove || [])));
   var un = new Set(c.unzero || []);
   if (tp && !c.allDangchak) (tp.regionRows || []).forEach(function (r) {
     return r.blank && !un.has(codeOf(r.label)) && out.add(codeOf(r.label));
@@ -28832,7 +28900,9 @@ function EmartInvoiceView(_ref200) {
         });
       }));
       var hasZero = Object.values(prods).some(function (c) {
-        return (c.zero || []).length || (c.remove || []).length;
+        return (c.zero || []).length || (c.remove || []).length || c.zeroBy && Object.values(c.zeroBy).some(function (a) {
+          return (a || []).length;
+        });
       });
       if (!hasDk && !hasBlank && !hasZero) return {
         rows: allRows,
@@ -28846,7 +28916,7 @@ function EmartInvoiceView(_ref200) {
         var tp = pickTpl ? matchEmartProduct(pickTpl, r.name, r.code) : null;
         var c = prods[tp ? tp.sheet : "new:" + r.name];
         if (hasDk && c && (c.allDangchak || (c.dangchak || []).includes(r.center))) return dk.push(r);
-        if (tplCenterOffSet(c, tp, codeOfC).has(codeOfC(r.center))) return zr.push(r);
+        if (tplCenterOffSet(c, tp, codeOfC, tplZeroIdOf(r.code, r.name)).has(codeOfC(r.center))) return zr.push(r);
         normal.push(r);
       });
       return {
@@ -30372,10 +30442,10 @@ function _downloadSevenPyeonsu() {
           return wb.xlsx.load(u8.buffer);
         case 14:
           txt = function txt(c) {
-            var _ref463, _c$value$result;
+            var _ref465, _c$value$result;
             return String(c && c.value != null ? _typeof(c.value) === "object" ? c.value.richText ? c.value.richText.map(function (t) {
               return t.text;
-            }).join("") : (_ref463 = (_c$value$result = c.value.result) !== null && _c$value$result !== void 0 ? _c$value$result : c.text) !== null && _ref463 !== void 0 ? _ref463 : "" : c.value : "").replace(/\s+/g, "");
+            }).join("") : (_ref465 = (_c$value$result = c.value.result) !== null && _c$value$result !== void 0 ? _c$value$result : c.text) !== null && _ref465 !== void 0 ? _ref465 : "" : c.value : "").replace(/\s+/g, "");
           };
           filled = 0;
           wb.worksheets.forEach(function (ws) {
@@ -31396,7 +31466,7 @@ function _migrateEmdeliShiftOnce() {
           now = localDateStr();
           months = [shiftDateStr("".concat(now.slice(0, 7), "-01"), -1).slice(0, 7), now.slice(0, 7)];
           read = function () {
-            var _ref464 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee170(key) {
+            var _ref466 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee170(key) {
               var r;
               return _regeneratorRuntime().wrap(function _callee170$(_context183) {
                 while (1) switch (_context183.prev = _context183.next) {
@@ -31418,7 +31488,7 @@ function _migrateEmdeliShiftOnce() {
               }, _callee170, null, [[0, 7]]);
             }));
             return function read(_x256) {
-              return _ref464.apply(this, arguments);
+              return _ref466.apply(this, arguments);
             };
           }();
           put = function put(key, value) {
@@ -31454,10 +31524,10 @@ function _migrateEmdeliShiftOnce() {
         case 28:
           entries = [];
           Object.values(src).forEach(function (v) {
-            return Object.entries(v && v.days || {}).forEach(function (_ref465) {
-              var _ref466 = _slicedToArray(_ref465, 2),
-                d = _ref466[0],
-                items = _ref466[1];
+            return Object.entries(v && v.days || {}).forEach(function (_ref467) {
+              var _ref468 = _slicedToArray(_ref467, 2),
+                d = _ref468[0],
+                items = _ref468[1];
               return entries.push([d, items, v.sups || [], (v && v.meta || {})[d]]);
             });
           });
@@ -31475,19 +31545,19 @@ function _migrateEmdeliShiftOnce() {
               meta: {}
             };
           };
-          entries.forEach(function (_ref467) {
-            var _ref468 = _slicedToArray(_ref467, 4),
-              d = _ref468[0],
-              items = _ref468[1],
-              sups = _ref468[2],
-              meta = _ref468[3];
+          entries.forEach(function (_ref469) {
+            var _ref470 = _slicedToArray(_ref469, 4),
+              d = _ref470[0],
+              items = _ref470[1],
+              sups = _ref470[2],
+              meta = _ref470[3];
             var nd = shiftDateStr(d, 1);
             var o = outOf(nd.slice(0, 7));
-            o.days[nd] = items.map(function (_ref469) {
-              var _ref470 = _slicedToArray(_ref469, 3),
-                name = _ref470[0],
-                si = _ref470[1],
-                qty = _ref470[2];
+            o.days[nd] = items.map(function (_ref471) {
+              var _ref472 = _slicedToArray(_ref471, 3),
+                name = _ref472[0],
+                si = _ref472[1],
+                qty = _ref472[2];
               var sup = sups[si] || "이마트델리";
               var i = o.sups.indexOf(sup);
               if (i === -1) i = o.sups.push(sup) - 1;
@@ -33921,13 +33991,13 @@ function EmartPickingView(_ref246) {
   var regCfgOfName = function regCfgOfName(name, tp) {
     return (pickCfg && pickCfg.products || {})[sheetKeyOf(name, tp)] || null;
   };
-  var regAdjOf = function regAdjOf(name, tp, center) {
+  var regAdjOf = function regAdjOf(name, tp, center, code) {
     var c = regCfgOfName(name, tp);
     if (!c) return null;
     if (c.allDangchak) return "dangchak";
     if ((c.remove || []).includes(center)) return "remove";
     if ((c.dangchak || []).includes(center)) return "dangchak";
-    if ((c.zero || []).includes(center)) return "zero";
+    if (tplZeroList(c, tp ? "" : tplZeroIdOf(code, name)).includes(center)) return "zero";
     return null;
   };
   var blankZeroOf = function blankZeroOf(name, tp, center) {
@@ -34239,7 +34309,7 @@ function EmartPickingView(_ref246) {
               if (!names.has(r.name)) return false;
               if (tplCenterOff(ccPick, r.center, "removedPick")) return false;
               var tp = tpOf(r);
-              var a = regAdjOf(r.name, tp, r.center);
+              var a = regAdjOf(r.name, tp, r.center, r.code);
               if (!a && blankZeroOf(r.name, tp, r.center)) {
                 blankKeys.add("".concat(r.name, "|").concat(r.center));
                 adjusted.push({
@@ -34543,7 +34613,7 @@ function EmartPickingView(_ref246) {
           return;
         }
         var raw = selected.qty[r.label] || 0;
-        var adj = regAdjOf(selected.name, selected.tpl, r.label) || (blankZeroOf(selected.name, selected.tpl, r.label) ? "zero" : null);
+        var adj = regAdjOf(selected.name, selected.tpl, r.label, selected.code) || (blankZeroOf(selected.name, selected.tpl, r.label) ? "zero" : null);
         var q = adj ? 0 : raw;
         seen.add(r.label);
         sub += q;
@@ -34624,7 +34694,7 @@ function EmartPickingView(_ref246) {
           var _ref249 = _slicedToArray(_ref248, 2),
             c = _ref249[0],
             q = _ref249[1];
-          if (!regAdjOf(p.name, p.tpl, c) && !(jejuRegs.includes(c) && azVendorSet.has(p.vendor))) ours += q;
+          if (!regAdjOf(p.name, p.tpl, c, p.code) && !(jejuRegs.includes(c) && azVendorSet.has(p.vendor))) ours += q;
         });
         g.products.push(_objectSpread(_objectSpread({}, p), {}, {
           ours: ours
@@ -35098,6 +35168,7 @@ function EmartPickingView(_ref246) {
     item: {
       title: setFor.name,
       byCode: setFor.qty,
+      prodId: setFor.tpl ? "" : tplZeroIdOf(setFor.code, setFor.name),
       prod: setFor.tpl ? _objectSpread(_objectSpread({}, setFor.tpl), {}, {
         pivot: setFor.vendor,
         pack: setFor.pack,
@@ -35952,10 +36023,10 @@ function _setBrandHidden() {
             var h = brandHiddenOf(v);
             var n = {
               suppliers: _toConsumableArray(h.suppliers),
-              products: Object.fromEntries(Object.entries(h.products).map(function (_ref471) {
-                var _ref472 = _slicedToArray(_ref471, 2),
-                  k = _ref472[0],
-                  a = _ref472[1];
+              products: Object.fromEntries(Object.entries(h.products).map(function (_ref473) {
+                var _ref474 = _slicedToArray(_ref473, 2),
+                  k = _ref474[0],
+                  a = _ref474[1];
                 return [k, _toConsumableArray(a || [])];
               })),
               at: _objectSpread({}, h.at)
@@ -37937,10 +38008,10 @@ function _unhideProductNames() {
             var h = brandHiddenOf(v);
             var products = {};
             var at = _objectSpread({}, h.at);
-            Object.entries(h.products).forEach(function (_ref473) {
-              var _ref474 = _slicedToArray(_ref473, 2),
-                sup = _ref474[0],
-                arr = _ref474[1];
+            Object.entries(h.products).forEach(function (_ref475) {
+              var _ref476 = _slicedToArray(_ref475, 2),
+                sup = _ref476[0],
+                arr = _ref476[1];
               var keep = (arr || []).filter(function (n) {
                 if (!set.has(String(n).trim())) return true;
                 delete at["".concat(sup, "|").concat(n)];
@@ -41557,6 +41628,14 @@ function ProductInfoCenter(_ref309) {
   }, [channel]);
   var rowsFor = function rowsFor(brand) {
     var map = new Map();
+    var hasName = function hasName(n) {
+      return map.has(n) || Array.from(map.values()).some(function (x) {
+        return x.name === n;
+      });
+    };
+    var rowKey = function rowKey(name, tp, sup) {
+      return tp ? name : "".concat(name, "\x01").concat(sup || "");
+    };
     if (["SEVEN", "SEVENFROZEN", "BGF", "BGFFROZEN"].includes(brand)) {
       var isB = /^BGF/.test(brand);
       var frz = /FROZEN$/.test(brand);
@@ -41573,7 +41652,7 @@ function ProductInfoCenter(_ref309) {
           if (!name) return;
           var tp = sevenTpl ? matchEmartProduct(sevenTpl, name, l.sku) : null;
           if (tp) usedSheets.add(tp.sheet);
-          map.set(name, {
+          map.set(rowKey(name, tp, supOfO(o.supplier)), {
             name: name,
             sku: l.sku !== name ? l.sku : "",
             supplier: supOfO(o.supplier),
@@ -41586,7 +41665,7 @@ function ProductInfoCenter(_ref309) {
       if (sevenTpl) sevenTpl.products.forEach(function (tp) {
         if (usedSheets.has(tp.sheet) || !regionRe.test((tp.regions || [])[0] || "")) return;
         var name = String(tp.title || tp.sheet).replace(/\s*\n\s*/g, "").trim();
-        if (map.has(name)) return;
+        if (hasName(name)) return;
         map.set(name, {
           name: name,
           sku: "",
@@ -41613,7 +41692,7 @@ function ProductInfoCenter(_ref309) {
             _usedSheets.add(tp.sheet);
             pivotVendor[tp.pivot] = emartVendorKey(o.supplier);
           }
-          map.set(name, {
+          map.set(rowKey(name, tp, emartVendorKey(o.supplier)), {
             name: name,
             sku: l.sku !== name ? l.sku : "",
             supplier: emartVendorKey(o.supplier),
@@ -41626,7 +41705,7 @@ function ProductInfoCenter(_ref309) {
       if (tplInfo) tplInfo.products.forEach(function (tp) {
         if (_usedSheets.has(tp.sheet)) return;
         var name = String(tp.title || tp.sheet).replace(/\s*\n\s*/g, "").trim();
-        if (map.has(name)) return;
+        if (hasName(name)) return;
         var sup = pivotVendor[tp.pivot] || String(tp.sheetTitle || tp.pivot).replace(/\s*-\s*이마트24.*$/, "").replace(/\s*피벗\s*$/, "").trim();
         map.set(name, {
           name: name,
@@ -41653,7 +41732,7 @@ function ProductInfoCenter(_ref309) {
         });
       });
       gsRows.forEach(function (r) {
-        if (productBrandOf(r.name) === brand && !map.has(r.name)) map.set(r.name, _objectSpread(_objectSpread({}, r), {}, {
+        if (productBrandOf(r.name) === brand && !hasName(r.name)) map.set(r.name, _objectSpread(_objectSpread({}, r), {}, {
           basePack: packQtyOverrideOf(r.name) || r.basePack,
           fromGs: true
         }));
@@ -41671,7 +41750,7 @@ function ProductInfoCenter(_ref309) {
       return itemBrandsOf(i).includes(brand);
     }).forEach(function (i) {
       var name = String(i.name || "").trim();
-      if (!name || map.has(name)) return;
+      if (!name || hasName(name)) return;
       if (brand !== "GS" && (gsNames.has(name) || gsSkus.has(String(i.sku || ""))) && productBrandOf(name) !== brand) return;
       map.set(name, {
         name: name,
@@ -41681,8 +41760,26 @@ function ProductInfoCenter(_ref309) {
         lastDate: ""
       });
     });
-    return Array.from(map.values()).filter(function (r) {
-      return !isExcludedLine(exMapPI, brand, r.sku, r.name);
+    var exOf = function exOf(r) {
+      var m = exMapPI && exMapPI[brand];
+      if (!m) return null;
+      var k = String(r.sku || "").trim();
+      if (k && m[k]) return m[k];
+      var n = String(r.name || "").trim();
+      var hit = Object.entries(m).find(function (_ref310) {
+        var _ref311 = _slicedToArray(_ref310, 2),
+          e = _ref311[1];
+        return e && String(e.name || "").trim() === n;
+      });
+      if (!hit) return null;
+      var hk = String(hit[0] || "").trim();
+      if (k && hk && hk !== n && hk !== k) return null;
+      return hit[1];
+    };
+    return Array.from(map.values()).map(function (r) {
+      return exOf(r) ? _objectSpread(_objectSpread({}, r), {}, {
+        exMaster: true
+      }) : r;
     });
   };
   return React.createElement(BrandTabs, {
@@ -41712,17 +41809,17 @@ function ProductInfoCenter(_ref309) {
     }
   });
 }
-function OwnBrandModal(_ref310) {
-  var brand = _ref310.brand,
-    label = _ref310.label,
-    rows = _ref310.rows,
-    info = _ref310.info,
-    infoKey = _ref310.infoKey,
-    brandOfRow = _ref310.brandOfRow,
-    authToken = _ref310.authToken,
-    productInfo = _ref310.productInfo,
-    onSaved = _ref310.onSaved,
-    onClose = _ref310.onClose;
+function OwnBrandModal(_ref312) {
+  var brand = _ref312.brand,
+    label = _ref312.label,
+    rows = _ref312.rows,
+    info = _ref312.info,
+    infoKey = _ref312.infoKey,
+    brandOfRow = _ref312.brandOfRow,
+    authToken = _ref312.authToken,
+    productInfo = _ref312.productInfo,
+    onSaved = _ref312.onSaved,
+    onClose = _ref312.onClose;
   var _useState531 = useState({}),
     _useState532 = _slicedToArray(_useState531, 2),
     draft = _useState532[0],
@@ -42057,14 +42154,14 @@ function OwnBrandModal(_ref310) {
     text: "\uC870\uAC74\uC5D0 \uB9DE\uB294 \uC0C1\uD488\uC774 \uC5C6\uC5B4\uC694."
   })));
 }
-function BrandProductInfoView(_ref311) {
-  var brand = _ref311.brand,
-    label = _ref311.label,
-    allRowsIn = _ref311.rows,
-    authToken = _ref311.authToken,
-    loading = _ref311.loading,
-    productInfo = _ref311.productInfo,
-    onSaved = _ref311.onSaved;
+function BrandProductInfoView(_ref313) {
+  var brand = _ref313.brand,
+    label = _ref313.label,
+    allRowsIn = _ref313.rows,
+    authToken = _ref313.authToken,
+    loading = _ref313.loading,
+    productInfo = _ref313.productInfo,
+    onSaved = _ref313.onSaved;
   var key = brandSettingKey("product_info", brand);
   var info = useSetting(key, authToken) || {};
   var _useState547 = useState(false),
@@ -42152,12 +42249,15 @@ function BrandProductInfoView(_ref311) {
         return y.label;
       }) : [];
     }
+    var prodId = zpv.pick ? tplZeroIdOf(r.sku, r.name) : "";
     return {
       tp: null,
+      id: prodId,
       item: {
         title: r.name,
         byCode: {},
         noQty: true,
+        prodId: prodId,
         prod: {
           sheet: "new:" + r.name,
           pivot: r.supplier,
@@ -42178,7 +42278,7 @@ function BrandProductInfoView(_ref311) {
     var entry = (zPick && zPick.products || {})[z.item.prod.sheet];
     return tplCenterOffSet(entry, z.tp, zcfg.codeOf || function (l) {
       return String(l).trim();
-    });
+    }, z.id || "");
   };
   var list = rows.map(function (r) {
     var ov = info[r.name] || null;
@@ -42188,7 +42288,7 @@ function BrandProductInfoView(_ref311) {
       expiry: ov && ov.expiryDays != null ? ov.expiryDays : null,
       displayName: ov && ov.displayName || r.name,
       paused: !!(ov && ov.paused),
-      deleted: !!(ov && ov.discontinued),
+      deleted: !!(ov && ov.discontinued) || !!r.exMaster,
       changed: !!ov && ["packQty", "expiryDays", "displayName"].some(function (k) {
         return ov[k] != null && ov[k] !== "";
       })
@@ -42445,7 +42545,7 @@ function BrandProductInfoView(_ref311) {
     text: loading ? "불러오는 중..." : showDeleted ? "삭제한 상품이 없어요." : list.length === 0 ? "".concat(label, " \uBC1C\uC8FC\uD30C\uC77C\uC744 \uC62C\uB9AC\uBA74 \uC0C1\uD488\uC774 \uC5EC\uAE30\uC5D0 \uC790\uB3D9\uC73C\uB85C \uB098\uC640\uC694.") : "조건에 맞는 상품이 없어요."
   }))) : shown.map(function (r) {
     return React.createElement("tr", {
-      key: r.name,
+      key: r.name + "\x01" + (r.supplier || "") + "\x01" + (r.sku || ""),
       className: "rowhover",
       style: {
         cursor: r.deleted ? "default" : "pointer",
@@ -42551,7 +42651,17 @@ function BrandProductInfoView(_ref311) {
         borderRadius: 999,
         marginRight: 8
       }
-    }, "\uBCC0\uACBD\uB428"), r.deleted ? React.createElement("button", {
+    }, "\uBCC0\uACBD\uB428"), r.deleted && r.exMaster ? React.createElement("span", {
+      title: "\uC0C1\uD488\uB9C8\uC2A4\uD130\uC5D0\uC11C \uC0AD\uC81C(\uCDE8\uAE09 \uC548 \uD568)\uD55C \uC0C1\uD488\uC774\uC5D0\uC694. \uC0C1\uD488\uB9C8\uC2A4\uD130 \u203A \uC0AD\uC81C\uB41C \uC0C1\uD488\uC5D0\uC11C \uBCF5\uAD6C\uD558\uBA74 \uC5EC\uAE30\uC11C\uB3C4 \uB2E4\uC2DC \uB098\uC640\uC694.",
+      style: {
+        fontSize: 11.5,
+        fontWeight: 700,
+        color: T.danger,
+        background: "#FDECEA",
+        padding: "3px 8px",
+        borderRadius: 999
+      }
+    }, "\uC0C1\uD488\uB9C8\uC2A4\uD130\uC5D0\uC11C \uC0AD\uC81C\uB428 (\uC0C1\uD488\uB9C8\uC2A4\uD130\uC5D0\uC11C \uBCF5\uAD6C)") : r.deleted ? React.createElement("button", {
       disabled: busy === r.name,
       onClick: function onClick() {
         return setEntry(r.name, function (e) {
@@ -42635,7 +42745,7 @@ function BrandProductInfoView(_ref311) {
       return setEditing(null);
     },
     onSave: (function () {
-      var _ref312 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee101(vals) {
+      var _ref314 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee101(vals) {
         return _regeneratorRuntime().wrap(function _callee101$(_context103) {
           while (1) switch (_context103.prev = _context103.next) {
             case 0:
@@ -42655,19 +42765,19 @@ function BrandProductInfoView(_ref311) {
         }, _callee101);
       }));
       return function (_x200) {
-        return _ref312.apply(this, arguments);
+        return _ref314.apply(this, arguments);
       };
     }())
   }));
 }
-function BrandProductInfoModal(_ref313) {
+function BrandProductInfoModal(_ref315) {
   var _ov$packQty, _ov$expiryDays;
-  var row = _ref313.row,
-    label = _ref313.label,
-    onClose = _ref313.onClose,
-    onSave = _ref313.onSave,
-    onZero = _ref313.onZero,
-    zeroOff = _ref313.zeroOff;
+  var row = _ref315.row,
+    label = _ref315.label,
+    onClose = _ref315.onClose,
+    onSave = _ref315.onSave,
+    onZero = _ref315.onZero,
+    zeroOff = _ref315.zeroOff;
   var ov = row.ov || {};
   var _useState565 = useState(ov.displayName || ""),
     _useState566 = _slicedToArray(_useState565, 2),
@@ -42865,11 +42975,11 @@ var PICK_FORM_CHANNELS = [{
     }
   }]
 }];
-function GsDragList(_ref314) {
-  var items = _ref314.items,
-    onChange = _ref314.onChange,
-    renderItem = _ref314.renderItem,
-    highlight = _ref314.highlight;
+function GsDragList(_ref316) {
+  var items = _ref316.items,
+    onChange = _ref316.onChange,
+    renderItem = _ref316.renderItem,
+    highlight = _ref316.highlight;
   var _useState573 = useState(null),
     _useState574 = _slicedToArray(_useState573, 2),
     dragCode = _useState574[0],
@@ -42892,9 +43002,9 @@ function GsDragList(_ref314) {
     var j = i + d;
     if (j < 0 || j >= items.length) return;
     var a = _toConsumableArray(items);
-    var _ref315 = [a[j], a[i]];
-    a[i] = _ref315[0];
-    a[j] = _ref315[1];
+    var _ref317 = [a[j], a[i]];
+    a[i] = _ref317[0];
+    a[j] = _ref317[1];
     onChange(a);
   };
   return React.createElement("div", {
@@ -42987,13 +43097,13 @@ function GsDragList(_ref314) {
     }, "\u25BC"));
   }));
 }
-function GsCenterSettingsModal(_ref316) {
-  var initial = _ref316.initial,
-    authToken = _ref316.authToken,
-    orders = _ref316.orders,
-    onSaved = _ref316.onSaved,
-    onInvoiceSaved = _ref316.onInvoiceSaved,
-    onClose = _ref316.onClose;
+function GsCenterSettingsModal(_ref318) {
+  var initial = _ref318.initial,
+    authToken = _ref318.authToken,
+    orders = _ref318.orders,
+    onSaved = _ref318.onSaved,
+    onInvoiceSaved = _ref318.onInvoiceSaved,
+    onClose = _ref318.onClose;
   var mode = (initial && initial.mode) === "inv" ? "inv" : "pick";
   var isPick = mode === "pick";
   var MY_LISTS = GS_ORDER_LISTS.filter(function (L) {
@@ -43148,14 +43258,14 @@ function GsCenterSettingsModal(_ref316) {
   };
   var selectedRegionCfgs = useMemo(function () {
     var out = [];
-    Object.entries(INVOICE_SETTINGS && INVOICE_SETTINGS.suppliers || {}).forEach(function (_ref317) {
-      var _ref318 = _slicedToArray(_ref317, 2),
-        sup = _ref318[0],
-        st = _ref318[1];
-      return Object.entries(st && st.regions || {}).forEach(function (_ref319) {
-        var _ref320 = _slicedToArray(_ref319, 2),
-          part = _ref320[0],
-          cfg = _ref320[1];
+    Object.entries(INVOICE_SETTINGS && INVOICE_SETTINGS.suppliers || {}).forEach(function (_ref319) {
+      var _ref320 = _slicedToArray(_ref319, 2),
+        sup = _ref320[0],
+        st = _ref320[1];
+      return Object.entries(st && st.regions || {}).forEach(function (_ref321) {
+        var _ref322 = _slicedToArray(_ref321, 2),
+          part = _ref322[0],
+          cfg = _ref322[1];
         return cfg && cfg.mode === "selected" && Array.isArray(cfg.codes) && out.push({
           sup: sup,
           part: part,
@@ -43231,8 +43341,8 @@ function GsCenterSettingsModal(_ref316) {
     setCenter(code, _defineProperty({}, offKey, true));
     setLists(function (L) {
       var n = _objectSpread({}, L);
-      MY_LISTS.forEach(function (_ref321) {
-        var k = _ref321.key;
+      MY_LISTS.forEach(function (_ref323) {
+        var k = _ref323.key;
         return n[k] = L[k].filter(function (x) {
           return x !== code;
         });
@@ -43327,10 +43437,10 @@ function GsCenterSettingsModal(_ref316) {
     });
     if (Array.isArray(cps.dangchak)) ordersV.dangchakCp = _toConsumableArray(cps.dangchak);
     var cleanCenters = {};
-    Object.entries(centers).forEach(function (_ref322) {
-      var _ref323 = _slicedToArray(_ref322, 2),
-        k = _ref323[0],
-        o = _ref323[1];
+    Object.entries(centers).forEach(function (_ref324) {
+      var _ref325 = _slicedToArray(_ref324, 2),
+        k = _ref325[0],
+        o = _ref325[1];
       if (!o) return;
       var c = {};
       ["name", "invName", "centerName", "vvLabel", "address", "realZone"].forEach(function (f) {
@@ -43447,9 +43557,9 @@ function GsCenterSettingsModal(_ref316) {
             nextInv = JSON.parse(JSON.stringify(latest || {
               suppliers: {}
             }));
-            invPicks.forEach(function (_ref326) {
-              var sup = _ref326.sup,
-                part = _ref326.part;
+            invPicks.forEach(function (_ref328) {
+              var sup = _ref328.sup,
+                part = _ref328.part;
               var cfg = nextInv.suppliers && nextInv.suppliers[sup] && nextInv.suppliers[sup].regions && nextInv.suppliers[sup].regions[part];
               if (!cfg || cfg.mode !== "selected" || !Array.isArray(cfg.codes)) return;
               newCodes.forEach(function (code) {
@@ -44395,10 +44505,10 @@ function GsCenterSettingsModal(_ref316) {
     });
   }) : lists.pivot.map(function (c) {
     return ["", c];
-  })).map(function (_ref324) {
-    var _ref325 = _slicedToArray(_ref324, 2),
-      z = _ref325[0],
-      c = _ref325[1];
+  })).map(function (_ref326) {
+    var _ref327 = _slicedToArray(_ref326, 2),
+      z = _ref327[0],
+      c = _ref327[1];
     return React.createElement("div", {
       key: c,
       style: {
@@ -44512,16 +44622,16 @@ var TPL_PICK_CFG_OF = function TPL_PICK_CFG_OF() {
     BGFFROZEN: BGF_FROZEN_PV_CFG
   };
 };
-function TplCenterSettingsModal(_ref327) {
-  var mode = _ref327.mode,
-    brand = _ref327.brand,
-    label = _ref327.label,
-    _ref327$orders = _ref327.orders,
-    orders = _ref327$orders === void 0 ? [] : _ref327$orders,
-    _ref327$invInfo = _ref327.invInfo,
-    invInfo = _ref327$invInfo === void 0 ? null : _ref327$invInfo,
-    authToken = _ref327.authToken,
-    onClose = _ref327.onClose;
+function TplCenterSettingsModal(_ref329) {
+  var mode = _ref329.mode,
+    brand = _ref329.brand,
+    label = _ref329.label,
+    _ref329$orders = _ref329.orders,
+    orders = _ref329$orders === void 0 ? [] : _ref329$orders,
+    _ref329$invInfo = _ref329.invInfo,
+    invInfo = _ref329$invInfo === void 0 ? null : _ref329$invInfo,
+    authToken = _ref329.authToken,
+    onClose = _ref329.onClose;
   var isPick = mode !== "inv";
   var key = tplCentersKeyOf(brand);
   var pickCfg = TPL_PICK_CFG_OF()[brand];
@@ -44912,10 +45022,10 @@ function TplCenterSettingsModal(_ref327) {
               var o = _objectSpread({}, v || {});
               if (centers) {
                 var clean = {};
-                Object.entries(centers).forEach(function (_ref329) {
-                  var _ref330 = _slicedToArray(_ref329, 2),
-                    l = _ref330[0],
-                    x = _ref330[1];
+                Object.entries(centers).forEach(function (_ref331) {
+                  var _ref332 = _slicedToArray(_ref331, 2),
+                    l = _ref332[0],
+                    x = _ref332[1];
                   var c = {};
                   ["added", "removed", "removedPick", "removedInv"].forEach(function (f) {
                     return x && x[f] && (c[f] = true);
@@ -46020,15 +46130,15 @@ function TplCenterSettingsModal(_ref327) {
     });
   }())), document.body);
 }
-function PickingEditHub(_ref331) {
-  var orders = _ref331.orders,
-    productInfo = _ref331.productInfo,
-    orderCfg = _ref331.orderCfg,
-    authToken = _ref331.authToken,
-    onProductInfoSaved = _ref331.onProductInfoSaved,
-    onOpenCenters = _ref331.onOpenCenters,
-    _ref331$chOrders = _ref331.chOrders,
-    chOrders = _ref331$chOrders === void 0 ? {} : _ref331$chOrders;
+function PickingEditHub(_ref333) {
+  var orders = _ref333.orders,
+    productInfo = _ref333.productInfo,
+    orderCfg = _ref333.orderCfg,
+    authToken = _ref333.authToken,
+    onProductInfoSaved = _ref333.onProductInfoSaved,
+    onOpenCenters = _ref333.onOpenCenters,
+    _ref333$chOrders = _ref333.chOrders,
+    chOrders = _ref333$chOrders === void 0 ? {} : _ref333$chOrders;
   var _useState621 = useState("GS"),
     _useState622 = _slicedToArray(_useState621, 2),
     brand = _useState622[0],
@@ -46206,10 +46316,10 @@ function PickingEditHub(_ref331) {
     }
   }));
 }
-function PickFormSummary(_ref332) {
-  var part = _ref332.part,
-    authToken = _ref332.authToken,
-    onOpen = _ref332.onOpen;
+function PickFormSummary(_ref334) {
+  var part = _ref334.part,
+    authToken = _ref334.authToken,
+    onOpen = _ref334.onOpen;
   var cfg = part.cfg();
   var saved = useSetting(cfg.formKey, authToken);
   var map = pickFormMapOf(cfg, saved);
@@ -46232,10 +46342,10 @@ function PickFormSummary(_ref332) {
       flexDirection: "column",
       gap: 6
     }
-  }, _toConsumableArray(map).map(function (_ref333) {
-    var _ref334 = _slicedToArray(_ref333, 2),
-      k = _ref334[0],
-      v = _ref334[1];
+  }, _toConsumableArray(map).map(function (_ref335) {
+    var _ref336 = _slicedToArray(_ref335, 2),
+      k = _ref336[0],
+      v = _ref336[1];
     return React.createElement("div", {
       key: k,
       style: {
@@ -46257,11 +46367,11 @@ function PickFormSummary(_ref332) {
     })
   }, "\uBC14\uAFB8\uAE30"))));
 }
-function PickFormPreview(_ref335) {
-  var tpl = _ref335.tpl,
-    pivot = _ref335.pivot,
-    sheet = _ref335.sheet,
-    caption = _ref335.caption;
+function PickFormPreview(_ref337) {
+  var tpl = _ref337.tpl,
+    pivot = _ref337.pivot,
+    sheet = _ref337.sheet,
+    caption = _ref337.caption;
   var prod = tpl && sheet ? tpl.products.find(function (p) {
     return p.sheet === sheet;
   }) : tpl && pivot ? tpl.products.find(function (p) {
@@ -46366,12 +46476,12 @@ function PickFormPreview(_ref335) {
     }
   }, "\uC6D0\uBCF8 \uC2DC\uD2B8 \"", prod.sheet, "\" (", pivot, ")"));
 }
-function PickProductForms(_ref336) {
-  var cfg = _ref336.cfg,
-    tpl = _ref336.tpl,
-    saved = _ref336.saved,
-    names = _ref336.names,
-    authToken = _ref336.authToken;
+function PickProductForms(_ref338) {
+  var cfg = _ref338.cfg,
+    tpl = _ref338.tpl,
+    saved = _ref338.saved,
+    names = _ref338.names,
+    authToken = _ref338.authToken;
   var pmap = saved && saved.products || {};
   var _useState629 = useState(null),
     _useState630 = _slicedToArray(_useState629, 2),
@@ -46561,12 +46671,12 @@ function PickProductForms(_ref336) {
     caption: choice === null ? "바꿀 모양 (선택하면 여기 보여요)" : "바꿀 모양"
   }))));
 }
-function PickFormModal(_ref337) {
-  var part = _ref337.part,
-    chLabel = _ref337.chLabel,
-    orders = _ref337.orders,
-    authToken = _ref337.authToken,
-    onClose = _ref337.onClose;
+function PickFormModal(_ref339) {
+  var part = _ref339.part,
+    chLabel = _ref339.chLabel,
+    orders = _ref339.orders,
+    authToken = _ref339.authToken,
+    onClose = _ref339.onClose;
   var cfg = part.cfg ? part.cfg() : null;
   var saved = useSetting(cfg ? cfg.formKey : "picking_form_none", authToken);
   var _useState637 = useState(null),
@@ -46928,13 +47038,13 @@ function PickFormModal(_ref337) {
     authToken: authToken
   }))));
 }
-function PickingEditPage(_ref338) {
-  var orders = _ref338.orders,
-    productInfo = _ref338.productInfo,
-    orderCfg = _ref338.orderCfg,
-    headerAction = _ref338.headerAction,
-    authToken = _ref338.authToken,
-    onProductInfoSaved = _ref338.onProductInfoSaved;
+function PickingEditPage(_ref340) {
+  var orders = _ref340.orders,
+    productInfo = _ref340.productInfo,
+    orderCfg = _ref340.orderCfg,
+    headerAction = _ref340.headerAction,
+    authToken = _ref340.authToken,
+    onProductInfoSaved = _ref340.onProductInfoSaved;
   var _useState653 = useState(null),
     _useState654 = _slicedToArray(_useState653, 2),
     setSku = _useState654[0],
@@ -47336,10 +47446,10 @@ function PickingEditPage(_ref338) {
     }
   }));
 }
-function Allocation(_ref341) {
-  var items = _ref341.items,
-    orders = _ref341.orders,
-    onAllocate = _ref341.onAllocate;
+function Allocation(_ref343) {
+  var items = _ref343.items,
+    orders = _ref343.orders,
+    onAllocate = _ref343.onAllocate;
   var newOrders = orders.filter(function (o) {
     return o.status === "NEW";
   });
@@ -47463,9 +47573,9 @@ function Allocation(_ref341) {
     }, "\uD569\uACC4: \uC694\uCCAD ", totalReq, " \xB7 \uC694\uCCAD\uC218\uB7C9 \uC804\uCCB4\uAC00 \uADF8\uB300\uB85C \uD560\uB2F9\uB429\uB2C8\uB2E4 (\uC7AC\uACE0 \uBD80\uC871\uACFC \uBB34\uAD00)"));
   })));
 }
-function Replenishment(_ref342) {
-  var items = _ref342.items,
-    onToggle = _ref342.onToggle;
+function Replenishment(_ref344) {
+  var items = _ref344.items,
+    onToggle = _ref344.onToggle;
   var _useState665 = useState("전체"),
     _useState666 = _slicedToArray(_useState665, 2),
     zone = _useState666[0],
@@ -47552,13 +47662,13 @@ function Replenishment(_ref342) {
     }, i.replenished ? "보충취소" : "보충")));
   })))));
 }
-function PickingList(_ref343) {
-  var orders = _ref343.orders,
-    items = _ref343.items,
-    onToggle = _ref343.onToggle,
-    onConfirm = _ref343.onConfirm,
-    onCancelConfirm = _ref343.onCancelConfirm,
-    onReallocate = _ref343.onReallocate;
+function PickingList(_ref345) {
+  var orders = _ref345.orders,
+    items = _ref345.items,
+    onToggle = _ref345.onToggle,
+    onConfirm = _ref345.onConfirm,
+    onCancelConfirm = _ref345.onCancelConfirm,
+    onReallocate = _ref345.onReallocate;
   var _useState667 = useState(null),
     _useState668 = _slicedToArray(_useState667, 2),
     selectedId = _useState668[0],
@@ -48398,9 +48508,9 @@ function addStyledInspectionSheet(workbook, product, usedNames, date, skipZero, 
     top: XL_THIN
   };
   ws.pageSetup.printArea = "A2:H".concat(signRow.number);
-  checkpointQueue.forEach(function (_ref344) {
-    var rowNumber = _ref344.rowNumber,
-      fi = _ref344.flatIdx;
+  checkpointQueue.forEach(function (_ref346) {
+    var rowNumber = _ref346.rowNumber,
+      fi = _ref346.flatIdx;
     var zr = zoneRanges.find(function (z) {
       return fi >= z.startFlatIdx && fi <= z.endFlatIdx;
     });
@@ -48475,12 +48585,12 @@ function addDangchakCombinedSheet(workbook, supplierLabel, products, usedNames, 
     }
   };
   function styleRow(row) {
-    var _ref345 = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : {},
-      font = _ref345.font,
-      align = _ref345.align,
-      border = _ref345.border,
-      fill = _ref345.fill,
-      numFmt = _ref345.numFmt;
+    var _ref347 = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : {},
+      font = _ref347.font,
+      align = _ref347.align,
+      border = _ref347.border,
+      fill = _ref347.fill,
+      numFmt = _ref347.numFmt;
     ["A", "B", "C", "D", "E", "F"].forEach(function (col) {
       var c = row.getCell(col);
       if (font) c.font = typeof font === "function" ? font(col) : font;
@@ -48833,10 +48943,10 @@ var LAST_PACK_BY_NAME = {};
 function withZeroDangchakProducts(products) {
   if (!products || products.length < 2) return products;
   var names = new Set(Object.keys(DANGCHAK_PRODUCTS));
-  Object.entries(PRODUCT_INFO || {}).forEach(function (_ref346) {
-    var _ref347 = _slicedToArray(_ref346, 2),
-      n = _ref347[0],
-      ov = _ref347[1];
+  Object.entries(PRODUCT_INFO || {}).forEach(function (_ref348) {
+    var _ref349 = _slicedToArray(_ref348, 2),
+      n = _ref349[0],
+      ov = _ref349[1];
     return ov && getDangchakInfo(n) && names.add(n);
   });
   var groupOf = function groupOf(name) {
@@ -48846,7 +48956,7 @@ function withZeroDangchakProducts(products) {
   };
   var out = _toConsumableArray(products);
   names.forEach(function (name) {
-    var _ref348, _ref349, _packQtyOverrideOf;
+    var _ref350, _ref351, _packQtyOverrideOf;
     var dk = getDangchakInfo(name);
     if (!dk || isProductInactive(name)) return;
     if (out.some(function (p) {
@@ -48871,7 +48981,7 @@ function withZeroDangchakProducts(products) {
       sku: "zero-".concat(name),
       name: name,
       displayName: displayNameOf(name),
-      packQty: (_ref348 = (_ref349 = (_packQtyOverrideOf = packQtyOverrideOf(name)) !== null && _packQtyOverrideOf !== void 0 ? _packQtyOverrideOf : LAST_PACK_BY_NAME[name]) !== null && _ref349 !== void 0 ? _ref349 : INVOICE_KNOWN_PACK[name]) !== null && _ref348 !== void 0 ? _ref348 : tpl.packQty,
+      packQty: (_ref350 = (_ref351 = (_packQtyOverrideOf = packQtyOverrideOf(name)) !== null && _packQtyOverrideOf !== void 0 ? _packQtyOverrideOf : LAST_PACK_BY_NAME[name]) !== null && _ref351 !== void 0 ? _ref351 : INVOICE_KNOWN_PACK[name]) !== null && _ref350 !== void 0 ? _ref350 : tpl.packQty,
       regionRows: tpl.regionRows.map(function (r) {
         return _objectSpread(_objectSpread({}, r), {}, {
           qty: 0,
@@ -49175,8 +49285,8 @@ function _downloadStyledInspectionExcel() {
           blocks.forEach(function (blk) {
             GS_PIVOT_REFS = null;
             if (products.length > 1) {
-              var pvItems = blk.items.map(function (_ref475) {
-                var p = _ref475.p;
+              var pvItems = blk.items.map(function (_ref477) {
+                var p = _ref477.p;
                 return p;
               });
               var pvWs = addPickingPivotSheet(workbook, blk.key, pvItems, usedNames, date);
@@ -49187,8 +49297,8 @@ function _downloadStyledInspectionExcel() {
                 GS_PIVOT_REFS = pvWs.__pivotRefs || null;
               }
             }
-            blk.items.forEach(function (_ref476) {
-              var p = _ref476.p;
+            blk.items.forEach(function (_ref478) {
+              var p = _ref478.p;
               if (needsSupplierCopy(p)) {
                 addStyledInspectionSheet(workbook, customerVersionOfProduct(p), usedNames, date, false, supplierCopySheetName(p));
                 logLast("copy", {
@@ -49196,9 +49306,9 @@ function _downloadStyledInspectionExcel() {
                 });
               }
             });
-            blk.items.forEach(function (_ref477) {
-              var p = _ref477.p,
-                i = _ref477.i;
+            blk.items.forEach(function (_ref479) {
+              var p = _ref479.p,
+                i = _ref479.i;
               var style = getDangchakStyle(p.name);
               var noOrderCombined = style === "combined" && String(p.sku).startsWith("zero-");
               if (!noOrderCombined) {
@@ -49362,9 +49472,9 @@ function computePyeonsuCounts(products) {
     return !isGsPickHidden(p);
   });
   var counts = {};
-  PYEONSU_DANGCHAK_ROWS.forEach(function (_ref350) {
-    var row = _ref350.row,
-      key = _ref350.key;
+  PYEONSU_DANGCHAK_ROWS.forEach(function (_ref352) {
+    var row = _ref352.row,
+      key = _ref352.key;
     counts[row] = products.filter(function (p) {
       var dk = getDangchakInfo(p.name);
       if (!dk) return false;
@@ -49372,11 +49482,11 @@ function computePyeonsuCounts(products) {
       return pyeonsuDkHas(p, dk);
     }).length;
   });
-  PYEONSU_DC_ROWS.forEach(function (_ref351) {
-    var row = _ref351.row,
-      key = _ref351.key,
-      bySupplier = _ref351.bySupplier,
-      aliases = _ref351.aliases;
+  PYEONSU_DC_ROWS.forEach(function (_ref353) {
+    var row = _ref353.row,
+      key = _ref353.key,
+      bySupplier = _ref353.bySupplier,
+      aliases = _ref353.aliases;
     counts[row] = products.filter(function (p) {
       var dk = getDangchakInfo(p.name);
       if (dk && dk.style === "full") return false;
@@ -49526,10 +49636,10 @@ function _downloadPyeonsuList() {
           center = _objectSpread(_objectSpread({}, ws.getCell("E13").alignment || {}), {}, {
             horizontal: "center"
           });
-          Object.entries(counts).forEach(function (_ref478) {
-            var _ref479 = _slicedToArray(_ref478, 2),
-              row = _ref479[0],
-              n = _ref479[1];
+          Object.entries(counts).forEach(function (_ref480) {
+            var _ref481 = _slicedToArray(_ref480, 2),
+              row = _ref481[0],
+              n = _ref481[1];
             var c = ws.getCell("E".concat(row));
             c.value = n;
             c.alignment = center;
@@ -49736,16 +49846,16 @@ function _downloadEmartPyeonsuList() {
           _context196.next = 28;
           break;
         case 38:
-          extras = _toConsumableArray(byVendor.entries()).filter(function (_ref480) {
-            var _ref481 = _slicedToArray(_ref480, 1),
-              v = _ref481[0];
+          extras = _toConsumableArray(byVendor.entries()).filter(function (_ref482) {
+            var _ref483 = _slicedToArray(_ref482, 1),
+              v = _ref483[0];
             return !used.has(v);
           });
           if (extras.length && lastVendorRow) {
             src = ws.getRow(lastVendorRow);
-            extras.forEach(function (_ref482, i) {
-              var _ref483 = _slicedToArray(_ref482, 2),
-                x = _ref483[1];
+            extras.forEach(function (_ref484, i) {
+              var _ref485 = _slicedToArray(_ref484, 2),
+                x = _ref485[1];
               var rn = lastVendorRow + 1 + i;
               ws.insertRow(rn, [], "i");
               var row = ws.getRow(rn);
@@ -49779,9 +49889,9 @@ function _downloadEmartPyeonsuList() {
           URL.revokeObjectURL(url);
           return _context196.abrupt("return", {
             counts: counts,
-            extras: extras.map(function (_ref484) {
-              var _ref485 = _slicedToArray(_ref484, 2),
-                x = _ref485[1];
+            extras: extras.map(function (_ref486) {
+              var _ref487 = _slicedToArray(_ref486, 2),
+                x = _ref487[1];
               return x.label;
             })
           });
@@ -51329,12 +51439,12 @@ function buildTableRowsForProduct(product) {
   });
   return out;
 }
-function PickingProductSettingModal(_ref352) {
-  var product = _ref352.product,
-    productInfo = _ref352.productInfo,
-    authToken = _ref352.authToken,
-    onSaved = _ref352.onSaved,
-    onClose = _ref352.onClose;
+function PickingProductSettingModal(_ref354) {
+  var product = _ref354.product,
+    productInfo = _ref354.productInfo,
+    authToken = _ref354.authToken,
+    onSaved = _ref354.onSaved,
+    onClose = _ref354.onClose;
   var name = product.name;
   var _useState669 = useState(false),
     _useState670 = _slicedToArray(_useState669, 2),
@@ -51842,9 +51952,9 @@ function PickingProductSettingModal(_ref352) {
     }
   }, "\xB7 \uB2F9\uCC29 \uD53C\uD0B9\uC9C0\uB294 \uC5D1\uC140\uC5D0\uC11C \uD56D\uC0C1 ", React.createElement("b", null, pickingSupplierKey(product.supplier || ""), " \uC2DC\uD2B8\uB4E4 \uB9E8 \uB4A4"), "\uC5D0 \uBD99\uC5B4\uC694.", React.createElement("br", null), "\xB7 \uBC1C\uC8FC\uAC00 \uC5C6\uB294 \uB0A0\uC5D0\uB3C4 \uB2F9\uCC29 \uC9C0\uC5ED\uC740 0\uC73C\uB85C \uB0A8\uC544\uC694.", React.createElement("br", null), "\xB7 \uAC70\uB798\uBA85\uC138\uC11C\uB3C4 \uAC19\uC740 \uC124\uC815\uC744 \uB530\uB77C\uC694 (\uB2F9\uCC29 \uC9C0\uC5ED\uC740 \uB2F9\uCC29 \uBA85\uC138\uC11C\uB85C).", React.createElement("br", null), "\xB7 \uC0C1\uD488 \uC815\uBCF4 \uAD00\uB9AC\uC5D0\uC11C\uB3C4 \uAC19\uC740 \uC124\uC815\uC744 \uBCFC \uC218 \uC788\uC5B4\uC694."))))), document.body);
 }
-function InspectionTable(_ref353) {
-  var product = _ref353.product,
-    pageBreak = _ref353.pageBreak;
+function InspectionTable(_ref355) {
+  var product = _ref355.product,
+    pageBreak = _ref355.pageBreak;
   var rows = useMemo(function () {
     return buildTableRowsForProduct(product);
   }, [product]);
@@ -52037,10 +52147,10 @@ function buildFullInspectionData(product) {
     }
   };
 }
-function InspectionPrintSheet(_ref354) {
-  var product = _ref354.product,
-    pageBreak = _ref354.pageBreak,
-    date = _ref354.date;
+function InspectionPrintSheet(_ref356) {
+  var product = _ref356.product,
+    pageBreak = _ref356.pageBreak,
+    date = _ref356.date;
   var data = useMemo(function () {
     return buildFullInspectionData(product);
   }, [product]);
@@ -52055,17 +52165,17 @@ function InspectionPrintSheet(_ref354) {
     overflowWrap: "break-word"
   };
   function cellStyle(col) {
-    var _ref355 = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : {},
-      _ref355$align = _ref355.align,
-      align = _ref355$align === void 0 ? "center" : _ref355$align,
-      _ref355$bold = _ref355.bold,
-      bold = _ref355$bold === void 0 ? false : _ref355$bold,
-      size = _ref355.size,
-      _ref355$bottomMed = _ref355.bottomMed,
-      bottomMed = _ref355$bottomMed === void 0 ? false : _ref355$bottomMed,
-      _ref355$topMed = _ref355.topMed,
-      topMed = _ref355$topMed === void 0 ? false : _ref355$topMed,
-      bg = _ref355.bg;
+    var _ref357 = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : {},
+      _ref357$align = _ref357.align,
+      align = _ref357$align === void 0 ? "center" : _ref357$align,
+      _ref357$bold = _ref357.bold,
+      bold = _ref357$bold === void 0 ? false : _ref357$bold,
+      size = _ref357.size,
+      _ref357$bottomMed = _ref357.bottomMed,
+      bottomMed = _ref357$bottomMed === void 0 ? false : _ref357$bottomMed,
+      _ref357$topMed = _ref357.topMed,
+      topMed = _ref357$topMed === void 0 ? false : _ref357$topMed,
+      bg = _ref357.bg;
     return _objectSpread(_objectSpread({}, base), {}, {
       textAlign: align,
       fontWeight: bold ? 700 : 400,
@@ -52537,14 +52647,14 @@ function buildProductsForDate(orders, activeDate) {
     return pickingSupplierPriority(pickingSupplierKey(a.supplier)) - pickingSupplierPriority(pickingSupplierKey(b.supplier)) || pickingSupplierKey(a.supplier).localeCompare(pickingSupplierKey(b.supplier), "ko") || isDangchakProduct(a.name) - isDangchakProduct(b.name) || pickingProductCompare(pickingSupplierKey(a.supplier), a.baseName, b.baseName) || a.part - b.part;
   });
 }
-function PickingOrderSettings(_ref356) {
-  var orders = _ref356.orders,
-    authToken = _ref356.authToken,
-    config = _ref356.config,
-    onSaved = _ref356.onSaved,
-    embedded = _ref356.embedded,
-    initialDate = _ref356.initialDate,
-    onDirtyChange = _ref356.onDirtyChange;
+function PickingOrderSettings(_ref358) {
+  var orders = _ref358.orders,
+    authToken = _ref358.authToken,
+    config = _ref358.config,
+    onSaved = _ref358.onSaved,
+    embedded = _ref358.embedded,
+    initialDate = _ref358.initialDate,
+    onDirtyChange = _ref358.onDirtyChange;
   var _useState675 = useState(function () {
       return {
         suppliers: config.suppliers,
@@ -52667,10 +52777,10 @@ function PickingOrderSettings(_ref356) {
             h = brandHiddenOf(r0.value);
             n = {
               suppliers: _toConsumableArray(h.suppliers),
-              products: Object.fromEntries(Object.entries(h.products).map(function (_ref357) {
-                var _ref358 = _slicedToArray(_ref357, 2),
-                  k = _ref358[0],
-                  a = _ref358[1];
+              products: Object.fromEntries(Object.entries(h.products).map(function (_ref359) {
+                var _ref360 = _slicedToArray(_ref359, 2),
+                  k = _ref360[0],
+                  a = _ref360[1];
                 return [k, _toConsumableArray(a || [])];
               })),
               at: _objectSpread({}, h.at)
@@ -53176,9 +53286,9 @@ function PickingOrderSettings(_ref356) {
     }
   })));
 }
-function PickingOrderSettingsModal(_ref359) {
-  var onClose = _ref359.onClose,
-    rest = _objectWithoutProperties(_ref359, _excluded4);
+function PickingOrderSettingsModal(_ref361) {
+  var onClose = _ref361.onClose,
+    rest = _objectWithoutProperties(_ref361, _excluded4);
   var dirtyRef = useRef(false);
   function tryClose() {
     if (dirtyRef.current && !window.confirm("저장하지 않은 변경이 있어요. 저장하지 않고 닫을까요?")) return;
@@ -53264,14 +53374,14 @@ function PickingOrderSettingsModal(_ref359) {
     }
   }))))), document.body);
 }
-function PickingInspection(_ref360) {
-  var orders = _ref360.orders,
-    orderCfg = _ref360.orderCfg,
-    productInfo = _ref360.productInfo,
-    authToken = _ref360.authToken,
-    onOrderCfgSaved = _ref360.onOrderCfgSaved,
-    onProductInfoSaved = _ref360.onProductInfoSaved,
-    onDeleteSupplier = _ref360.onDeleteSupplier;
+function PickingInspection(_ref362) {
+  var orders = _ref362.orders,
+    orderCfg = _ref362.orderCfg,
+    productInfo = _ref362.productInfo,
+    authToken = _ref362.authToken,
+    onOrderCfgSaved = _ref362.onOrderCfgSaved,
+    onProductInfoSaved = _ref362.onProductInfoSaved,
+    onDeleteSupplier = _ref362.onDeleteSupplier;
   var _useState687 = useState(false),
     _useState688 = _slicedToArray(_useState687, 2),
     supDelBusy = _useState688[0],
@@ -53405,7 +53515,7 @@ function PickingInspection(_ref360) {
     });
   }, [orders, activeDate, productInfo]);
   var restoreGsInactive = function () {
-    var _ref361 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee115(list) {
+    var _ref363 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee115(list) {
       var names, r1, r2, r3;
       return _regeneratorRuntime().wrap(function _callee115$(_context117) {
         while (1) switch (_context117.prev = _context117.next) {
@@ -53444,12 +53554,12 @@ function PickingInspection(_ref360) {
       }, _callee115);
     }));
     return function restoreGsInactive(_x231) {
-      return _ref361.apply(this, arguments);
+      return _ref363.apply(this, arguments);
     };
   }();
   var runVerify = function runVerify(fullExport) {
     return function () {
-      var _ref362 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee116(buffer, sheetLog, prods, filename) {
+      var _ref364 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee116(buffer, sheetLog, prods, filename) {
         var result, held;
         return _regeneratorRuntime().wrap(function _callee116$(_context118) {
           while (1) switch (_context118.prev = _context118.next) {
@@ -53490,7 +53600,7 @@ function PickingInspection(_ref360) {
         }, _callee116);
       }));
       return function (_x232, _x233, _x234, _x235) {
-        return _ref362.apply(this, arguments);
+        return _ref364.apply(this, arguments);
       };
     }();
   };
@@ -54007,14 +54117,14 @@ function resolveSupplierName(typed, keys) {
     return supNk(k) === n;
   }) || null;
 }
-function SupplierAddModal(_ref366) {
-  var channelLabel = _ref366.channelLabel,
-    candidates = _ref366.candidates,
-    knownKeys = _ref366.knownKeys,
-    registered = _ref366.registered,
-    normalize = _ref366.normalize,
-    onSave = _ref366.onSave,
-    _onClose = _ref366.onClose;
+function SupplierAddModal(_ref368) {
+  var channelLabel = _ref368.channelLabel,
+    candidates = _ref368.candidates,
+    knownKeys = _ref368.knownKeys,
+    registered = _ref368.registered,
+    normalize = _ref368.normalize,
+    onSave = _ref368.onSave,
+    _onClose = _ref368.onClose;
   var _useState709 = useState(""),
     _useState710 = _slicedToArray(_useState709, 2),
     name = _useState710[0],
@@ -54239,8 +54349,8 @@ function SupplierAddModal(_ref366) {
     })
   }, busy ? "저장 중..." : "등록하기")));
 }
-function SupplierAddButton(_ref367) {
-  var onClick = _ref367.onClick;
+function SupplierAddButton(_ref369) {
+  var onClick = _ref369.onClick;
   return React.createElement("button", {
     className: "no-print",
     onClick: onClick,
@@ -54260,12 +54370,12 @@ function SupplierAddButton(_ref367) {
     size: 14
   }), " \uACF5\uAE09\uC0AC \uCD94\uAC00\uD558\uAE30");
 }
-function BrandSupplierAddModal(_ref368) {
-  var brand = _ref368.brand,
-    label = _ref368.label,
-    authToken = _ref368.authToken,
-    detected = _ref368.detected,
-    _onClose2 = _ref368.onClose;
+function BrandSupplierAddModal(_ref370) {
+  var brand = _ref370.brand,
+    label = _ref370.label,
+    authToken = _ref370.authToken,
+    detected = _ref370.detected,
+    _onClose2 = _ref370.onClose;
   var key = brandSettingKey("invoice_settings", brand);
   var saved = useSetting(key, authToken);
   var sup = saved && saved.suppliers || {};
@@ -54408,12 +54518,12 @@ function invoiceSettingsParts(sel, products) {
   if (hasDk) parts.push("당착");
   return parts;
 }
-function InvoiceSettingsModal(_ref369) {
-  var orders = _ref369.orders,
-    authToken = _ref369.authToken,
-    invoiceSettings = _ref369.invoiceSettings,
-    onSaved = _ref369.onSaved,
-    onClose = _ref369.onClose;
+function InvoiceSettingsModal(_ref371) {
+  var orders = _ref371.orders,
+    authToken = _ref371.authToken,
+    invoiceSettings = _ref371.invoiceSettings,
+    onSaved = _ref371.onSaved,
+    onClose = _ref371.onClose;
   var suppliers = useMemo(function () {
     return invoiceSettingsSupplierList();
   }, []);
@@ -54503,10 +54613,10 @@ function InvoiceSettingsModal(_ref369) {
             h = brandHiddenOf(latest);
             n = {
               suppliers: _toConsumableArray(h.suppliers),
-              products: Object.fromEntries(Object.entries(h.products).map(function (_ref373) {
-                var _ref374 = _slicedToArray(_ref373, 2),
-                  k = _ref374[0],
-                  a = _ref374[1];
+              products: Object.fromEntries(Object.entries(h.products).map(function (_ref375) {
+                var _ref376 = _slicedToArray(_ref375, 2),
+                  k = _ref376[0],
+                  a = _ref376[1];
                 return [k, _toConsumableArray(a || [])];
               })),
               at: _objectSpread({}, h.at)
@@ -54576,11 +54686,11 @@ function InvoiceSettingsModal(_ref369) {
       };
     });
     var prod = {};
-    Object.entries(cur.products || {}).forEach(function (_ref370) {
+    Object.entries(cur.products || {}).forEach(function (_ref372) {
       var _v$displayName2, _v$packQty3, _v$expiryDays3;
-      var _ref371 = _slicedToArray(_ref370, 2),
-        n = _ref371[0],
-        v = _ref371[1];
+      var _ref373 = _slicedToArray(_ref372, 2),
+        n = _ref373[0],
+        v = _ref373[1];
       return prod[n] = {
         displayName: (_v$displayName2 = v.displayName) !== null && _v$displayName2 !== void 0 ? _v$displayName2 : "",
         packQty: (_v$packQty3 = v.packQty) !== null && _v$packQty3 !== void 0 ? _v$packQty3 : "",
@@ -54624,8 +54734,8 @@ function InvoiceSettingsModal(_ref369) {
     setDirty(true);
   };
   var prodVal = function prodVal(name, field) {
-    var _ref372;
-    return (_ref372 = form && form.products[name] ? form.products[name][field] : "") !== null && _ref372 !== void 0 ? _ref372 : "";
+    var _ref374;
+    return (_ref374 = form && form.products[name] ? form.products[name][field] : "") !== null && _ref374 !== void 0 ? _ref374 : "";
   };
   var setProd = function setProd(name, field, v) {
     return upd(function (f) {
@@ -55506,14 +55616,14 @@ function InvoiceSettingsModal(_ref369) {
     size: 14
   }), " ", busy ? "저장 중..." : dirty ? "저장" : "저장할 변경 없음"))))))), document.body);
 }
-function InvoiceView(_ref375) {
+function InvoiceView(_ref377) {
   var _dcVendorOptions$, _dkVendorOptions$;
-  var orders = _ref375.orders,
-    productInfo = _ref375.productInfo,
-    invoiceSettings = _ref375.invoiceSettings,
-    authToken = _ref375.authToken,
-    onInvoiceSettingsSaved = _ref375.onInvoiceSettingsSaved,
-    onOpenCenters = _ref375.onOpenCenters;
+  var orders = _ref377.orders,
+    productInfo = _ref377.productInfo,
+    invoiceSettings = _ref377.invoiceSettings,
+    authToken = _ref377.authToken,
+    onInvoiceSettingsSaved = _ref377.onInvoiceSettingsSaved,
+    onOpenCenters = _ref377.onOpenCenters;
   var _useState731 = useState(false),
     _useState732 = _slicedToArray(_useState731, 2),
     showInvSettings = _useState732[0],
@@ -55544,10 +55654,10 @@ function InvoiceView(_ref375) {
       });
     });
     return {
-      list: Array.from(cnt.entries()).map(function (_ref376) {
-        var _ref377 = _slicedToArray(_ref376, 2),
-          key = _ref377[0],
-          set = _ref377[1];
+      list: Array.from(cnt.entries()).map(function (_ref378) {
+        var _ref379 = _slicedToArray(_ref378, 2),
+          key = _ref379[0],
+          set = _ref379[1];
         return {
           key: key,
           count: set.size
@@ -55880,7 +55990,7 @@ function InvoiceView(_ref375) {
       return t ? supplierGroupKey(t) : t;
     },
     onSave: (function () {
-      var _ref378 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee123(k, info) {
+      var _ref380 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee123(k, info) {
         var r;
         return _regeneratorRuntime().wrap(function _callee123$(_context125) {
           while (1) switch (_context125.prev = _context125.next) {
@@ -55908,7 +56018,7 @@ function InvoiceView(_ref375) {
         }, _callee123);
       }));
       return function (_x239, _x240) {
-        return _ref378.apply(this, arguments);
+        return _ref380.apply(this, arguments);
       };
     }()),
     onClose: function onClose(done) {
@@ -56367,12 +56477,12 @@ function InvoiceView(_ref375) {
     }
   }, "* \uD604\uC7AC\uB294 \uC218\uB7C9 \uAE30\uC900 \uBA85\uC138\uC11C\uC785\uB2C8\uB2E4. \uB2E8\uAC00\xB7\uAE08\uC561 \uC790\uB3D9 \uBC18\uC601\uC740 \uCD94\uD6C4 \uD654\uC8FC\uC0AC \uB2E8\uAC00 \uC815\uBCF4 \uC5F0\uB3D9 \uD6C4 \uC9C0\uC6D0\uB429\uB2C8\uB2E4.")))));
 }
-function Shipping(_ref379) {
-  var orders = _ref379.orders,
-    stores = _ref379.stores,
-    onShip = _ref379.onShip,
-    onCancelShip = _ref379.onCancelShip,
-    onConfirmPms = _ref379.onConfirmPms;
+function Shipping(_ref381) {
+  var orders = _ref381.orders,
+    stores = _ref381.stores,
+    onShip = _ref381.onShip,
+    onCancelShip = _ref381.onCancelShip,
+    onConfirmPms = _ref381.onConfirmPms;
   var _useState765 = useState("전체"),
     _useState766 = _slicedToArray(_useState765, 2),
     storeFilter = _useState766[0],
@@ -56521,12 +56631,12 @@ function Shipping(_ref379) {
     })))));
   })))));
 }
-function MasterDataCheck(_ref380) {
-  var items = _ref380.items,
-    stores = _ref380.stores,
-    vehicles = _ref380.vehicles,
-    courses = _ref380.courses,
-    cells = _ref380.cells;
+function MasterDataCheck(_ref382) {
+  var items = _ref382.items,
+    stores = _ref382.stores,
+    vehicles = _ref382.vehicles,
+    courses = _ref382.courses,
+    cells = _ref382.cells;
   var unmappedStores = stores.filter(function (s) {
     return !s.vehicleId;
   });
@@ -56545,11 +56655,11 @@ function MasterDataCheck(_ref380) {
   var locationIssues = items.filter(function (i) {
     return !locRegex.test(i.location || "");
   });
-  var Section = function Section(_ref381) {
-    var title = _ref381.title,
-      rows = _ref381.rows,
-      renderRow = _ref381.renderRow,
-      empty = _ref381.empty;
+  var Section = function Section(_ref383) {
+    var title = _ref383.title,
+      rows = _ref383.rows,
+      renderRow = _ref383.renderRow,
+      empty = _ref383.empty;
     return React.createElement("div", {
       style: _objectSpread(_objectSpread({}, cardStyle), {}, {
         marginBottom: 14
@@ -56656,11 +56766,11 @@ function MasterDataCheck(_ref380) {
     }
   }));
 }
-function VehicleStoreMap(_ref382) {
-  var stores = _ref382.stores,
-    vehicles = _ref382.vehicles,
-    onAddVehicle = _ref382.onAddVehicle,
-    onMap = _ref382.onMap;
+function VehicleStoreMap(_ref384) {
+  var stores = _ref384.stores,
+    vehicles = _ref384.vehicles,
+    onAddVehicle = _ref384.onAddVehicle,
+    onMap = _ref384.onMap;
   var _useState771 = useState(""),
     _useState772 = _slicedToArray(_useState771, 2),
     newVehicle = _useState772[0],
@@ -57106,10 +57216,10 @@ function partnerCenterRows(orders) {
       return put("GS", code, gsShort(code), l);
     });
   });
-  Object.entries(SEVEN_CENTER_BY_CODE).forEach(function (_ref383) {
-    var _ref384 = _slicedToArray(_ref383, 2),
-      code = _ref384[0],
-      name = _ref384[1];
+  Object.entries(SEVEN_CENTER_BY_CODE).forEach(function (_ref385) {
+    var _ref386 = _slicedToArray(_ref385, 2),
+      code = _ref386[0],
+      name = _ref386[1];
     var names = (seen.get("SEVEN|" + code) || {
       names: new Set()
     }).names;
@@ -57117,10 +57227,10 @@ function partnerCenterRows(orders) {
       return put("SEVEN", code, name, n);
     });else put("SEVEN", code, name, "");
   });
-  seen.forEach(function (_ref385) {
-    var brand = _ref385.brand,
-      code = _ref385.code,
-      names = _ref385.names;
+  seen.forEach(function (_ref387) {
+    var brand = _ref387.brand,
+      code = _ref387.code,
+      names = _ref387.names;
     if (brand === "GS" && gsCodes.includes(code)) return;
     if (brand === "SEVEN" && SEVEN_CENTER_BY_CODE[code]) return;
     var list = names.size ? _toConsumableArray(names) : [""];
@@ -57137,10 +57247,10 @@ function partnerCenterRows(orders) {
     });
   });
   var res = {};
-  Object.entries(out).forEach(function (_ref386) {
-    var _ref387 = _slicedToArray(_ref386, 2),
-      b = _ref387[0],
-      m = _ref387[1];
+  Object.entries(out).forEach(function (_ref388) {
+    var _ref389 = _slicedToArray(_ref388, 2),
+      b = _ref389[0],
+      m = _ref389[1];
     var sk = function sk(x) {
       return String(x || "").replace(/\s/g, "");
     };
@@ -57160,9 +57270,9 @@ function partnerCenterRows(orders) {
       });
       return false;
     });
-    extraLinks.forEach(function (_ref388) {
-      var c = _ref388.c,
-        link = _ref388.link;
+    extraLinks.forEach(function (_ref390) {
+      var c = _ref390.c,
+        link = _ref390.link;
       if (!c.link) c.link = link;else if (!arr.some(function (x) {
         return x.code === c.code && x.link === link;
       })) arr.push({
@@ -57301,18 +57411,18 @@ function _partnerSupplierHistory() {
                 case 10:
                   _context201.next = 12;
                   return Promise.all(brandKeys.map(function () {
-                    var _ref487 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee185(_ref486) {
-                      var _ref488, brand, keyOf, _r15, days;
+                    var _ref489 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee185(_ref488) {
+                      var _ref490, brand, keyOf, _r16, days;
                       return _regeneratorRuntime().wrap(function _callee185$(_context200) {
                         while (1) switch (_context200.prev = _context200.next) {
                           case 0:
-                            _ref488 = _slicedToArray(_ref486, 2), brand = _ref488[0], keyOf = _ref488[1];
+                            _ref490 = _slicedToArray(_ref488, 2), brand = _ref490[0], keyOf = _ref490[1];
                             _context200.prev = 1;
                             _context200.next = 4;
                             return apiFetch("/settings/".concat(keyOf(m)), authToken);
                           case 4:
-                            _r15 = _context200.sent;
-                            days = packEmartMonth(_r15 && _r15.value);
+                            _r16 = _context200.sent;
+                            days = packEmartMonth(_r16 && _r16.value);
                             Object.keys(days).sort().forEach(function (d) {
                               return (days[d].products || []).forEach(function (p) {
                                 return put(brand, p.name, p.supplier);
@@ -57330,7 +57440,7 @@ function _partnerSupplierHistory() {
                       }, _callee185, null, [[1, 9]]);
                     }));
                     return function (_x257) {
-                      return _ref487.apply(this, arguments);
+                      return _ref489.apply(this, arguments);
                     };
                   }()));
                 case 12:
@@ -57364,12 +57474,12 @@ function downloadPartnerTemplates(_x245) {
   return _downloadPartnerTemplates.apply(this, arguments);
 }
 function _downloadPartnerTemplates() {
-  _downloadPartnerTemplates = _asyncToGenerator(_regeneratorRuntime().mark(function _callee187(_ref389) {
+  _downloadPartnerTemplates = _asyncToGenerator(_regeneratorRuntime().mark(function _callee187(_ref391) {
     var items, orders, catalog, isGone, extra, prod, ctr, s, files, zip, blob, url, a, count;
     return _regeneratorRuntime().wrap(function _callee187$(_context203) {
       while (1) switch (_context203.prev = _context203.next) {
         case 0:
-          items = _ref389.items, orders = _ref389.orders, catalog = _ref389.catalog, isGone = _ref389.isGone, extra = _ref389.extra;
+          items = _ref391.items, orders = _ref391.orders, catalog = _ref391.catalog, isGone = _ref391.isGone, extra = _ref391.extra;
           prod = partnerProductRows(items, orders, catalog, isGone, extra);
           ctr = partnerCenterRows(orders);
           s = function s(v) {
@@ -57503,10 +57613,10 @@ var PI_CAT_COLOR = {
 };
 function buildProductInfoRows(orders) {
   var map = new Map();
-  Object.entries(SUPPLIER_INVOICE_CATALOG).forEach(function (_ref390) {
-    var _ref391 = _slicedToArray(_ref390, 2),
-      sup = _ref391[0],
-      parts = _ref391[1];
+  Object.entries(SUPPLIER_INVOICE_CATALOG).forEach(function (_ref392) {
+    var _ref393 = _slicedToArray(_ref392, 2),
+      sup = _ref393[0],
+      parts = _ref393[1];
     Object.values(parts || {}).forEach(function (names) {
       return (names || []).forEach(function (name) {
         if (!map.has(name)) map.set(name, {
@@ -57554,9 +57664,9 @@ function piCategoryOf(dc, dk) {
     detail: ""
   };
 }
-function PiCatBadge(_ref392) {
-  var cat = _ref392.cat,
-    detail = _ref392.detail;
+function PiCatBadge(_ref394) {
+  var cat = _ref394.cat,
+    detail = _ref394.detail;
   var c = PI_CAT_COLOR[cat];
   return React.createElement("span", {
     style: {
@@ -57571,12 +57681,12 @@ function PiCatBadge(_ref392) {
     }
   }, cat, detail ? " \xB7 ".concat(detail) : "");
 }
-function ProductBrandModal(_ref393) {
-  var orders = _ref393.orders,
-    authToken = _ref393.authToken,
-    productInfo = _ref393.productInfo,
-    onSaved = _ref393.onSaved,
-    onClose = _ref393.onClose;
+function ProductBrandModal(_ref395) {
+  var orders = _ref395.orders,
+    authToken = _ref395.authToken,
+    productInfo = _ref395.productInfo,
+    onSaved = _ref395.onSaved,
+    onClose = _ref395.onClose;
   var baseRows = useMemo(function () {
     var list = buildProductInfoRows(orders);
     var have = new Set(list.map(function (r) {
@@ -57887,11 +57997,11 @@ function ProductBrandModal(_ref393) {
     text: "\uC870\uAC74\uC5D0 \uB9DE\uB294 \uC0C1\uD488\uC774 \uC5C6\uC5B4\uC694."
   })));
 }
-function ProductInfoPage(_ref394) {
-  var orders = _ref394.orders,
-    authToken = _ref394.authToken,
-    productInfo = _ref394.productInfo,
-    onSaved = _ref394.onSaved;
+function ProductInfoPage(_ref396) {
+  var orders = _ref396.orders,
+    authToken = _ref396.authToken,
+    productInfo = _ref396.productInfo,
+    onSaved = _ref396.onSaved;
   var _useState789 = useState(false),
     _useState790 = _slicedToArray(_useState789, 2),
     showBrand = _useState790[0],
@@ -58411,13 +58521,13 @@ function ProductInfoPage(_ref394) {
     }
   }));
 }
-function ProductInfoModal(_ref395) {
+function ProductInfoModal(_ref397) {
   var _PRODUCT_EXPIRY_DELTA2;
-  var row = _ref395.row,
-    authToken = _ref395.authToken,
-    productInfo = _ref395.productInfo,
-    onSaved = _ref395.onSaved,
-    onClose = _ref395.onClose;
+  var row = _ref397.row,
+    authToken = _ref397.authToken,
+    productInfo = _ref397.productInfo,
+    onSaved = _ref397.onSaved,
+    onClose = _ref397.onClose;
   var key = row.name;
   var cur = (productInfo || {})[key] || {};
   var baseDc = dcGroupOfBase(key);
@@ -58506,10 +58616,10 @@ function ProductInfoModal(_ref395) {
         while (1) switch (_context132.prev = _context132.next) {
           case 0:
             keep = {};
-            Object.entries(cur).forEach(function (_ref396) {
-              var _ref397 = _slicedToArray(_ref396, 2),
-                k = _ref397[0],
-                v = _ref397[1];
+            Object.entries(cur).forEach(function (_ref398) {
+              var _ref399 = _slicedToArray(_ref398, 2),
+                k = _ref399[0],
+                v = _ref399[1];
               if (!["packQty", "expiryDays", "displayName", "dc", "dangchak", "invDangchak", "pickDangchak", "zeroRegions", "unzeroRegions"].includes(k)) keep[k] = v;
             });
             if (cur.pickDangchak !== undefined) keep.pickDangchak = cur.pickDangchak;else if (cur.dangchak !== undefined) keep.pickDangchak = cur.dangchak;
@@ -59147,17 +59257,17 @@ function ProductInfoModal(_ref395) {
   }), " ", busy ? "저장 중..." : "저장")))), document.body);
 }
 var ITEM_TOUCH_MS = 24 * 60 * 60 * 1000;
-function ProductMaster(_ref398) {
+function ProductMaster(_ref400) {
   var _items$4, _form$newSku2;
-  var itemsIn = _ref398.items,
-    onSave = _ref398.onSave,
-    onCreate = _ref398.onCreate,
-    onDelete = _ref398.onDelete,
-    onSetBrands = _ref398.onSetBrands,
-    authToken = _ref398.authToken,
-    _ref398$allOrders = _ref398.allOrders,
-    allOrders = _ref398$allOrders === void 0 ? [] : _ref398$allOrders,
-    onZeroLines = _ref398.onZeroLines;
+  var itemsIn = _ref400.items,
+    onSave = _ref400.onSave,
+    onCreate = _ref400.onCreate,
+    onDelete = _ref400.onDelete,
+    onSetBrands = _ref400.onSetBrands,
+    authToken = _ref400.authToken,
+    _ref400$allOrders = _ref400.allOrders,
+    allOrders = _ref400$allOrders === void 0 ? [] : _ref400$allOrders,
+    onZeroLines = _ref400.onZeroLines;
   var excludedCfg = useSetting(EXCLUDED_ITEMS_KEY, authToken);
   var exMap = excludedMapOf(excludedCfg);
   var _useState813 = useState(null),
@@ -59187,10 +59297,10 @@ function ProductMaster(_ref398) {
     updateSetting("wms_item_touched", authToken, function (v) {
       var now = Date.now();
       var out = {};
-      Object.entries(v || {}).forEach(function (_ref399) {
-        var _ref400 = _slicedToArray(_ref399, 2),
-          k = _ref400[0],
-          t = _ref400[1];
+      Object.entries(v || {}).forEach(function (_ref401) {
+        var _ref402 = _slicedToArray(_ref401, 2),
+          k = _ref402[0],
+          t = _ref402[1];
         return now - Number(t) < ITEM_TOUCH_MS && k !== oldSku && (out[k] = t);
       });
       out[sku] = now;
@@ -59376,10 +59486,10 @@ function ProductMaster(_ref398) {
     PI_BRANDS.forEach(function (b, k) {
       var names = new Set();
       var skus = new Set();
-      Object.entries(piInfos[k] || {}).forEach(function (_ref401) {
-        var _ref402 = _slicedToArray(_ref401, 2),
-          n = _ref402[0],
-          e = _ref402[1];
+      Object.entries(piInfos[k] || {}).forEach(function (_ref403) {
+        var _ref404 = _slicedToArray(_ref403, 2),
+          n = _ref404[0],
+          e = _ref404[1];
         if (!e || !e.discontinued) return;
         names.add(n);
         if (e.sku) skus.add(String(e.sku));
@@ -59470,12 +59580,12 @@ function ProductMaster(_ref398) {
             }], ["BGFFROZEN", function () {
               return getBgfTemplateInfo(true);
             }]].map(function () {
-              var _ref405 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee132(_ref404) {
-                var _ref406, b, f, t;
+              var _ref407 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee132(_ref406) {
+                var _ref408, b, f, t;
                 return _regeneratorRuntime().wrap(function _callee132$(_context134) {
                   while (1) switch (_context134.prev = _context134.next) {
                     case 0:
-                      _ref406 = _slicedToArray(_ref404, 2), b = _ref406[0], f = _ref406[1];
+                      _ref408 = _slicedToArray(_ref406, 2), b = _ref408[0], f = _ref408[1];
                       _context134.prev = 1;
                       _context134.next = 4;
                       return Promise.race([f(), new Promise(function (res) {
@@ -59498,7 +59608,7 @@ function ProductMaster(_ref398) {
                 }, _callee132, null, [[1, 8]]);
               }));
               return function (_x254) {
-                return _ref405.apply(this, arguments);
+                return _ref407.apply(this, arguments);
               };
             }()));
           case 20:
@@ -59776,9 +59886,9 @@ function ProductMaster(_ref398) {
     return x.i;
   });
   var shownItems = filtered.slice(0, 500);
-  var BrandChecks = function BrandChecks(_ref403) {
-    var value = _ref403.value,
-      onChange = _ref403.onChange;
+  var BrandChecks = function BrandChecks(_ref405) {
+    var value = _ref405.value,
+      onChange = _ref405.onChange;
     var cur = String(value || "GS").split(",").filter(Boolean);
     return React.createElement("div", {
       style: {
@@ -60493,10 +60603,10 @@ function ProductMaster(_ref398) {
     size: 14
   }), " \uC800\uC7A5"))))));
 }
-function WarehouseCell(_ref407) {
-  var cells = _ref407.cells,
-    onAdd = _ref407.onAdd,
-    onDelete = _ref407.onDelete;
+function WarehouseCell(_ref409) {
+  var cells = _ref409.cells,
+    onAdd = _ref409.onAdd,
+    onDelete = _ref409.onDelete;
   var _useState841 = useState(""),
     _useState842 = _slicedToArray(_useState841, 2),
     area = _useState842[0],
@@ -60662,12 +60772,12 @@ function WarehouseCell(_ref407) {
     }))));
   })))));
 }
-function DeliveryCourse(_ref408) {
+function DeliveryCourse(_ref410) {
   var _vehicles$;
-  var courses = _ref408.courses,
-    vehicles = _ref408.vehicles,
-    onAdd = _ref408.onAdd,
-    onDelete = _ref408.onDelete;
+  var courses = _ref410.courses,
+    vehicles = _ref410.vehicles,
+    onAdd = _ref410.onAdd,
+    onDelete = _ref410.onDelete;
   var _useState853 = useState(COURSE_NAMES[0]),
     _useState854 = _slicedToArray(_useState853, 2),
     name = _useState854[0],
@@ -60790,10 +60900,10 @@ function DeliveryCourse(_ref408) {
     }))));
   })))));
 }
-function Inbound(_ref409) {
+function Inbound(_ref411) {
   var _items$5;
-  var items = _ref409.items,
-    onSubmit = _ref409.onSubmit;
+  var items = _ref411.items,
+    onSubmit = _ref411.onSubmit;
   var _useState859 = useState("existing"),
     _useState860 = _slicedToArray(_useState859, 2),
     mode = _useState860[0],
@@ -61075,10 +61185,10 @@ function Inbound(_ref409) {
     color: T.teal
   })));
 }
-function Outbound(_ref410) {
+function Outbound(_ref412) {
   var _items$6;
-  var items = _ref410.items,
-    onSubmit = _ref410.onSubmit;
+  var items = _ref412.items,
+    onSubmit = _ref412.onSubmit;
   var _useState877 = useState(((_items$6 = items[0]) === null || _items$6 === void 0 ? void 0 : _items$6.sku) || ""),
     _useState878 = _slicedToArray(_useState877, 2),
     sku = _useState878[0],
@@ -61237,9 +61347,9 @@ function Outbound(_ref410) {
     color: T.clay
   })));
 }
-function Toast(_ref411) {
-  var text = _ref411.text,
-    color = _ref411.color;
+function Toast(_ref413) {
+  var text = _ref413.text,
+    color = _ref413.color;
   return React.createElement("div", {
     style: {
       display: "flex",
@@ -61257,12 +61367,12 @@ function Toast(_ref411) {
     size: 15
   }), " ", text);
 }
-function ModeToggle(_ref412) {
-  var mode = _ref412.mode,
-    setMode = _ref412.setMode,
-    labels = _ref412.labels,
-    display = _ref412.display,
-    accent = _ref412.accent;
+function ModeToggle(_ref414) {
+  var mode = _ref414.mode,
+    setMode = _ref414.setMode,
+    labels = _ref414.labels,
+    display = _ref414.display,
+    accent = _ref414.accent;
   return React.createElement("div", {
     style: {
       display: "inline-flex",
@@ -61292,8 +61402,8 @@ function ModeToggle(_ref412) {
     }, display[idx]);
   }));
 }
-function HistoryView(_ref413) {
-  var tx = _ref413.tx;
+function HistoryView(_ref415) {
+  var tx = _ref415.tx;
   var _useState889 = useState("전체"),
     _useState890 = _slicedToArray(_useState889, 2),
     type = _useState890[0],
