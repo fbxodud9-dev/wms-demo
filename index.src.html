@@ -4866,6 +4866,10 @@ function WMSApp() {
         td { padding: 12px; font-size: 13.5px; border-bottom: 1px solid #EEECE3; vertical-align: middle; }
         .table-wrap { overflow-x: auto !important; overflow-y: hidden; -webkit-overflow-scrolling: touch; max-width: 100%; }
         input, select, textarea { max-width: 100%; }
+        .wms-logout:hover { background: rgba(255,255,255,0.08) !important; color: #fff !important; }
+        .wms-navscroll::-webkit-scrollbar { width: 6px; }
+        .wms-navscroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 6px; }
+        .wms-navscroll { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.15) transparent; }
         .navgroup-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: #7C838B; padding: 14px 12px 6px; }
         .print-only { display: none; }
         .print-portal { display: none; }
@@ -4885,6 +4889,8 @@ function WMSApp() {
           .wms-shell { flex-direction: column !important; }
           .wms-sidebar { width: 100% !important; flex-direction: row !important; align-items: center !important; gap: 4px !important; padding: 8px !important; overflow-x: auto !important; -webkit-overflow-scrolling: touch !important; }
           .wms-brand { display: none !important; }
+          .wms-sidebar { position: static !important; height: auto !important; overflow-x: auto !important; }
+          .wms-navscroll { display: contents !important; }
           .wms-footer { display: none !important; }
           .navgroup { display: flex !important; flex-direction: row !important; }
           .navgroup-label { display: none !important; }
@@ -4907,7 +4913,8 @@ function WMSApp() {
         </div>
       )}
       {/* sidebar */}
-      <div className="wms-sidebar" style={{ width: 236, background: T.steel, color: "#fff", padding: "20px 10px", display: "flex", flexDirection: "column", gap: 2, flexShrink: 0, overflowY: "auto" }}>
+      {/* 사이드바 (2026-12-11): 화면에 붙어서 같이 내려옴(sticky) · 메뉴가 길면 메뉴만 스크롤 · 내 정보·로그아웃은 마지막 메뉴 바로 아래 */}
+      <div className="wms-sidebar" style={{ width: 236, background: T.steel, color: "#fff", padding: "20px 10px 12px", display: "flex", flexDirection: "column", gap: 2, flexShrink: 0, position: "sticky", top: 0, height: "100vh", alignSelf: "flex-start", overflow: "hidden" }}>
         <div className="wms-brand" style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 10px 16px" }}>
           <div style={{ width: 30, height: 30, borderRadius: 6, background: T.amber, display: "flex", alignItems: "center", justifyContent: "center" }}>
             <Package size={17} color={T.steel} strokeWidth={2.5} />
@@ -4919,6 +4926,7 @@ function WMSApp() {
         </div>
         <BackupSiteBadge dark />
 
+        <div className="wms-navscroll" style={{ flex: "0 1 auto", minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: 2 }}>
         {navGroups.map((g) => (
           <div className="navgroup" key={g.label}>
             <div className="navgroup-label">{g.label}</div>
@@ -4974,16 +4982,23 @@ function WMSApp() {
           </div>
         ))}
 
-        <div className="wms-footer" style={{ marginTop: "auto", padding: "10px", borderTop: "1px solid #3E4750", display: "flex", flexDirection: "column", gap: 6 }}>
-          <div style={{ fontSize: 11.5, color: "#C7CCD1" }}>
-            {authUser?.name || authUser?.username} 님
-            {authUser?.role && <span style={{ marginLeft: 6, fontSize: 10, color: authUser.role === "admin" ? T.amber : "#9AA3AC" }}>{roleLabel(authUser.role)}</span>}
+        </div>
+
+        <div className="wms-footer" style={{ flexShrink: 0, marginTop: 10, padding: "10px 10px", borderRadius: 10, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ width: 32, height: 32, borderRadius: 999, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 800, color: T.steel, background: authUser?.role === "admin" ? T.amber : authUser?.role === "viewer" ? "#8FD3BE" : "#C9D1D8" }}>
+            {String(authUser?.name || authUser?.username || "?").trim().slice(0, 1)}
+          </div>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ fontSize: 12.5, fontWeight: 700, color: "#F1F3F5", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{authUser?.name || authUser?.username}</div>
+            {authUser?.role && <div style={{ fontSize: 10.5, color: authUser.role === "admin" ? T.amber : authUser.role === "viewer" ? "#8FD3BE" : "#9AA3AC", marginTop: 1 }}>{roleLabel(authUser.role)}</div>}
           </div>
           <button
             onClick={doLogout}
-            style={{ background: "transparent", border: "1px solid #3E4750", color: "#D7DBDE", borderRadius: 5, padding: "5px 8px", fontSize: 11, cursor: "pointer", fontFamily: "inherit" }}
+            title="로그아웃"
+            className="wms-logout"
+            style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "transparent", border: "1px solid rgba(255,255,255,0.16)", color: "#D7DBDE", borderRadius: 7, padding: "6px 9px", fontSize: 11, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", flexShrink: 0 }}
           >
-            로그아웃
+            <LogOutIcon size={12} /> 로그아웃
           </button>
         </div>
       </div>
@@ -5757,7 +5772,38 @@ const TREND_RANGES = [
   { id: "14", label: "최근 14일" },
   { id: "30", label: "최근 30일" },
   { id: "month", label: "이번 달" },
+  { id: "monthly", label: "월별" },
 ];
+// 월별 (2026-12-11): 최근 12개월, 한 점 = 그 달 합계 (이번 달은 기준일까지). 비교선 = 전년 같은 달
+const TREND_MONTHS = 12;
+function trendMonthsOf(baseDate, n = TREND_MONTHS) {
+  const y = Number(baseDate.slice(0, 4)),
+    m = Number(baseDate.slice(5, 7));
+  return Array.from({ length: n }, (_, i) => {
+    const t = y * 12 + (m - 1) - (n - 1 - i);
+    return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`;
+  });
+}
+const prevYearMonth = (ym) => `${Number(ym.slice(0, 4)) - 1}-${ym.slice(5, 7)}`;
+// 그 달 날짜들 (upTo 이후 날짜는 뺌)
+function monthDatesOf(ym, upTo) {
+  const out = [];
+  for (let d = ym + "-01"; d.slice(0, 7) === ym && (!upTo || d <= upTo); d = shiftDateStr(d, 1)) out.push(d);
+  return out;
+}
+// 여러 날의 물동량을 합친 한 덩어리 (computeVolumeDay와 같은 모양)
+function sumVolumeDays(list) {
+  const ds = list.filter(Boolean);
+  if (!ds.length) return null;
+  const rows = {};
+  ds.forEach((d) => Object.entries(d.rows || {}).forEach(([k, r]) => (rows[k] = { value: ((rows[k] && rows[k].value) || 0) + ((r && Number(r.value)) || 0) })));
+  const channels = VOLUME_CHANNELS.map((ch) => {
+    const parts = VOLUME_ROW_DEFS.filter((d) => d[2] === ch.id).map((d) => ({ key: d[0], label: d[1], value: (rows[d[0]] && rows[d[0]].value) || 0 }));
+    return { ...ch, parts, total: parts.reduce((a, p) => a + p.value, 0) };
+  });
+  const groups = VOLUME_GROUPS.map((g) => ({ ...g, total: channels.filter((c) => c.group === g.id).reduce((a, c) => a + c.total, 0) }));
+  return { rows, channels, groups, total: groups.reduce((a, g) => a + g.total, 0), days: ds.length };
+}
 function trendDatesOf(baseDate, range) {
   if (range === "month") {
     const out = [];
@@ -5792,7 +5838,7 @@ function TrendSpark({ vals, color, w = 150, h = 38 }) {
     </svg>
   );
 }
-function VolumeTrend({ baseDate, dayOf }) {
+function VolumeTrend({ baseDate, dayOf, onMonthsNeed }) {
   const [range, setRange] = useState("14");
   const [focus, setFocus] = useState("total");
   const [compare, setCompare] = useState(true);
@@ -5807,8 +5853,24 @@ function VolumeTrend({ baseDate, dayOf }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const dates = useMemo(() => trendDatesOf(baseDate, range), [baseDate, range]);
-  const days = useMemo(() => dates.map((d) => ({ date: d, day: dayOf(d), prev: dayOf(shiftDateStr(d, -7)) })), [dates, dayOf]);
+  const monthly = range === "monthly";
+  // 월별이면 지난 달들 일별 집계 저장값을 더 불러오게 알림 (비교 켜짐 = 24개월)
+  useEffect(() => {
+    if (onMonthsNeed) onMonthsNeed(monthly ? (compare ? TREND_MONTHS * 2 : TREND_MONTHS) : 0);
+  }, [monthly, compare]); // eslint-disable-line
+  const dates = useMemo(() => (monthly ? trendMonthsOf(baseDate).map((m) => m + "-01") : trendDatesOf(baseDate, range)), [baseDate, range]); // eslint-disable-line
+  const days = useMemo(
+    () =>
+      monthly
+        ? trendMonthsOf(baseDate).map((m) => {
+            const py = prevYearMonth(m);
+            return { date: m + "-01", month: m, day: sumVolumeDays(monthDatesOf(m, baseDate).map(dayOf)), prev: compare ? sumVolumeDays(monthDatesOf(py, shiftDateStr(baseDate, -365)).map(dayOf)) : null, partial: m === baseDate.slice(0, 7) };
+          })
+        : dates.map((d) => ({ date: d, day: dayOf(d), prev: dayOf(shiftDateStr(d, -7)) })),
+    [dates, dayOf, monthly, compare, baseDate]
+  );
+  const isBaseX = (x) => (monthly ? x.month === baseDate.slice(0, 7) : x.date === baseDate);
+  const monthLab = (x, i) => `${i === 0 || x.month.slice(5) === "01" ? `'${x.month.slice(2, 4)}.` : ""}${Number(x.month.slice(5))}월`;
   const series = [TREND_TOTAL, ...VOLUME_CHANNELS];
   // 기간 안에 물량이 있는 채널만 카드로 (총 물동량은 항상)
   const shownSeries = series.filter((s) => s.id === "total" || days.some((x) => trendValOf(x.day, s.id) > 0));
@@ -5820,7 +5882,7 @@ function VolumeTrend({ baseDate, dayOf }) {
   const avg = nonZero.length ? Math.round(sum / nonZero.length) : 0;
   const mx = nonZero.length ? nonZero.reduce((a, b) => (b.v > a.v ? b : a)) : null;
   const mn = nonZero.length ? nonZero.reduce((a, b) => (b.v < a.v ? b : a)) : null;
-  const lab = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}(${weekdayKo(d)})`;
+  const lab = (d) => (monthly ? `${d.slice(0, 4)}년 ${Number(d.slice(5, 7))}월` : `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}(${weekdayKo(d)})`);
   // 큰 그래프 크기
   const H = 270,
     L = 58,
@@ -5841,7 +5903,7 @@ function VolumeTrend({ baseDate, dayOf }) {
   const tickLabel = (t) => (!t ? "0" : fmtK(t));
   const labelEvery = n > 20 ? 3 : n > 14 ? 2 : 1;
   const gid = "trendg-" + cur.id;
-  const animKey = `${cur.id}|${range}|${baseDate}`;
+  const animKey = `${cur.id}|${range}|${baseDate}|${compare}`;
 
   // 엑셀: [총량] 시트(그래프 + 날짜별 채널 표) + 채널마다 시트(그래프 + 편별 표). 총량 표의 채널 칸은 채널 시트 합계를 가리키는 수식,
   // 그래프는 표를 가리키는 엑셀 차트 → 채널 시트 숫자를 고치면 채널 합계·총량 표·두 그래프가 같이 바뀜
@@ -5849,7 +5911,7 @@ function VolumeTrend({ baseDate, dayOf }) {
     setBusy(true);
     try {
       const wb = new ExcelJS.Workbook();
-      const period = `${fmtDate(dates[0])} ~ ${fmtDate(dates[dates.length - 1])}`;
+      const period = monthly ? `${days[0].month} ~ ${days[days.length - 1].month} 월별` : `${fmtDate(dates[0])} ~ ${fmtDate(dates[dates.length - 1])}`;
       const R0 = 24; // 표 제목 줄 (위 1~22줄은 그래프 자리)
       const H0 = R0 + 1; // 머리글 줄
       const D0 = R0 + 2; // 첫 날짜 줄
@@ -5884,7 +5946,7 @@ function VolumeTrend({ baseDate, dayOf }) {
         }
         ws.getCell(colL(c) + SR).value = { formula: `SUM(${colL(c)}${D0}:${colL(c)}${DL})`, result: res };
       };
-      const catVals = days.map((x) => x.date);
+      const catVals = days.map((x) => (monthly ? x.month : x.date));
       const charts = [];
       // 채널 시트를 먼저 정함 (기간 안에 물량이 있는 채널만)
       const chs = VOLUME_CHANNELS;
@@ -5895,7 +5957,7 @@ function VolumeTrend({ baseDate, dayOf }) {
       wt.columns = [{ width: 13 }, { width: 6 }, ...chs.map(() => ({ width: 13 })), { width: 13 }, { width: 13 }, { width: 13 }];
       wt.getCell("A" + R0).value = `채널별 물동량 (${period})`;
       wt.getCell("A" + R0).font = { name: XLFONT, size: 13, bold: true };
-      ["날짜", "요일", ...chs.map((c) => c.name), "타 채널 소계", "GS 계열 소계", "총합계"].forEach((h, i) => {
+      [monthly ? "월" : "날짜", monthly ? "" : "요일", ...chs.map((c) => c.name), "타 채널 소계", "GS 계열 소계", "총합계"].forEach((h, i) => {
         const c = wt.getCell(colL(i + 1) + H0);
         c.value = h;
         headStyle(c);
@@ -5912,7 +5974,7 @@ function VolumeTrend({ baseDate, dayOf }) {
         ws.columns = [{ width: 13 }, { width: 6 }, ...parts.map(() => ({ width: 14 })), { width: 14 }];
         ws.getCell("A" + R0).value = `${ch.name} 물동량 (${period})`;
         ws.getCell("A" + R0).font = { name: XLFONT, size: 13, bold: true };
-        ["날짜", "요일", ...parts.map((d) => { const x = VOLUME_EXTRA_DEFS.find((e) => e[2] === d[0]); return x ? `${d[3]} (${x[1]} 포함)` : d[3]; }), "합계"].forEach((h, i) => {
+        [monthly ? "월" : "날짜", monthly ? "" : "요일", ...parts.map((d) => { const x = VOLUME_EXTRA_DEFS.find((e) => e[2] === d[0]); return x ? `${d[3]} (${x[1]} 포함)` : d[3]; }), "합계"].forEach((h, i) => {
           const c = ws.getCell(colL(i + 1) + H0);
           c.value = h;
           headStyle(c);
@@ -5920,8 +5982,8 @@ function VolumeTrend({ baseDate, dayOf }) {
         ws.getRow(H0).height = 30;
         days.forEach((x, k) => {
           const r = D0 + k;
-          ws.getCell("A" + r).value = x.date;
-          ws.getCell("B" + r).value = weekdayKo(x.date);
+          ws.getCell("A" + r).value = monthly ? x.month : x.date;
+          ws.getCell("B" + r).value = monthly ? "" : weekdayKo(x.date);
           let t = 0;
           parts.forEach((d, pi) => {
             const v = x.day && x.day.rows[d[0]] ? x.day.rows[d[0]].value : 0;
@@ -5954,8 +6016,8 @@ function VolumeTrend({ baseDate, dayOf }) {
       const gsIdx = chs.map((c, i) => (c.group === "gs" ? i : -1)).filter((i) => i >= 0);
       days.forEach((x, k) => {
         const r = D0 + k;
-        wt.getCell("A" + r).value = x.date;
-        wt.getCell("B" + r).value = weekdayKo(x.date);
+        wt.getCell("A" + r).value = monthly ? x.month : x.date;
+        wt.getCell("B" + r).value = monthly ? "" : weekdayKo(x.date);
         chs.forEach((c, i) => {
           const v = trendValOf(x.day, c.id);
           wt.getCell(colL(3 + i) + r).value = totColOf[c.id] ? { formula: `${xlSheetRef(sheetName(c))}!${totColOf[c.id]}${r}`, result: v } : v;
@@ -5987,7 +6049,7 @@ function VolumeTrend({ baseDate, dayOf }) {
       });
       const raw = await wb.xlsx.writeBuffer();
       const out = await xlAddCharts(raw, charts);
-      saveXlsxBuffer(out, `물동량추이_${dates[0]}_${dates[dates.length - 1]}.xlsx`);
+      saveXlsxBuffer(out, monthly ? `물동량추이_월별_${days[0].month}_${days[days.length - 1].month}.xlsx` : `물동량추이_${dates[0]}_${dates[dates.length - 1]}.xlsx`);
       logUi("download_volume_trend", `${dates[0]}~${dates[dates.length - 1]}`, { range, sheets: 1 + withData.length });
     } catch (e) {
       window.alert(`엑셀을 만들지 못했어요: ${e.message}`);
@@ -6020,7 +6082,7 @@ function VolumeTrend({ baseDate, dayOf }) {
           ))}
         </div>
         <button onClick={() => setCompare((v) => !v)} style={{ ...segBtn(compare), border: `1px solid ${compare ? T.ink : T.border}`, borderRadius: 8 }}>
-          전주 같은 요일 비교 {compare ? "켜짐" : "꺼짐"}
+          {monthly ? "전년 같은 달 비교" : "전주 같은 요일 비교"} {compare ? "켜짐" : "꺼짐"}
         </button>
         <button onClick={downloadExcel} disabled={busy} className="primary-btn" style={{ ...primaryBtnStyle, marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 6, opacity: busy ? 0.7 : 1 }}>
           <Download size={14} /> {busy ? "만드는 중..." : "엑셀 다운로드"}
@@ -6035,16 +6097,16 @@ function VolumeTrend({ baseDate, dayOf }) {
           기간 합계 <b style={{ color: T.ink, fontSize: 14, fontFamily: "'JetBrains Mono', monospace" }}>{fmtNum(sum)}</b>
         </span>
         <span>
-          하루 평균 <b style={{ color: T.ink, fontSize: 14, fontFamily: "'JetBrains Mono', monospace" }}>{fmtNum(avg)}</b>
+          {monthly ? "월 평균" : "하루 평균"} <b style={{ color: T.ink, fontSize: 14, fontFamily: "'JetBrains Mono', monospace" }}>{fmtNum(avg)}</b>
         </span>
         {mx && (
           <span>
-            최대 <b style={{ color: T.ink }}>{lab(days[mx.i].date)} {fmtNum(mx.v)}</b>
+            최대 <b style={{ color: T.ink }}>{lab(days[mx.i].date)}{monthly && days[mx.i].partial ? "(진행 중)" : ""} {fmtNum(mx.v)}</b>
           </span>
         )}
         {mn && (
           <span>
-            최소 <b style={{ color: T.ink }}>{lab(days[mn.i].date)} {fmtNum(mn.v)}</b>
+            최소 <b style={{ color: T.ink }}>{lab(days[mn.i].date)}{monthly && days[mn.i].partial ? "(진행 중)" : ""} {fmtNum(mn.v)}</b>
           </span>
         )}
         {focus !== "total" && (
@@ -6061,7 +6123,7 @@ function VolumeTrend({ baseDate, dayOf }) {
               <stop offset="1" stopColor={cur.color} stopOpacity="0" />
             </linearGradient>
           </defs>
-          {days.length > 0 && days[n - 1].date === baseDate && <rect x={xs[n - 1] - (W - L - R) / n / 2 + 2} y={TP - 8} width={(W - L - R) / n - 4} height={H - TP - B + 8} rx="6" fill="#FCF1DD" />}
+          {days.length > 0 && isBaseX(days[n - 1]) && <rect x={xs[n - 1] - (W - L - R) / n / 2 + 2} y={TP - 8} width={(W - L - R) / n - 4} height={H - TP - B + 8} rx="6" fill="#FCF1DD" />}
           {hover != null && <rect x={xs[hover] - (W - L - R) / n / 2 + 2} y={TP - 8} width={(W - L - R) / n - 4} height={H - TP - B + 8} rx="6" fill="#F1EFEA" />}
           {ticks.map((t, ti) => (
             <g key={ti}>
@@ -6088,8 +6150,8 @@ function VolumeTrend({ baseDate, dayOf }) {
           </g>
           {days.map((x, i) =>
             i % labelEvery === 0 || i === n - 1 ? (
-              <text key={x.date} x={xs[i]} y={H - B + 18} fontSize="11.5" textAnchor="middle" fill={x.date === baseDate ? T.ink : "#6B7177"} fontWeight={x.date === baseDate ? 700 : 400}>
-                {lab(x.date)}
+              <text key={x.date} x={xs[i]} y={H - B + 18} fontSize="11.5" textAnchor="middle" fill={isBaseX(x) ? T.ink : "#6B7177"} fontWeight={isBaseX(x) ? 700 : 400}>
+                {monthly ? monthLab(x, i) : lab(x.date)}
               </text>
             ) : null
           )}
@@ -6100,7 +6162,7 @@ function VolumeTrend({ baseDate, dayOf }) {
         {hv && (
           <div style={{ position: "absolute", top: 8, left: Math.min(Math.max(xs[hover] + 14, 8), W - 230), width: 210, background: "#fff", border: `1px solid ${T.border}`, borderRadius: 8, boxShadow: "0 8px 20px rgba(30,33,36,.12)", padding: "9px 11px", fontSize: 12, pointerEvents: "none", animation: "trendFade .15s ease-out" }}>
             <div style={{ fontWeight: 700, marginBottom: 4 }}>
-              {fmtDate(hv.date)} ({weekdayKo(hv.date)})
+              {monthly ? `${lab(hv.date)}${hv.partial ? ` (1~${Number(baseDate.slice(8, 10))}일)` : ""}` : `${fmtDate(hv.date)} (${weekdayKo(hv.date)})`}
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700 }}>
               <span>{cur.name}</span>
@@ -6108,7 +6170,7 @@ function VolumeTrend({ baseDate, dayOf }) {
             </div>
             {compare && (
               <div style={{ display: "flex", justifyContent: "space-between", color: T.inkSoft }}>
-                <span>전주 {lab(shiftDateStr(hv.date, -7))}</span>
+                <span>{monthly ? `전년 ${lab(prevYearMonth(hv.month) + "-01")}${hv.partial ? ` (1~${Number(baseDate.slice(8, 10))}일)` : ""}` : `전주 ${lab(shiftDateStr(hv.date, -7))}`}</span>
                 <span style={{ fontFamily: "'JetBrains Mono', monospace" }}>{fmtNum(trendValOf(hv.prev, cur.id))}</span>
               </div>
             )}
@@ -6150,10 +6212,10 @@ function VolumeTrend({ baseDate, dayOf }) {
         {compare && (
           <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
             <i style={{ width: 14, height: 0, borderTop: "2px dashed #9C978A", display: "inline-block" }} />
-            전주 같은 요일
+            {monthly ? "전년 같은 달" : "전주 같은 요일"}
           </span>
         )}
-        <span style={{ marginLeft: "auto" }}>점에 마우스를 올리면 그날 수량이 보여요 · 노란 칸 = 기준일 · 아래 카드를 누르면 그 채널을 크게 봐요</span>
+        <span style={{ marginLeft: "auto" }}>{monthly ? "한 점 = 그 달 합계 (이번 달은 기준일까지) · " : ""}점에 마우스를 올리면 그{monthly ? " 달" : "날"} 수량이 보여요 · 노란 칸 = 기준일 · 아래 카드를 누르면 그 채널을 크게 봐요</span>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: `repeat(auto-fill, minmax(150px, 1fr))`, gap: 10, padding: "6px 18px 16px" }}>
         {shownSeries.map((s) => {
@@ -6189,12 +6251,16 @@ function VolumeDashboard({ orders, emartOrders = [], frozenOrders = [], emFrozen
   const [savedMap, setSavedMap] = useState({});
   const [notice, setNotice] = useState("");
   const [editingDate, setEditingDate] = useState(null);
+  // 물동량 추이 "월별"을 보면 지난 달들(12개월, 전년 비교 24개월) 저장값·일별 집계를 더 불러옴 (2026-12-11)
+  const [monthsNeed, setMonthsNeed] = useState(0);
+  const extraMonths = useMemo(() => (monthsNeed ? trendMonthsOf(baseDate, monthsNeed) : []), [baseDate, monthsNeed]);
 
   // 기준일 앞 3주치 저장값을 한 번에 불러온다 (전일 = 기준일 이전에 주문/입력이 있는 가장 가까운 날)
   useEffect(() => {
     if (!authToken) return;
     let cancelled = false;
-    const from = shiftDateStr(baseDate, -45); // 물동량 추이 그래프(최근 30일 + 전주 비교)까지
+    const from45 = shiftDateStr(baseDate, -45); // 물동량 추이 그래프(최근 30일 + 전주 비교)까지
+    const from = extraMonths.length && extraMonths[0] + "-01" < from45 ? extraMonths[0] + "-01" : from45; // 월별이면 그 첫 달부터
     (async () => {
       try {
         const res = await apiFetch(`/volumes?from=${from}&to=${baseDate}`, authToken);
@@ -6214,7 +6280,7 @@ function VolumeDashboard({ orders, emartOrders = [], frozenOrders = [], emFrozen
     return () => {
       cancelled = true;
     };
-  }, [authToken, baseDate]);
+  }, [authToken, baseDate, extraMonths]);
 
   const orderDates = useMemo(() => new Set([...orders, ...emartOrders, ...frozenOrders, ...emFrozenOrders, ...sevenOrders, ...sevenFrozenOrders, ...bgfOrders, ...bgfFrozenOrders].map((o) => o.createdAt)), [orders, emartOrders, frozenOrders, emFrozenOrders, sevenOrders, sevenFrozenOrders, bgfOrders, bgfFrozenOrders]);
   const prevDate = useMemo(() => {
@@ -6235,7 +6301,7 @@ function VolumeDashboard({ orders, emartOrders = [], frozenOrders = [], emFrozen
   useEffect(() => {
     if (!authToken) return;
     let cancelled = false;
-    Array.from(new Set([baseDate.slice(0, 7), prevDate.slice(0, 7), shiftDateStr(baseDate, -20).slice(0, 7), shiftDateStr(baseDate, -40).slice(0, 7)])).forEach((m) =>
+    Array.from(new Set([baseDate.slice(0, 7), prevDate.slice(0, 7), shiftDateStr(baseDate, -20).slice(0, 7), shiftDateStr(baseDate, -40).slice(0, 7), ...extraMonths])).forEach((m) =>
       apiFetch(`/gs-daily?month=${m}`, authToken)
         .then((r) => {
           if (cancelled) return;
@@ -6248,7 +6314,7 @@ function VolumeDashboard({ orders, emartOrders = [], frozenOrders = [], emFrozen
     return () => {
       cancelled = true;
     };
-  }, [authToken, baseDate, prevDate]);
+  }, [authToken, baseDate, prevDate, extraMonths]);
   // 이마트: 일별 집계 이마트 시트와 같은 설정·저장값 사용
   const emRulesSaved = useSetting(DAILY_CHANNELS["이마트"].rulesKey, authToken);
   const emRules = useMemo(() => normalizeDailyRules(emRulesSaved), [emRulesSaved]);
@@ -6303,7 +6369,7 @@ function VolumeDashboard({ orders, emartOrders = [], frozenOrders = [], emFrozen
   const dayToday = useMemo(() => computeVolumeDay(autoToday, savedMap[baseDate]), [autoToday, savedMap, baseDate]);
   const dayPrev = useMemo(() => computeVolumeDay(autoPrev, savedMap[prevDate]), [autoPrev, savedMap, prevDate]);
   // 물동량 추이 그래프: 기준일 앞 40일까지의 달별 일별 집계 저장값을 미리 불러옴 (금일·전일과 같은 계산)
-  const trendMonths = useMemo(() => Array.from(new Set([baseDate, shiftDateStr(baseDate, -20), shiftDateStr(baseDate, -40)].map((d) => d.slice(0, 7)))), [baseDate]);
+  const trendMonths = useMemo(() => Array.from(new Set([...[baseDate, shiftDateStr(baseDate, -20), shiftDateStr(baseDate, -40)].map((d) => d.slice(0, 7)), ...extraMonths])), [baseDate, extraMonths]);
   const [trendTick, setTrendTick] = useState(0);
   const trendKeys = useMemo(() => {
     const keys = [];
@@ -6378,7 +6444,7 @@ function VolumeDashboard({ orders, emartOrders = [], frozenOrders = [], emFrozen
       )}
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <VolumePanel variant="today" date={baseDate} day={dayToday} prevDay={dayPrev} onEdit={isViewer() ? null : () => setEditingDate(baseDate)} />
-        <VolumeTrend baseDate={baseDate} dayOf={trendDayOf} />
+        <VolumeTrend baseDate={baseDate} dayOf={trendDayOf} onMonthsNeed={setMonthsNeed} />
         <VolumePanel variant="prev" date={prevDate} day={dayPrev} prevDay={null} onEdit={isViewer() ? null : () => setEditingDate(prevDate)} />
       </div>
       {editingDate && (
