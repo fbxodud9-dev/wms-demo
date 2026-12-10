@@ -2497,14 +2497,33 @@ function AccountsPage({ authToken, me }) {
               </button>
             </div>
           </label>
-          <label style={{ flex: "0 1 220px" }}>
-            <span style={lab}>역할</span>
-            <select style={{ ...inputStyle, width: "100%" }} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value, perms: e.target.value === "viewer" ? [] : form.perms })}>
-              {roleOptions}
-            </select>
-          </label>
         </div>
-        <span style={lab}>권한 (누르면 켜고 꺼져요)</span>
+        {/* 계정 종류 (2026-12-11): 드롭다운 대신 눈에 보이게 */}
+        <span style={lab}>계정 종류</span>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+          {[
+            { v: "staff", t: "직원", d: "아래에서 고른 권한만" },
+            { v: "viewer", t: "조회 전용 (타 부서 공유)", d: "물동량·일별 집계 보기만 · 업로드·설정·입력·삭제 전부 못 함" },
+            ...(isAdmin ? [{ v: "admin", t: "관리자", d: "모든 권한" }] : []),
+          ].map((o) => {
+            const on = form.role === o.v;
+            return (
+              <button
+                key={o.v}
+                type="button"
+                onClick={() => setForm({ ...form, role: o.v, perms: o.v === "viewer" ? [] : form.role === "viewer" ? defaultPerms() : form.perms })}
+                style={{ textAlign: "left", padding: "9px 14px", borderRadius: 8, cursor: "pointer", fontFamily: "inherit", border: `1.5px solid ${on ? (o.v === "viewer" ? T.teal : T.steel) : T.border}`, background: on ? (o.v === "viewer" ? "#E4F2EE" : "#EEF1F4") : T.surface, minWidth: 170 }}
+              >
+                <div style={{ fontWeight: 800, fontSize: 13, color: on && o.v === "viewer" ? T.tealDeep : T.ink }}>
+                  {on ? "● " : "○ "}
+                  {o.t}
+                </div>
+                <div style={{ fontSize: 11.5, color: T.inkSoft, marginTop: 2 }}>{o.d}</div>
+              </button>
+            );
+          })}
+        </div>
+        <span style={lab}>권한 (누르면 켜고 꺼져요){form.role === "viewer" ? " - 조회 전용은 권한 없음" : ""}</span>
         <PermPicker value={form.perms} onChange={(perms) => setForm({ ...form, perms })} disabled={form.role === "admin" || form.role === "viewer"} />
         <div style={{ fontSize: 11.5, color: T.inkSoft, marginTop: 8 }}>
           {form.role === "viewer" ? VIEWER_HINT : "권한이 하나도 없으면 화면 보기·피킹지·명세서 다운로드만 할 수 있어요."}

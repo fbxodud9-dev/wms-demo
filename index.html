@@ -4143,26 +4143,64 @@ function AccountsPage(_ref21) {
     title: "\uC0C8\uB85C \uB9CC\uB4E4\uAE30"
   }, React.createElement(RotateCcw, {
     size: 13
-  })))), React.createElement("label", {
+  }))))), React.createElement("span", {
+    style: lab
+  }, "\uACC4\uC815 \uC885\uB958"), React.createElement("div", {
     style: {
-      flex: "0 1 220px"
+      display: "flex",
+      gap: 8,
+      flexWrap: "wrap",
+      marginBottom: 12
     }
-  }, React.createElement("span", {
+  }, [{
+    v: "staff",
+    t: "직원",
+    d: "아래에서 고른 권한만"
+  }, {
+    v: "viewer",
+    t: "조회 전용 (타 부서 공유)",
+    d: "물동량·일별 집계 보기만 · 업로드·설정·입력·삭제 전부 못 함"
+  }].concat(_toConsumableArray(isAdmin ? [{
+    v: "admin",
+    t: "관리자",
+    d: "모든 권한"
+  }] : [])).map(function (o) {
+    var on = form.role === o.v;
+    return React.createElement("button", {
+      key: o.v,
+      type: "button",
+      onClick: function onClick() {
+        return setForm(_objectSpread(_objectSpread({}, form), {}, {
+          role: o.v,
+          perms: o.v === "viewer" ? [] : form.role === "viewer" ? defaultPerms() : form.perms
+        }));
+      },
+      style: {
+        textAlign: "left",
+        padding: "9px 14px",
+        borderRadius: 8,
+        cursor: "pointer",
+        fontFamily: "inherit",
+        border: "1.5px solid ".concat(on ? o.v === "viewer" ? T.teal : T.steel : T.border),
+        background: on ? o.v === "viewer" ? "#E4F2EE" : "#EEF1F4" : T.surface,
+        minWidth: 170
+      }
+    }, React.createElement("div", {
+      style: {
+        fontWeight: 800,
+        fontSize: 13,
+        color: on && o.v === "viewer" ? T.tealDeep : T.ink
+      }
+    }, on ? "● " : "○ ", o.t), React.createElement("div", {
+      style: {
+        fontSize: 11.5,
+        color: T.inkSoft,
+        marginTop: 2
+      }
+    }, o.d));
+  })), React.createElement("span", {
     style: lab
-  }, "\uC5ED\uD560"), React.createElement("select", {
-    style: _objectSpread(_objectSpread({}, inputStyle), {}, {
-      width: "100%"
-    }),
-    value: form.role,
-    onChange: function onChange(e) {
-      return setForm(_objectSpread(_objectSpread({}, form), {}, {
-        role: e.target.value,
-        perms: e.target.value === "viewer" ? [] : form.perms
-      }));
-    }
-  }, roleOptions))), React.createElement("span", {
-    style: lab
-  }, "\uAD8C\uD55C (\uB204\uB974\uBA74 \uCF1C\uACE0 \uAEBC\uC838\uC694)"), React.createElement(PermPicker, {
+  }, "\uAD8C\uD55C (\uB204\uB974\uBA74 \uCF1C\uACE0 \uAEBC\uC838\uC694)", form.role === "viewer" ? " - 조회 전용은 권한 없음" : ""), React.createElement(PermPicker, {
     value: form.perms,
     onChange: function onChange(perms) {
       return setForm(_objectSpread(_objectSpread({}, form), {}, {
