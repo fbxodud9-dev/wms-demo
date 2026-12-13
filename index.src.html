@@ -11683,7 +11683,8 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
         return null;
       }
     })();
-    report.added.push({ name: item.name, code: item.code, sheet: newName, pivot, similar: sim });
+    // 입수 (2026-12-14): 결과 창에 실제로 들어간 입수를 보여줌 (0 = 빈칸, 모름)
+    report.added.push({ name: item.name, code: item.code, sheet: newName, pivot, similar: sim, pack: np.pack || 0, fromSheet: srcProd.title || srcProd.sheet, fromPack: srcProd.pack || 0 });
   }
 
   // 센터 순서 설정 (opts.centerOrder): 상품 시트의 센터 줄 자리 바꾸기 - A열(센터)·E열(센터명)만 옮기고 수량 수식은 A열을 따라감
@@ -13231,14 +13232,20 @@ function GsFrozenPickingView({ frozenOrders, authToken, cfg = GS_FROZEN_PICK_CFG
         });
         bo.regionOrder = ord;
       }
+      // 입수·표시명: 서버에서 막 확인한 최신 상품 정보로 (2026-12-14, 화면을 오래 켜둬도 최신 입수)
+      const fiF = SETTING_CACHE[brandSettingKey("product_info", cfg.brand)] || dnInfoF || {};
+      const fiPack = (name) => {
+        const e = fiF[String(name || "").trim()];
+        return e && Number(e.packQty) > 0 ? Number(e.packQty) : 0;
+      };
       const { bytes, report } = await buildEmartPickingWorkbook(buf, rowsOut, activeDate, null, {
         addCenters: addNow,
         delivOfName: delivOfName.size ? new Map([...delivOfName].map(([n, v]) => [n, mdOf(v)])) : null,
         excludeSheets: hiddenSheets,
         sheetRank,
-        dnInfo: dnInfoF || {},
+        dnInfo: fiF,
         // 새 상품 입수: 상품 정보 관리에서 넣은 입수 (2026-12-13)
-        packOverride: new Map(list.filter((x) => x.isNew && frInfoPack(x.title)).map((x) => [x.title, frInfoPack(x.title)])),
+        packOverride: new Map(list.filter((x) => x.isNew && fiPack(x.title)).map((x) => [x.title, fiPack(x.title)])),
         // 순서 설정대로 피벗 열·시트 탭 순서 (GS 냉동은 예전 그대로 - 2026-11-01)
         productRank: sheetRank && cfg.colorKind !== "gsfrozen_picking" ? new Map(list.flatMap((x, i) => (x.names || [x.title]).map((n) => [n, i]))) : null,
         hideRegionRows,
@@ -13262,7 +13269,7 @@ function GsFrozenPickingView({ frozenOrders, authToken, cfg = GS_FROZEN_PICK_CFG
       logUi("download_picking", `${cfg.label} ${activeDate}`, { channel: cfg.brand, date: activeDate, sheets: report.sheetCount, qty: rowsOut.reduce((a, r) => a + r.qty, 0) });
       setMsg(
         `다운로드했어요 (시트 ${report.sheetCount}개, 피킹 ${rowsOut.reduce((a, r) => a + r.qty, 0).toLocaleString()}개${rowsOut.length !== rows.length ? ` · 설정으로 뺀 발주 ${(totalQty - rowsOut.reduce((a, r) => a + r.qty, 0)).toLocaleString()}개` : ""}).` +
-          (report.added.length ? ` 템플릿에 없던 상품 ${report.added.length}개는 같은 공급사 시트를 복사해서 추가했어요: ${report.added.map((x) => x.name).join(", ")}.` : "") +
+          (report.added.length ? ` 템플릿에 없던 상품 ${report.added.length}개는 같은 공급사 시트를 복사해서 추가했어요: ${report.added.map((x) => `${x.name}(입수 ${x.pack > 0 ? x.pack : "빈칸"})`).join(", ")}.` : "") +
           (report.unknown.length ? ` ⚠ 공급사를 몰라서 시트를 못 만든 상품: ${report.unknown.map((x) => x.name).join(", ")}` : "") +
           (report.missingRegions.length ? ` ⚠ 시트에 없는 센터 발주: ${report.missingRegions.map((x) => `${x.name} ${cfg.codeOf(x.region)} ${x.qty}개`).join(", ")}` : "") +
           (addNow.some((a) => !a.afterLabel && !a.beforeLabel) ? ` ⚠ 위치를 안 정한 추가 센터: ${addNow.filter((a) => !a.afterLabel && !a.beforeLabel).map((a) => a.key).join(", ")} — [피킹지 수정] → [센터 설정]에서 "어느 센터 다음"인지 정해야 시트에 줄이 생겨요.` : "")
@@ -17365,10 +17372,21 @@ function EmartOrderPage({ emartOrders, items, onUpload, onDeleteDate, onRegister
 /* ---------- 피킹지시서 출력 > 이마트: GS 피킹지시서 출력과 같은 화면 ---------- */
 // 이마트 피킹지 엑셀을 받은 뒤 결과 팝업: 새로 만든 시트 / 빠진 상품 / 시트에 없는 센터
 // 새 상품·빠진 상품은 "기존 시트에 연결"을 고르면 기억해서(상품명·상품코드) 다음부터 그 시트로 들어간다
-function EmartPickReportModal({ report, tplInfo, authToken, onClose, aliasKey = "emart_product_alias" }) {
+function EmartPickReportModal({ report, tplInfo, authToken, onClose, aliasKey = "emart_product_alias", label = "이마트" }) {
   const [linked, setLinked] = useState({}); // 상품명 -> 연결한 시트
   const [pick, setPick] = useState({});
   const [busy, setBusy] = useState("");
+  const [openLink, setOpenLink] = useState({}); // 새 상품: [이름만 바뀐 기존 상품이에요]를 눌렀을 때만 연결 칸을 보여줌 (2026-12-14)
+  const [warnOk, setWarnOk] = useState({}); // 상품코드가 다른 시트: 한 번 더 눌러야 연결
+  // 연결 안전장치 (2026-12-14): 수량이 섞이는 연결은 막음
+  //  - 그날 이미 다른 상품 발주가 들어간 시트 → 연결 금지 (한 시트에 두 상품 수량이 합쳐짐)
+  //  - 다른 상품코드로 기억된 시트 → 경고 후 한 번 더 눌러야 연결 (리뉴얼로 바코드가 바뀐 같은 상품일 수 있음)
+  const usedToday = (sheet, name) => (report.matched || []).find((m) => m.sheet === sheet && !m.isNew && m.total > 0 && m.name !== name);
+  const otherCodeOf = (sheet, code) => {
+    const m = (EMART_ALIAS && EMART_ALIAS.byCode) || {};
+    const c0 = String(code || "").trim();
+    return Object.keys(m).find((c) => c !== c0 && m[c] === sheet) || "";
+  };
   const pivots = useMemo(() => {
     const m = new Map();
     ((tplInfo && tplInfo.products) || []).forEach((p) => {
@@ -17380,6 +17398,11 @@ function EmartPickReportModal({ report, tplInfo, authToken, onClose, aliasKey = 
   const link = async (name, code) => {
     const sheet = pick[name];
     if (!sheet) return;
+    if (usedToday(sheet, name)) return; // 버튼도 막혀 있음
+    if (otherCodeOf(sheet, code) && warnOk[name] !== sheet) {
+      setWarnOk((x) => ({ ...x, [name]: sheet }));
+      return;
+    }
     setBusy(name);
     try {
       await updateSetting(aliasKey, authToken, (v) => ({
@@ -17411,9 +17434,24 @@ function EmartPickReportModal({ report, tplInfo, authToken, onClose, aliasKey = 
               </optgroup>
             ))}
           </select>
-          <button disabled={!pick[name] || busy === name} onClick={() => link(name, code)} style={{ ...smallBtnStyle, padding: "4px 10px", fontSize: 12, opacity: !pick[name] ? 0.5 : 1 }}>
-            {busy === name ? "저장 중..." : "연결"}
-          </button>
+          {(() => {
+            const used = pick[name] ? usedToday(pick[name], name) : null;
+            const oc = pick[name] && !used ? otherCodeOf(pick[name], code) : "";
+            const confirmNow = oc && warnOk[name] === pick[name];
+            return (
+              <>
+                <button disabled={!pick[name] || busy === name || !!used} onClick={() => link(name, code)} style={{ ...smallBtnStyle, padding: "4px 10px", fontSize: 12, opacity: !pick[name] || used ? 0.5 : 1, ...(confirmNow ? { color: "#fff", background: T.danger, borderColor: "transparent" } : {}) }}>
+                  {busy === name ? "저장 중..." : confirmNow ? "그래도 연결" : "연결"}
+                </button>
+                {used && <div style={{ width: "100%", fontSize: 12, color: T.danger, fontWeight: 700 }}>⛔ 이 시트에는 오늘 "{used.name}" 발주가 이미 들어가 있어요. 연결하면 두 상품 수량이 섞여서 연결할 수 없어요.</div>}
+                {oc && !used && (
+                  <div style={{ width: "100%", fontSize: 12, color: T.amberDeep, fontWeight: 700 }}>
+                    ⚠ 이 시트는 다른 상품코드({oc}) 상품이에요. 리뉴얼로 바코드만 바뀐 같은 상품일 때만 연결하세요.{confirmNow ? " 맞으면 [그래도 연결]을 눌러주세요." : ""}
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </>
       )}
     </div>
@@ -17431,7 +17469,7 @@ function EmartPickReportModal({ report, tplInfo, authToken, onClose, aliasKey = 
   const yel = { bg: "#FFF2CC", fg: "#8A5A00", bd: "#F2D27A" };
   const row = { padding: "8px 0", borderBottom: `1px solid ${T.border}`, fontSize: 13 };
   return (
-    <BrandModalFrame title="이마트 피킹지 변환 결과" sub={report.held ? "2차 검증에서 오류가 나서 엑셀을 아직 안 내려받았어요. 아래를 고친 뒤 [엑셀 다운로드]를 다시 눌러 주세요." : "엑셀은 내려받았어요. 아래 내용만 확인해 주세요."} onClose={onClose} maxWidth={920} height="86vh">
+    <BrandModalFrame title={`${label} 피킹지 변환 결과`} sub={report.held ? "2차 검증에서 오류가 나서 엑셀을 아직 안 내려받았어요. 아래를 고친 뒤 [엑셀 다운로드]를 다시 눌러 주세요." : "엑셀은 내려받았어요. 아래 내용만 확인해 주세요."} onClose={onClose} maxWidth={920} height="86vh">
       <div style={{ overflow: "auto", flex: 1, padding: "4px 22px 16px" }}>
         {report.unknown.length > 0 &&
           sec(red, `⚠ 피킹지에서 빠진 상품 ${report.unknown.length}개`, "어느 공급사 시트에 넣을지 몰라서 엑셀에 안 들어갔어요. 같은 상품의 기존 시트가 있으면 연결해 주세요.", report.unknown.map((u) => (
@@ -17441,17 +17479,40 @@ function EmartPickReportModal({ report, tplInfo, authToken, onClose, aliasKey = 
             </div>
           )))}
         {report.added.length > 0 &&
-          sec(yel, `🆕 템플릿에 없던 상품 ${report.added.length}개 — 시트를 새로 만들었어요`, "같은 공급사 첫 시트를 복사했어요. 입수를 확인해 주세요. 이름만 다른 기존 상품이면 그 시트에 연결해 주세요.", report.added.map((a) => (
-            <div key={a.name} style={row}>
-              <b>{a.name}</b> <span style={{ color: T.inkSoft }}>→ {a.pivot}</span>
-              {a.similar && (
-                <div style={{ fontSize: 12, color: T.amberDeep, fontWeight: 700, marginTop: 3 }}>
-                  ⚠ 이름이 비슷한 기존 시트: "{a.similar}" — 다른 상품이라 따로 만들었어요. 정말 같은 상품(이름만 바뀜)일 때만 아래에서 연결하세요.
-                </div>
-              )}
-              {linker(a.name, a.code, a.pivot)}
-            </div>
-          )))}
+          sec(yel, `🆕 템플릿에 없던 상품 ${report.added.length}개 — 시트를 새로 만들었어요`, "새 상품이면 그대로 두세요. 입수만 확인해 주세요. (이름만 바뀐 기존 상품일 때만 [이름만 바뀐 기존 상품이에요]를 눌러 원래 시트에 연결)", report.added.map((a) => {
+            // 입수: 실제로 엑셀에 들어간 값과 어디서 왔는지 (2026-12-14)
+            const src = report.packSrc ? report.packSrc.get(a.name + "|" + (a.code || "")) || report.packSrc.get(a.name) || "" : "";
+            const pk = Number(a.pack) || 0;
+            const packEl =
+              a.pack === undefined ? null : pk > 0 && src ? (
+                <span style={{ color: "#0E4F3F", fontWeight: 700 }}> · 입수 {pk} ({src})</span>
+              ) : pk > 0 ? (
+                <span style={{ color: T.amberDeep, fontWeight: 800 }}> · 입수 {pk} (복사한 "{a.fromSheet}" 시트 값 — 맞는지 확인해 주세요)</span>
+              ) : (
+                <span style={{ color: T.danger, fontWeight: 800 }}> · 입수 빈칸 (모름 — 상품 정보 관리에서 넣어주세요)</span>
+              );
+            const k = a.name + "|" + (a.code || "");
+            return (
+              <div key={k} style={row}>
+                <b>{a.name}</b> <span style={{ color: T.inkSoft }}>→ {a.pivot}</span>
+                {packEl}
+                {a.similar && (
+                  <div style={{ fontSize: 12, color: T.amberDeep, fontWeight: 700, marginTop: 3 }}>
+                    ⚠ 이름이 비슷한 기존 시트: "{a.similar}" — 다른 상품이라 따로 만들었어요. 정말 같은 상품(이름만 바뀜)일 때만 연결하세요.
+                  </div>
+                )}
+                {openLink[k] || linked[a.name] ? (
+                  linker(a.name, a.code, a.pivot)
+                ) : (
+                  <div style={{ marginTop: 4 }}>
+                    <button onClick={() => setOpenLink((x) => ({ ...x, [k]: true }))} style={{ ...smallBtnStyle, padding: "3px 9px", fontSize: 11.5, color: T.inkSoft }}>
+                      이름만 바뀐 기존 상품이에요
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          }))}
         {report.missingRegions.length > 0 &&
           sec(red, `피킹지 시트에 없는 센터로 들어온 발주 ${report.missingRegions.length}줄`, "그 시트에 해당 센터 줄이 없어서 엑셀에 안 보여요 (예: 우리가 납품하지 않는 센터).", (
             <div style={{ fontSize: 12.5, lineHeight: 1.7, paddingTop: 6 }}>
@@ -18016,6 +18077,40 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
     return set.size;
   };
   // mode: 피킹지 수정 화면에서 공급사 하나만 { vendor, customer } - customer면 0고정·당착·지역 빼기 없이 실제 수량 그대로 (고객사 배포)
+  // 입수 계산 (2026-12-14): 피킹지를 받는 순간 서버에서 막 불러온 상품 정보로 다시 계산 (화면을 오래 켜둬도 최신 입수)
+  //  - 계산 방식은 화면(products)과 똑같음: 상품 정보 관리 > 발주파일 입수(2 이상) > 원본 피킹지 입수
+  const packPlanFrom = (info) => {
+    const byCode = {};
+    Object.entries(info).forEach(([k, e]) => !isPiCodeKey(k) && e && e.sku && !byCode[e.sku] && (byCode[String(e.sku).trim()] = e));
+    emartOrders.forEach((o) =>
+      o.lines.forEach((l) => {
+        const e = info[String(l.name || "").trim()];
+        const c = String(l.sku || "").trim();
+        if (e && c && c !== l.name && !byCode[c]) byCode[c] = e;
+      })
+    );
+    const nameInfo = (p) => info[p.name] || (p.code && byCode[String(p.code).trim()]) || (p.tpl ? info[String(p.tpl.title || "").replace(/\s*\n\s*/g, "").trim()] : null) || null;
+    const po = new Map();
+    const src = new Map();
+    products.forEach((p) => {
+      const ov = nameInfo(p);
+      const op = ov && Number(ov.packQty) > 0 ? Number(ov.packQty) : 0;
+      const bx = Number(p.box) > 1 ? Number(p.box) : 0;
+      const np = op || bx || (p.tpl && p.tpl.pack) || 0;
+      src.set(p.name, op ? "상품정보관리" : bx ? "발주파일" : "");
+      if (np > 0 && (!p.tpl || np !== p.tpl.pack)) po.set(p.name, np);
+    });
+    rows.forEach((r) => {
+      const c = String(r.code || "").trim();
+      if (!c || c === r.name) return;
+      const e = info[piCodeKey(r.name, c)];
+      if (e && Number(e.packQty) > 0) {
+        po.set(r.name + "|" + c, Number(e.packQty));
+        src.set(r.name + "|" + c, "상품정보관리(상품코드별)");
+      }
+    });
+    return { po, src };
+  };
   async function exportAll(activeName, mode = null) {
     setExporting(mode ? mode.vendor + (mode.customer ? "|c" : "|e") : true);
     setErr("");
@@ -18031,9 +18126,9 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
         }
       }
       // 템플릿 입수와 다른 입수(상품 정보 관리 값 또는 발주파일 입수)는 엑셀 시트 입수 칸에도 넣는다
-      const packOverride = new Map(products.filter((p) => p.namePack > 0 && (!p.tpl || p.namePack !== p.tpl.pack)).map((p) => [p.name, p.namePack]));
-      // 이름이 같은 다른 상품(상품코드가 다름)의 입수: 상품코드별로 정한 값만 따로 (2026-12-13)
-      codePacks.forEach((pk, k) => packOverride.set(k, pk));
+      //  (서버에서 막 확인한 최신 상품 정보로 계산 - 이름이 같은 다른 상품은 상품코드별 입수도 따로)
+      const freshInfo = (pv.infoKey && SETTING_CACHE[pv.infoKey]) || emInfo || {};
+      const { po: packOverride, src: packSrc } = packPlanFrom(freshInfo);
       // 순서 설정이 있으면 엑셀 시트 순서도 그대로 (공급사 피벗 -> 그 공급사 상품 시트들)
       let sheetRank = null;
       if (orderCfg && (orderCfg.suppliers || orderCfg.products)) {
@@ -18156,12 +18251,13 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
       const productRank = sheetRank ? new Map(products.map((p, i) => [p.name, i])) : null;
       const fileName = mode ? `${pv.label}_${mode.vendor}_${mode.customer ? "고객사배포" : "수정용"}_${activeDate}.xlsx`.replace(/[\\/:*?"<>|]/g, "") : undefined;
       if (mode && !outRows.length) throw new Error("이 공급사 발주가 없어요.");
-      const rep = await pv.download(outRows, activeDate, customTpl, activeName, { dnInfo: emInfo, packOverride, sheetRank, productRank, formMap, centerOrder: pv.centerOrderKey ? centerOrderCfg : null, productFormMap, verify: mode ? null : verifyFn, hideRegionRows, fillRegionRows, regionCodeOf: (l) => String(l).trim(), dangchakSheets, customerCopy: !!(mode && mode.customer), fileName });
+      const rep = await pv.download(outRows, activeDate, customTpl, activeName, { dnInfo: freshInfo, packOverride, sheetRank, productRank, formMap, centerOrder: pv.centerOrderKey ? centerOrderCfg : null, productFormMap, verify: mode ? null : verifyFn, hideRegionRows, fillRegionRows, regionCodeOf: (l) => String(l).trim(), dangchakSheets, customerCopy: !!(mode && mode.customer), fileName });
       if (mode) {
         logUi(mode.customer ? "download_customer_picking" : "download_edit_picking", `${pv.label} ${mode.vendor} ${activeDate}`, { channel: pv.brand, date: activeDate, vendor: mode.vendor });
         return;
       }
       if (rep.held) setVerify((v) => (v ? { ...v, held: rep.held } : v));
+      if (rep) rep.packSrc = packSrc; // 결과 창에서 새 시트 입수가 어디서 왔는지 보여줌
       setReport(rep);
     } catch (e) {
       setErr(`피킹지를 만들지 못했어요: ${e.message}`);
@@ -18444,7 +18540,7 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
           ) : (
             report &&
             (report.added.length > 0 || report.unknown.length > 0 || report.missingRegions.length > 0) && (
-              <EmartPickReportModal report={report} tplInfo={tplInfo} authToken={authToken} aliasKey={pv.aliasKey} onClose={() => setReport(null)} />
+              <EmartPickReportModal report={report} tplInfo={tplInfo} authToken={authToken} aliasKey={pv.aliasKey} label={pv.label} onClose={() => setReport(null)} />
             )
           )}
           {verify && <PickVerifyBanner result={verify.result} onOpen={() => setVerifyOpen(true)} />}
