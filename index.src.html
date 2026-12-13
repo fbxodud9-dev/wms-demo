@@ -11165,10 +11165,10 @@ function displayNameAmong(names, dnFn = displayNameOf) {
 function makeDisplayNameFn(info) {
   if (!info) return displayNameOf;
   const byCode = {};
-  Object.values(info).forEach((e) => e && e.sku && !byCode[String(e.sku).trim()] && (byCode[String(e.sku).trim()] = e));
+  Object.entries(info).forEach(([k, e]) => !isPiCodeKey(k) && e && e.sku && !byCode[String(e.sku).trim()] && (byCode[String(e.sku).trim()] = e));
   return (name, code) => {
     const t = String(name == null ? "" : name).replace(/\s*\n\s*/g, "").trim();
-    const o = info[t] || (code && byCode[String(code).trim()]) || null;
+    const o = (code && String(code).trim() !== t && info[piCodeKey(t, code)]) || info[t] || (code && byCode[String(code).trim()]) || null;
     const d = o && String(o.displayName || "").trim();
     return d || name;
   };
@@ -11406,6 +11406,8 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
   tpl.lastSheetOfPivot = {};
   tpl.products.forEach((p) => (tpl.lastSheetOfPivot[p.pivot] = p.sheet));
   const report = { matched: [], added: [], unknown: [], missingRegions: [], addedCenterRows: addCenterReport };
+  // 입수 덮어쓰기: "상품명|상품코드"로 정한 값(이름이 같은 다른 상품용, 2026-12-13) > 상품명으로 정한 값
+  const packOvOf = (item) => (opts.packOverride && ((item.code && opts.packOverride.get(item.name + "|" + item.code)) || opts.packOverride.get(item.name))) || 0;
 
   // 상품별 집계
   let agg = new Map(); // 상품(템플릿 시트 또는 상품명) -> { name, vendor, box, code, prod, qty: {센터: n} }
@@ -11629,7 +11631,7 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
         tmp.cells.forEach((c, ref) => !c.f && typeof c.v === "string" && c.v.trim() === srcProd.sheetTitle && setCellXml(tmp, ref, newTitleOf()));
       }
       setCellXml(tmp, numToCol(srcProd.col || 3) + "3", showName);
-      const boxQ = (opts.packOverride && opts.packOverride.get(item.name)) || ((item.formSrc || item.formSheet) && !(item.box > 1) && item.formOwnPack) || item.box;
+      const boxQ = packOvOf(item) || ((item.formSrc || item.formSheet) && !(item.box > 1) && item.formOwnPack) || item.box;
       if (boxQ > 1 || ((item.formSrc || item.formSheet) && boxQ >= 1)) {
         const b = Array.from(sheet.doc.getElementsByTagName("c")).find((c) => c.getAttribute("r") === "B4" && !c.getElementsByTagName("f")[0]);
         if (b) setCellXml(tmp, "B4", boxQ);
@@ -11662,7 +11664,7 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
     };
     mutate.pivot = pivot;
     await cloneEmartSheet(tpl, srcProd.sheet, newName, mutate);
-    const boxQ0 = (opts.packOverride && opts.packOverride.get(item.name)) || ((item.formSrc || item.formSheet) && !(item.box > 1) && item.formOwnPack) || item.box;
+    const boxQ0 = packOvOf(item) || ((item.formSrc || item.formSheet) && !(item.box > 1) && item.formOwnPack) || item.box;
     const np = { sheet: newName, pivot, k, col: srcProd.col, title: item.name, keys: [emartNorm(item.name)], regions: srcProd.regions, regionRows: (srcProd.regionRows || []).map(({ blank, ...r }) => r), srcBlank: (srcProd.regionRows || []).filter((r) => r.blank).map((r) => String(r.label).trim()), // 복사해 온 시트의 원본 0처리(빈 칸)는 물려받지 않음 (아래에서 수식으로 채움)
       pack: boxQ0 > 1 || ((item.formSrc || item.formSheet) && boxQ0 >= 1) ? boxQ0 : 0, sheetTitle: pvRe || item.formSheet ? newTitleOf() : srcProd.sheetTitle, isNew: true };
     // 폼 변경 상품: 원래 시트 이름이 남아 있어서 "(00827)"이 붙었으면, 원래 시트가 빠진 뒤 원래 이름으로 되돌림
@@ -11909,7 +11911,7 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
   // 상품 정보 관리(이마트)에서 바꾼 입수를 템플릿 상품 시트의 입수 칸에 넣기 (센터 줄의 B/C 숫자 칸)
   if (opts.packOverride && opts.packOverride.size) {
     links.forEach(({ prod, item }) => {
-      const np = opts.packOverride.get(item.name);
+      const np = packOvOf(item);
       if (!np || prod.isNew || !prod.pack || np === prod.pack) return;
       const s = tpl.sheets.find((x) => x.name === prod.sheet);
       if (!s) return;
@@ -13925,6 +13927,14 @@ function emartInvoicePlan(inv, rows, settings) {
   };
   const vendorPivot = {};
   const unknownRows = [];
+  // 원본 명세서에 없는 상품: 같은 공급사·같은 이름인데 상품코드가 다르면 다른 상품으로 따로 열 (2026-12-13, 피킹지와 같게)
+  const codesOfVN = new Map();
+  rows.forEach((r) => {
+    const c = String(r.code || "").trim();
+    if (!c || c === r.name) return;
+    const k = String(r.vendor || "") + "\u0001" + r.name;
+    (codesOfVN.get(k) || codesOfVN.set(k, new Set()).get(k)).add(c);
+  });
   rows.forEach((r) => {
     const hit = matchEmartInvoiceProduct(inv, r.name);
     if (!hit) return unknownRows.push(r);
@@ -13966,11 +13976,15 @@ function emartInvoicePlan(inv, rows, settings) {
       if (!newSup.has(nkey)) newSup.set(nkey, { supplier: nkey, items: new Map() });
       bucket = newSup.get(nkey).items;
     }
-    const it = bucket.get(r.name) || { name: r.name, vendor: vk, box: r.box || 0, qty: {}, total: 0 };
+    const rc = String(r.code || "").trim();
+    const multi = !!rc && rc !== r.name && (codesOfVN.get(String(r.vendor || "") + "\u0001" + r.name) || new Set()).size > 1;
+    const bk = multi ? r.name + "|" + rc : r.name;
+    const it = bucket.get(bk) || (multi ? { name: r.name, code: rc, multi: true, vendor: vk, box: r.box || 0, qty: {}, total: 0 } : { name: r.name, vendor: vk, box: r.box || 0, qty: {}, total: 0 });
+    if (!multi && !it.code && rc && rc !== r.name) it.code = rc; // 상품코드가 하나뿐인 상품: 상품코드별 입수를 찾을 때만 씀
     it.qty[r.center] = (it.qty[r.center] || 0) + r.qty;
     it.total += r.qty;
     if (!it.box && r.box) it.box = r.box;
-    bucket.set(r.name, it);
+    bucket.set(bk, it);
   });
   // 기존 블록에 새 상품 열(k) 붙이기
   addedBy.forEach((items, pivotName) => {
@@ -14410,9 +14424,14 @@ async function buildEmartInvoiceWorkbook(templateBuffer, orderRows, date, settin
   const invBoxByName = new Map();
   (orderRows || []).forEach((r) => Number(r.box) > 1 && !invBoxByName.has(emartNorm(r.name)) && invBoxByName.set(emartNorm(r.name), Number(r.box)));
   let invPackByBase = null;
-  const invPackFallback = (name) => {
+  const invPackFallback = (name, code) => {
     if (!name) return 0;
     const chInfo = lay.infoMap || (lay.infoKey && SETTING_CACHE[lay.infoKey]) || {};
+    // 이름이 같은 다른 상품: 상품코드별로 정한 입수 먼저 (2026-12-13)
+    if (code) {
+      const cc = chInfo[piCodeKey(String(name).replace(/\s*\n\s*/g, "").trim(), code)];
+      if (cc && Number(cc.packQty) > 0) return Number(cc.packQty);
+    }
     const ci = chInfo[name] || chInfo[String(name).replace(/\s*\n\s*/g, "").trim()];
     if (ci && Number(ci.packQty) > 0) return Number(ci.packQty);
     const ov = packQtyOverrideOf(name);
@@ -14603,7 +14622,9 @@ async function buildEmartInvoiceWorkbook(templateBuffer, orderRows, date, settin
       const h0 = h && typeof h.v === "string" && h.v.trim() ? h.v.trim() : prod.name;
       return { k: prod.k, header: displayNameAmong([h0, prod.name], invDN) || h0, qty: x.byK[prod.k] || {} }; // 상품마스터 표시 상품명
     });
-    x.added.forEach((a) => cols.push({ k: a.k, header: displayNameAmong([a.name], invDN) || a.name, qty: a.qty }));
+    // 이름이 같은 다른 상품(상품코드가 다름)은 이름 뒤에 상품코드 끝자리 (피킹지 시트 이름과 같은 방식)
+    const sfx = (a) => (a.multi && a.code ? `(${String(a.code).slice(-5)})` : "");
+    x.added.forEach((a) => cols.push({ k: a.k, header: (displayNameAmong([a.name], invDN) || a.name) + sfx(a), qty: a.qty }));
     const RO = inv.regionOrder || EMART_STD_REGIONS;
     const regs = [...RO, ...Object.keys(x.centerQty).filter((c) => !RO.includes(c))];
     rewritePivot(pv, date, cols, regs, Math.max(1, ...cols.map((c) => c.k)));
@@ -14738,8 +14759,9 @@ async function buildEmartInvoiceWorkbook(templateBuffer, orderRows, date, settin
         if (!sh.caps && !isLookup(caps) && isLookup(capsEarly)) caps = { ...capsEarly, totalRow: caps ? caps.totalRow : capsEarly.totalRow, mirror: caps ? caps.mirror : capsEarly.mirror };
         const prods = x.added.map((a) => {
           const o = ps[a.name] || {};
-          const pack = Number(o.packQty) > 0 ? Number(o.packQty) : invPackFallback(a.name) || a.box || 0;
-          return { name: o.displayName || displayNameAmong([a.name], invDN) || a.name, k: a.k, pack, raw: a, o };
+          const sfx = a.multi && a.code ? `(${String(a.code).slice(-5)})` : "";
+          const pack = (sfx && invPackFallback(a.name, a.code)) || (Number(o.packQty) > 0 ? Number(o.packQty) : invPackFallback(a.name, a.code) || a.box || 0);
+          return { name: (o.displayName || displayNameAmong([a.name], invDN) || a.name) + sfx, k: a.k, pack, raw: a, o };
         });
         const expiryOf = (pr) => {
           const ov = pr.o.expiryDays;
@@ -15164,6 +15186,24 @@ const GS_FROZEN_INV_CFG = {
 // 새 상품(원본 시트 없음)은 설정이 상품명으로 묶여서, 이름이 같은 다른 공급사 상품(화산농협·농협김제 꿀고구마)이 같이 따라감.
 //  당착·지역 빼기는 같이 따라가도 되지만 0처리는 상품마다 따로 (2026-12-11): products["new:이름"].zeroBy[상품코드] = [센터]
 //  - zeroBy에 이 상품코드가 있으면 그것만, 없으면 예전 방식(zero, 이름 공통)
+// 상품 정보 상품코드별 항목 (2026-12-13): 이름이 같은 다른 상품(공급사·상품코드가 다름)을 따로 관리
+//  - 저장: 같은 이름에 상품코드가 다른 상품이 있을 때만 "이름⟦상품코드⟧" 키로 따로 저장 (그 외에는 예전처럼 이름 키)
+//  - 읽기: 상품코드 항목이 있으면 그것, 없으면 이름 항목 → 코드 항목이 하나도 없는 지금 데이터는 결과가 예전과 똑같음
+// 상품코드별로 따로 저장할 수 있는 채널: 피킹지·거래명세서가 상품코드별로 나뉘는 채널만 (2026-12-13)
+const PI_CODEKEY_BRANDS = ["SEVEN", "SEVENFROZEN", "EMART", "BGF", "BGFFROZEN"];
+const piCodeKey = (name, code) => `${String(name || "").trim()}⟦${String(code || "").trim()}⟧`;
+const isPiCodeKey = (k) => /⟦[^⟧]*⟧$/.test(String(k || ""));
+const piNameOfKey = (k) => String(k || "").replace(/⟦[^⟧]*⟧$/, "");
+function piLookup(map, name, code) {
+  if (!map) return null;
+  const n = String(name || "").replace(/\s*\n\s*/g, "").trim();
+  const c = String(code == null ? "" : code).trim();
+  if (c && c !== n) {
+    const e = map[piCodeKey(n, c)];
+    if (e) return e;
+  }
+  return map[n] || null;
+}
 const tplZeroIdOf = (code, name) => {
   const k = String(code || "").trim();
   return k && k !== String(name || "").trim() ? k : "";
@@ -17792,7 +17832,7 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
   // → 상품명으로 못 찾으면 상품코드로 찾음 (저장할 때 넣은 코드 + 최근 발주에서 그 상품명에 붙어 있던 코드)
   const emInfoByCode = useMemo(() => {
     const m = {};
-    Object.values(emInfo).forEach((e) => e && e.sku && !m[e.sku] && (m[String(e.sku).trim()] = e));
+    Object.entries(emInfo).forEach(([k, e]) => !isPiCodeKey(k) && e && e.sku && !m[e.sku] && (m[String(e.sku).trim()] = e)); // 상품코드별 항목은 빼고 (예전과 같게)
     emartOrders.forEach((o) =>
       o.lines.forEach((l) => {
         const e = emInfo[String(l.name || "").trim()];
@@ -17802,10 +17842,15 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
     );
     return m;
   }, [emInfo, emartOrders]);
-  const infoOf = (name, tp, code) => emInfo[name] || (code && emInfoByCode[String(code).trim()]) || (tp ? emInfo[String(tp.title || "").replace(/\s*\n\s*/g, "").trim()] : null) || null;
+  // 상품코드별 항목(이름⟦코드⟧)이 있으면 그것 먼저 (2026-12-13), 없으면 예전 순서 그대로
+  const infoOf = (name, tp, code) =>
+    (code && String(code).trim() !== String(name || "").trim() && emInfo[piCodeKey(name, code)]) || infoOfName(name, tp, code);
+  // 이름으로 묶은 상품(여러 상품코드가 섞일 수 있음)용: 상품코드별 항목은 안 봄 - 예전 순서 그대로. 상품코드별 입수는 codePacks로 따로 들어감
+  const infoOfName = (name, tp, code) =>
+    emInfo[name] || (code && emInfoByCode[String(code).trim()]) || (tp ? emInfo[String(tp.title || "").replace(/\s*\n\s*/g, "").trim()] : null) || null;
   // 화면에 보일 상품명: 상품 정보 관리(이 채널)에서 바꾼 표시 상품명 > 발주 상품명 (2026-11-08)
   const emShowName = (p) => {
-    const ov = p ? infoOf(p.name, p.tpl || (tplInfo ? matchEmartProduct(tplInfo, p.name, p.code) : null), p.code) : null;
+    const ov = p ? infoOfName(p.name, p.tpl || (tplInfo ? matchEmartProduct(tplInfo, p.name, p.code) : null), p.code) : null;
     return (ov && String(ov.displayName || "").trim()) || (p && p.name) || "";
   };
   const allRows = useMemo(() => emartRowsFromOrders(emartOrders.filter((o) => o.createdAt === activeDate && pv.rowFilter(o))), [emartOrders, activeDate]);
@@ -17865,9 +17910,11 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
   const products = useMemo(() => {
     const m = new Map();
     rows.forEach((r) => {
-      const p = m.get(r.name) || { name: r.name, code: r.code, vendor: pv.supKey(r.vendor), box: r.box, qty: {}, total: 0 };
+      const p = m.get(r.name) || { name: r.name, code: r.code, vendor: pv.supKey(r.vendor), box: r.box, qty: {}, total: 0, byCodeQty: {} };
       p.qty[r.center] = (p.qty[r.center] || 0) + r.qty;
       p.total += r.qty;
+      const rc = String(r.code || "").trim();
+      if (rc) p.byCodeQty[rc] = (p.byCodeQty[rc] || 0) + r.qty;
       m.set(r.name, p);
     });
     const list = Array.from(m.values());
@@ -17875,10 +17922,15 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
       const order = new Map(tplInfo.sheets.map((s, i) => [s.name, i]));
       list.forEach((p) => {
         p.tpl = matchEmartProduct(tplInfo, p.name, p.code);
-        const ov = infoOf(p.name, p.tpl, p.code);
+        const ov = infoOfName(p.name, p.tpl, p.code);
         p.packOverride = ov && Number(ov.packQty) > 0 ? Number(ov.packQty) : 0;
         // 입수: 상품 정보 관리에서 바꾼 값 > 발주파일 입수(2 이상일 때) > 피킹지 원본 템플릿 입수
         p.pack = p.packOverride || (Number(p.box) > 1 ? Number(p.box) : 0) || (p.tpl && p.tpl.pack) || 0;
+        p.namePack = p.pack; // 이름 기준 입수 (피킹지 파일의 이름 단위 입수는 이것만)
+        // 화면 표시: 상품코드별 입수가 있으면 수량이 제일 많은 상품코드 것 (파일은 상품코드별로 따로 들어감)
+        const dom = Object.entries(p.byCodeQty).sort((a, b) => b[1] - a[1])[0];
+        const ce = dom && dom[0] !== p.name ? emInfo[piCodeKey(p.name, dom[0])] : null;
+        if (ce && Number(ce.packQty) > 0) p.pack = Number(ce.packQty);
         p.sort = p.tpl ? order.get(p.tpl.sheet) : 100000;
       });
       list.sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, "ko"));
@@ -17886,8 +17938,40 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
     // 순서 설정(이마트)이 있으면 그 순서로
     return applyBrandOrder(list, orderCfg, (p) => p.vendor, (p) => p.name);
   }, [rows, tplInfo, orderCfg, emInfo, aliasCfg]); // eslint-disable-line
-  // 입수 없는 신제품: 원본 피킹지에 없고(새 상품) 상품 정보 관리·발주파일 입수도 없음 (2026-12-13)
-  const noPackItems = useMemo(() => (tplInfo ? products.filter((p) => !p.tpl && !(p.pack > 0)).map((p) => ({ name: p.name, code: p.code, sup: p.vendor, qty: p.total })) : []), [products, tplInfo]);
+  // 상품코드별 입수 (이름이 같은 다른 상품, 2026-12-13): "이름|코드" → 입수. 상품코드별 항목(이름⟦코드⟧)에 입수를 넣은 것만
+  const codePacks = useMemo(() => {
+    const m = new Map();
+    rows.forEach((r) => {
+      const c = String(r.code || "").trim();
+      if (!c || c === r.name) return;
+      const e = emInfo[piCodeKey(r.name, c)];
+      if (e && Number(e.packQty) > 0) m.set(r.name + "|" + c, Number(e.packQty));
+    });
+    return m;
+  }, [rows, emInfo]);
+  // 입수 없는 신제품: 원본 피킹지에 없고(새 상품) 상품 정보 관리·발주파일 입수도 없음 (2026-12-13) - 상품코드별로 봄
+  const noPackItems = useMemo(() => {
+    if (!tplInfo) return [];
+    const byKey = new Map();
+    rows.forEach((r) => {
+      const c = String(r.code || "").trim();
+      const k = r.name + "|" + c;
+      const x = byKey.get(k) || { name: r.name, code: c, sup: pv.supKey(r.vendor), qty: 0, box: 0 };
+      x.qty += r.qty;
+      if (Number(r.box) > 1) x.box = Number(r.box);
+      byKey.set(k, x);
+    });
+    const codesOf = new Map();
+    byKey.forEach((x) => codesOf.set(x.name, (codesOf.get(x.name) || 0) + 1));
+    const out = [];
+    byKey.forEach((x) => {
+      if (matchEmartProduct(tplInfo, x.name, x.code)) return;
+      const ov = infoOf(x.name, null, x.code);
+      if ((ov && Number(ov.packQty) > 0) || x.box > 1) return;
+      out.push({ name: x.name, code: x.code, sup: x.sup, qty: x.qty, multi: codesOf.get(x.name) > 1 });
+    });
+    return out;
+  }, [rows, tplInfo, emInfo]); // eslint-disable-line
   // 이름으로 연결된 상품의 상품코드를 기억 → 다음에 상품명 표기가 달라도 코드로 같은 시트에 들어감
   useEffect(() => {
     if (!authToken || !tplInfo || aliasCfg === undefined) return;
@@ -17940,14 +18024,16 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
       const names = new Set((mode && mode.vendor ? products.filter((p) => p.vendor === mode.vendor) : filterOn ? filtered : products).map((p) => p.name));
       // 입수 없는 신제품을 처리(입수 저장 또는 무시하기) 안 했으면 경고창을 다시 띄우고 멈춤 (2026-12-13)
       {
-        const pend = noPackItems.filter((x) => names.has(x.name) && !(noPackAck && noPackAck.names && noPackAck.names[x.name]));
+        const pend = noPackItems.filter((x) => names.has(x.name) && !(noPackAck && noPackAck.names && noPackAck.names[x.multi && x.code ? `${x.name}|${x.code}` : x.name]));
         if (pend.length) {
           setNoPackNudge((n) => n + 1);
           throw new Error(`입수를 모르는 신제품 ${pend.length}개가 있어요 (${pend.map((x) => x.name).slice(0, 3).join(", ")}${pend.length > 3 ? " 등" : ""}). 경고창에서 입수를 넣거나 [무시하기]를 눌러주세요.`);
         }
       }
       // 템플릿 입수와 다른 입수(상품 정보 관리 값 또는 발주파일 입수)는 엑셀 시트 입수 칸에도 넣는다
-      const packOverride = new Map(products.filter((p) => p.pack > 0 && (!p.tpl || p.pack !== p.tpl.pack)).map((p) => [p.name, p.pack]));
+      const packOverride = new Map(products.filter((p) => p.namePack > 0 && (!p.tpl || p.namePack !== p.tpl.pack)).map((p) => [p.name, p.namePack]));
+      // 이름이 같은 다른 상품(상품코드가 다름)의 입수: 상품코드별로 정한 값만 따로 (2026-12-13)
+      codePacks.forEach((pk, k) => packOverride.set(k, pk));
       // 순서 설정이 있으면 엑셀 시트 순서도 그대로 (공급사 피벗 -> 그 공급사 상품 시트들)
       let sheetRank = null;
       if (orderCfg && (orderCfg.suppliers || orderCfg.products)) {
@@ -19647,21 +19733,23 @@ function NoPackAlert({ channel, label, authToken, items, infoKey, nudge, onSaved
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
   useEffect(() => setSnoozed(false), [nudge]);
-  const found = useMemo(() => (items || []).filter((x) => !(ack && ack.names && ack.names[x.name])), [items, ack]);
+  const idOf = (x) => (x.multi && x.code ? `${x.name}|${x.code}` : x.name); // 이름이 같은 다른 상품은 상품코드별로
+  const found = useMemo(() => (items || []).filter((x) => !(ack && ack.names && ack.names[idOf(x)])), [items, ack]); // eslint-disable-line
   if (!found.length || snoozed) return null;
   const canSave = canDo("settings");
   const save = async (x) => {
-    const n = Number(vals[x.name]);
+    const n = Number(vals[idOf(x)]);
     if (!(n >= 1 && n <= 9999 && Number.isInteger(n))) return setMsg(`${x.name}: 입수를 1 이상 숫자로 넣어주세요.`);
-    setBusy(x.name);
+    setBusy(idOf(x));
     setMsg("");
     try {
       const r = await updateSetting(infoKey, authToken, (v) => {
         const out = { ...(v || {}) };
-        const e = { ...(out[x.name] || {}) };
+        const k = x.multi && x.code ? piCodeKey(x.name, x.code) : x.name; // 이름이 같은 다른 상품이면 상품코드별 항목에
+        const e = { ...(out[k] || (k !== x.name && out[x.name] ? (({ sku, ...rest }) => rest)(out[x.name]) : {})) };
         e.packQty = n;
-        if (x.code && x.code !== x.name && !e.sku) e.sku = x.code;
-        out[x.name] = e;
+        if (x.code && x.code !== x.name && (!e.sku || k !== x.name)) e.sku = x.code;
+        out[k] = e;
         return out;
       });
       if (!r.ok) throw new Error(r.error || "저장 실패");
@@ -19679,7 +19767,7 @@ function NoPackAlert({ channel, label, authToken, items, infoKey, nudge, onSaved
     try {
       await updateSetting(ackKey, authToken, (v) => {
         const names = { ...((v && v.names) || {}) };
-        found.forEach((x) => (names[x.name] = localDateStr()));
+        found.forEach((x) => (names[idOf(x)] = localDateStr()));
         return { ...(v || {}), names };
       });
       logUi("nopack_ignore", label, { items: found.slice(0, 30).map((x) => `${x.name} (${x.code || "-"}) ${x.qty}개`) });
@@ -19709,7 +19797,7 @@ function NoPackAlert({ channel, label, authToken, items, infoKey, nudge, onSaved
         </div>
         <div style={{ overflow: "auto", flex: 1, padding: "6px 24px 14px" }}>
           {found.map((x) => (
-            <div key={x.name} style={{ display: "grid", gridTemplateColumns: "1fr 90px 110px 74px", gap: 10, alignItems: "center", padding: "10px 0", borderBottom: `1px solid ${T.border}`, fontSize: 13.5 }}>
+            <div key={idOf(x)} style={{ display: "grid", gridTemplateColumns: "1fr 90px 110px 74px", gap: 10, alignItems: "center", padding: "10px 0", borderBottom: `1px solid ${T.border}`, fontSize: 13.5 }}>
               <span>
                 <b>{x.name}</b>
                 <div style={{ fontSize: 11.5, color: T.inkSoft }}>
@@ -19717,9 +19805,9 @@ function NoPackAlert({ channel, label, authToken, items, infoKey, nudge, onSaved
                 </div>
               </span>
               <span style={{ textAlign: "right", fontWeight: 800, fontFamily: "'JetBrains Mono', monospace" }}>{Number(x.qty || 0).toLocaleString()}개</span>
-              <input type="number" min={1} placeholder="입수" disabled={!canSave || !!busy} value={vals[x.name] || ""} onChange={(e) => setVals({ ...vals, [x.name]: e.target.value })} onKeyDown={(e) => e.key === "Enter" && save(x)} style={{ ...inputStyle, width: "100%", textAlign: "center", fontWeight: 700 }} />
+              <input type="number" min={1} placeholder="입수" disabled={!canSave || !!busy} value={vals[idOf(x)] || ""} onChange={(e) => setVals({ ...vals, [idOf(x)]: e.target.value })} onKeyDown={(e) => e.key === "Enter" && save(x)} style={{ ...inputStyle, width: "100%", textAlign: "center", fontWeight: 700 }} />
               <button disabled={!canSave || !!busy} onClick={() => save(x)} style={{ ...smallBtnStyle, fontWeight: 800, color: "#fff", background: canSave ? T.teal : T.inkSoft, borderColor: "transparent", opacity: busy ? 0.6 : 1 }}>
-                {busy === x.name ? "저장 중" : "저장"}
+                {busy === idOf(x) ? "저장 중" : "저장"}
               </button>
             </div>
           ))}
@@ -21806,7 +21894,7 @@ function BrandProductInfoView({ brand, label, rows: allRowsIn, authToken, loadin
   // 브랜드 설정에서 다른 브랜드로 정한 상품은 이 브랜드 화면·피킹지에서 뺌
   //  - 이 브랜드 발주파일 상품: 이 브랜드 상품 정보(info[name].brand)
   //  - GS 발주파일에서 넘어온 상품(fromGs): GS 브랜드 설정(productBrandOf)
-  const brandOfRow = (r) => (r.fromGs ? productBrandOf(r.name) : (info[r.name] && info[r.name].brand) || brand);
+  const brandOfRow = (r) => (r.fromGs ? productBrandOf(r.name) : (piLookup(info, r.name, r.sku) && piLookup(info, r.name, r.sku).brand) || brand);
   const rows = allRowsIn.filter((r) => brandOfRow(r) === brand);
   const otherCount = allRowsIn.length - rows.length;
   const [q, setQ] = useState("");
@@ -21848,7 +21936,7 @@ function BrandProductInfoView({ brand, label, rows: allRowsIn, authToken, loadin
   };
   const list = rows
     .map((r) => {
-      const ov = info[r.name] || null;
+      const ov = piLookup(info, r.name, r.sku);
       return { ...r, ov, pack: (ov && ov.packQty) || r.basePack, expiry: ov && ov.expiryDays != null ? ov.expiryDays : null, displayName: (ov && ov.displayName) || r.name, paused: !!(ov && ov.paused), deleted: !!(ov && ov.discontinued) || !!r.exMaster, changed: !!ov && ["packQty", "expiryDays", "displayName"].some((k) => ov[k] != null && ov[k] !== "") };
     })
     // 최근 발주가 있는 상품 먼저(최신 날짜순), 그다음 공급사·상품명 순
@@ -21862,20 +21950,38 @@ function BrandProductInfoView({ brand, label, rows: allRowsIn, authToken, loadin
     return true;
   });
   const shown = filtered.slice(0, 400);
-  async function setEntry(name, fn, done) {
+  // 이 줄(상품)을 저장할 키: 같은 이름에 상품코드가 다른 상품이 같이 있으면 상품코드별 키로 따로 (2026-12-13)
+  const piKeyForRow = (v, r) => {
+    const n = r.name;
+    const c = String(r.sku || "").trim();
+    if (!c || c === n) return n;
+    if (!PI_CODEKEY_BRANDS.includes(brand)) return n; // 피킹지를 이름으로 합치는 채널(GS냉동·이마트냉동·GS슈퍼)은 예전처럼 이름으로
+    const ck = piCodeKey(n, c);
+    if (v[ck]) return ck;
+    const collide = list.some((x) => x.name === n && String(x.sku || "").trim() && String(x.sku).trim() !== c);
+    if (!collide) return n;
+    const e = v[n];
+    if (e && e.sku && String(e.sku).trim() === c) return n; // 이름 항목이 원래 이 상품 것
+    return ck; // 이름 항목이 다른 상품 것이거나 공통 → 이 상품은 따로 (처음엔 지금 보이는 값 그대로 복사해서 시작)
+  };
+  async function setEntry(rowOrName, fn, done) {
+    const row = typeof rowOrName === "string" ? list.find((x) => x.name === rowOrName) || { name: rowOrName, sku: "" } : rowOrName;
+    const name = row.name;
     setBusy(name);
     setMsg("");
-    const rowSku = (list.find((x) => x.name === name) || {}).sku || "";
+    const rowSku = row.sku || "";
     const r = await updateSetting(key, authToken, (v) => {
-      const e = fn({ ...(v[name] || {}) });
+      const k = piKeyForRow(v, row);
+      const start = v[k] || (k !== name && v[name] ? (({ sku, ...rest }) => rest)(v[name]) : {});
+      const e = fn({ ...start });
       // 상품코드도 같이 저장 → 나중에 발주파일 상품명 표기가 바뀌어도 코드로 같은 상품 정보(입수 등)를 찾음
-      if (e && rowSku && Object.keys(e).some((k) => k !== "sku")) e.sku = rowSku;
-      if (e && Object.keys(e).some((k) => k !== "sku")) v[name] = e;
-      else delete v[name];
+      if (e && rowSku && Object.keys(e).some((x) => x !== "sku")) e.sku = rowSku;
+      if (e && Object.keys(e).some((x) => x !== "sku")) v[k] = e;
+      else delete v[k];
       return v;
     });
     setBusy(null);
-    setMsg(r.ok ? done : `서버에 저장하지 못해 이 브라우저에만 임시 저장했어요 (${r.error})`);
+    setMsg(r.ok ? done : `저장하지 못했어요 (${r.error})`);
   }
   const btn = { ...smallBtnStyle, padding: "6px 10px", display: "inline-flex", alignItems: "center", gap: 4 };
   // 공급사 전체 삭제·복구 (2026-10-28)
@@ -21887,13 +21993,15 @@ function BrandProductInfoView({ brand, label, rows: allRowsIn, authToken, loadin
     if (!del && !window.confirm(`[${supplier}] 삭제된 상품 ${names.length}개를 모두 복구할까요?`)) return;
     setBusy("__sup");
     setMsg("");
-    const skuOf = new Map(list.map((x) => [x.name, x.sku || ""]));
     const r = await updateSetting(key, authToken, (v) => {
-      names.forEach((name) => {
-        const e = (del ? supDeleteEntry(supplier) : supRestoreEntry)({ ...(v[name] || {}) });
-        if (skuOf.get(name) && Object.keys(e).some((k) => k !== "sku")) e.sku = skuOf.get(name);
-        if (Object.keys(e).some((k) => k !== "sku")) v[name] = e;
-        else delete v[name];
+      supTargets.forEach((row) => {
+        const name = row.name;
+        const k = piKeyForRow(v, row);
+        const start = v[k] || (k !== name && v[name] ? (({ sku, ...rest }) => rest)(v[name]) : {});
+        const e = (del ? supDeleteEntry(supplier) : supRestoreEntry)({ ...start });
+        if (row.sku && Object.keys(e).some((x) => x !== "sku")) e.sku = row.sku;
+        if (Object.keys(e).some((x) => x !== "sku")) v[k] = e;
+        else delete v[k];
       });
       return v;
     });
@@ -22000,7 +22108,7 @@ function BrandProductInfoView({ brand, label, rows: allRowsIn, authToken, loadin
                         상품마스터에서 삭제됨 (상품마스터에서 복구)
                       </span>
                     ) : r.deleted ? (
-                      <button disabled={busy === r.name} onClick={() => setEntry(r.name, (e) => (closeInactiveRange(e), delete e.discontinued, e), `"${r.displayName}" 복구했어요.`)} style={{ ...btn, color: T.teal, borderColor: T.teal + "66" }}>
+                      <button disabled={busy === r.name} onClick={() => setEntry(r, (e) => (closeInactiveRange(e), delete e.discontinued, e), `"${r.displayName}" 복구했어요.`)} style={{ ...btn, color: T.teal, borderColor: T.teal + "66" }}>
                         복구
                       </button>
                     ) : (
@@ -22015,14 +22123,14 @@ function BrandProductInfoView({ brand, label, rows: allRowsIn, authToken, loadin
                         )}
                         <button
                           disabled={busy === r.name}
-                          onClick={() => setEntry(r.name, (e) => (e.paused ? (delete e.paused, !e.discontinued && closeInactiveRange(e)) : ((e.paused = true), openInactiveRange(e)), e), r.paused ? `"${r.displayName}" 다시 나가요.` : `"${r.displayName}" 일시중지했어요.`)}
+                          onClick={() => setEntry(r, (e) => (e.paused ? (delete e.paused, !e.discontinued && closeInactiveRange(e)) : ((e.paused = true), openInactiveRange(e)), e), r.paused ? `"${r.displayName}" 다시 나가요.` : `"${r.displayName}" 일시중지했어요.`)}
                           style={{ ...btn, ...(r.paused ? { background: T.teal, color: "#fff", borderColor: T.teal } : { color: T.amberDeep, borderColor: T.amber + "99" }) }}
                         >
                           {r.paused ? "재개" : "일시중지"}
                         </button>
                         <button
                           disabled={busy === r.name}
-                          onClick={() => window.confirm(`"${r.displayName}" 상품을 삭제(단종)할까요?\n피킹지에 더 이상 나오지 않아요. "삭제된 상품"에서 복구할 수 있어요.`) && setEntry(r.name, (e) => (openInactiveRange(e, true), delete e.paused, (e.discontinued = true), e), `"${r.displayName}" 삭제했어요.`)}
+                          onClick={() => window.confirm(`"${r.displayName}" 상품을 삭제(단종)할까요?\n피킹지에 더 이상 나오지 않아요. "삭제된 상품"에서 복구할 수 있어요.`) && setEntry(r, (e) => (openInactiveRange(e, true), delete e.paused, (e.discontinued = true), e), `"${r.displayName}" 삭제했어요.`)}
                           style={{ ...btn, color: T.danger, borderColor: T.danger + "55" }}
                         >
                           <Trash2 size={13} /> 삭제
@@ -22048,7 +22156,7 @@ function BrandProductInfoView({ brand, label, rows: allRowsIn, authToken, loadin
           onClose={() => setEditing(null)}
           onSave={async (vals) => {
             await setEntry(
-              editing.name,
+              editing,
               (e) => {
                 ["displayName", "packQty", "expiryDays"].forEach((k) => (vals[k] === "" || vals[k] == null ? delete e[k] : (e[k] = vals[k])));
                 return e;
