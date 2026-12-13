@@ -2026,7 +2026,7 @@ function canDo(perm) {
 // 화면이 알아서 저장하는 설정(배운 업체코드·상품 연결·확인한 신제품)은 설정 권한 없이도 저장
 //  - 일별 집계 월별 자동 기록(daily_emart_202610 등)도 화면이 알아서 저장
 //  - 일별 집계 손 수정(daily_edits_)은 '수량·상품 수정' 권한
-const QUIET_SETTING_RE = /^(known_products_|emart_vendor_codes$|emart_product_alias$|seven_product_alias$|wms_|daily_(gsfrozen|emfrozen|emart|seven|sevenfrozen|bgf|bgffrozen|emdeli)_\d{6}$|emdeli_raw_\d{8}$|emdeli_shift_v1$|sevenfrozen_product_alias$|bgf_product_alias$|bgffrozen_product_alias$|bgf_vendor_codes$)/;
+const QUIET_SETTING_RE = /^(nopack_ack_|known_products_|emart_vendor_codes$|emart_product_alias$|seven_product_alias$|wms_|daily_(gsfrozen|emfrozen|emart|seven|sevenfrozen|bgf|bgffrozen|emdeli)_\d{6}$|emdeli_raw_\d{8}$|emdeli_shift_v1$|sevenfrozen_product_alias$|bgf_product_alias$|bgffrozen_product_alias$|bgf_vendor_codes$)/;
 const settingPermOf = (key) => (QUIET_SETTING_RE.test(key) ? null : /^daily_edits_/.test(key) ? "edit" : key === "excluded_items" ? "delete" : "settings");
 const NO_SETTINGS_PERM_MSG = "설정을 바꿀 권한이 없어요. 관리자에게 '설정 변경' 권한을 요청해주세요.";
 const noPermMsgOf = (perm) => (perm === "edit" ? "수정 권한이 없어요. 관리자에게 '수량·상품 수정' 권한을 요청해주세요." : NO_SETTINGS_PERM_MSG);
@@ -11651,13 +11651,27 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
             if (a && typeof a.v === "string" && (tpl.regionRe.test(a.v) || /합계/.test(a.v))) setCellXml(tmp, ref, boxQ);
           });
         }
+      } else {
+        // 입수를 알 수 없는 새 상품 (2026-12-13): 복사해 온 다른 상품 입수를 물려받지 않게 입수 칸을 비움 → 박스·낱개 칸도 빈칸
+        //  (상품 정보 관리에서 입수를 넣으면 다음 피킹지부터 그 숫자로 나감)
+        readSheetCells(tmp, tpl.sst);
+        tmp.cells.forEach((c, ref) => {
+          const pr = splitRef(ref);
+          if (!pr || pr.c !== 2 || c.f || pr.r < 4) return;
+          if (ref === "B4" || (srcProd.pack && Number(c.v) === Number(srcProd.pack))) {
+            const a = tmp.cells.get("A" + pr.r);
+            if (ref === "B4" || (a && typeof a.v === "string" && (tpl.regionRe.test(a.v) || /합계/.test(a.v)))) setCellXml(tmp, ref, null);
+          }
+        });
+        report.noPack = report.noPack || [];
+        report.noPack.push({ name: item.name, code: item.code || "", sheet: newName, from: srcProd.title || srcProd.sheet, fromPack: srcProd.pack || 0 });
       }
     };
     mutate.pivot = pivot;
     await cloneEmartSheet(tpl, srcProd.sheet, newName, mutate);
     const boxQ0 = (opts.packOverride && opts.packOverride.get(item.name)) || ((item.formSrc || item.formSheet) && !(item.box > 1) && item.formOwnPack) || item.box;
     const np = { sheet: newName, pivot, k, col: srcProd.col, title: item.name, keys: [emartNorm(item.name)], regions: srcProd.regions, regionRows: (srcProd.regionRows || []).map(({ blank, ...r }) => r), srcBlank: (srcProd.regionRows || []).filter((r) => r.blank).map((r) => String(r.label).trim()), // 복사해 온 시트의 원본 0처리(빈 칸)는 물려받지 않음 (아래에서 수식으로 채움)
-      pack: boxQ0 > 1 ? boxQ0 : srcProd.pack, sheetTitle: pvRe || item.formSheet ? newTitleOf() : srcProd.sheetTitle, isNew: true };
+      pack: boxQ0 > 1 || ((item.formSrc || item.formSheet) && boxQ0 >= 1) ? boxQ0 : 0, sheetTitle: pvRe || item.formSheet ? newTitleOf() : srcProd.sheetTitle, isNew: true };
     // 폼 변경 상품: 원래 시트 이름이 남아 있어서 "(00827)"이 붙었으면, 원래 시트가 빠진 뒤 원래 이름으로 되돌림
     if (item.formSrc || item.formSheet) {
       const plain = String(showName).replace(/[\\/?*[\]:]/g, " ").slice(0, 31).trim();
@@ -12054,7 +12068,8 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
           const vend = supK(item.vendor);
           setCellXml(az, "B" + S, titleOf(vend));
           setCellXml(az, "C" + (S + oHead), item.name);
-          const pack = Number(prod.pack) > 0 ? Number(prod.pack) : Number(item.box) || 1;
+          // 입수를 모르면 빈칸 (예전: 1로 넣어서 박스 = 낱개 수량이 됐음, 2026-12-13)
+          const pack = Number(prod.pack) > 0 ? Number(prod.pack) : Number(item.box) > 1 ? Number(item.box) : null;
           regOffs.forEach((o) => {
             const R = S + o;
             setCellXml(az, "B" + R, pack);
@@ -13133,6 +13148,17 @@ function GsFrozenPickingView({ frozenOrders, authToken, cfg = GS_FROZEN_PICK_CFG
     if (!tplInfo) return 0;
     return tplInfo.products.filter((p) => isBrandHidden(orderCfg, p.pivot, frozenTitleOf(p))).length;
   }, [tplInfo, orderCfg]);
+  // 새 상품 입수 (2026-12-13): 상품 정보 관리 입수 > 발주파일 입수. 둘 다 없으면 경고창 + 피킹지 입수 빈칸
+  const frInfoPack = (name) => {
+    const e = (dnInfoF || {})[String(name || "").trim()];
+    return e && Number(e.packQty) > 0 ? Number(e.packQty) : 0;
+  };
+  const noPackAckF = useSetting(`nopack_ack_${String(cfg.brand).toLowerCase()}`, authToken);
+  const [noPackNudgeF, setNoPackNudgeF] = useState(0);
+  const noPackItemsF = useMemo(
+    () => list.filter((x) => x.isNew && !(Number(x.prod && x.prod.pack) > 1) && !frInfoPack(x.title)).map((x) => ({ name: x.title, code: "", sup: x.pivot, qty: x.total })),
+    [list, dnInfoF] // eslint-disable-line
+  );
   const totalQty = rows.reduce((a, r) => a + r.qty, 0);
   // mode: 피킹지 수정 화면 { vendor(피벗), customer } - customer면 0 처리·지역 빼기 없이 실제 수량 그대로 (고객사 배포)
   async function download(onlySheets, mode = null) {
@@ -13141,6 +13167,13 @@ function GsFrozenPickingView({ frozenOrders, authToken, cfg = GS_FROZEN_PICK_CFG
     setMsg("");
     try {
       await ensureFreshSettings([EXCLUDED_ITEMS_KEY, cfg.formKey, cfg.orderKey, cfg.pickKey, cfg.centerOrderKey, brandSettingKey("product_info", cfg.brand)], authToken);
+      {
+        const pend = noPackItemsF.filter((x) => (!onlySheets || onlySheets.has("new:" + x.name)) && !(noPackAckF && noPackAckF.names && noPackAckF.names[x.name]) && (!mode || x.sup === mode.vendor));
+        if (pend.length) {
+          setNoPackNudgeF((n) => n + 1);
+          throw new Error(`입수를 모르는 신제품 ${pend.length}개가 있어요 (${pend.map((x) => x.name).slice(0, 3).join(", ")}${pend.length > 3 ? " 등" : ""}). 경고창에서 입수를 넣거나 [무시하기]를 눌러주세요.`);
+        }
+      }
       const buf = customTpl ? customTpl.buffer.slice(0) : await cfg.getBuffer(tplInfo);
       // 삭제한 상품: 발주 줄도 빼고, 시트도 뺌
       const hiddenSheets = new Set(tplInfo.products.filter((p) => isBrandHidden(orderCfg, p.pivot, frozenTitleOf(p)) || isExF(frozenTitleOf(p))).map((p) => p.sheet));
@@ -13209,6 +13242,8 @@ function GsFrozenPickingView({ frozenOrders, authToken, cfg = GS_FROZEN_PICK_CFG
         excludeSheets: hiddenSheets,
         sheetRank,
         dnInfo: dnInfoF || {},
+        // 새 상품 입수: 상품 정보 관리에서 넣은 입수 (2026-12-13)
+        packOverride: new Map(list.filter((x) => x.isNew && frInfoPack(x.title)).map((x) => [x.title, frInfoPack(x.title)])),
         // 순서 설정대로 피벗 열·시트 탭 순서 (GS 냉동은 예전 그대로 - 2026-11-01)
         productRank: sheetRank && cfg.colorKind !== "gsfrozen_picking" ? new Map(list.flatMap((x, i) => (x.names || [x.title]).map((n) => [n, i]))) : null,
         hideRegionRows,
@@ -13330,6 +13365,7 @@ function GsFrozenPickingView({ frozenOrders, authToken, cfg = GS_FROZEN_PICK_CFG
   }
   return (
     <div>
+      {tplInfo && <NoPackAlert channel={String(cfg.brand).toLowerCase()} label={cfg.label} authToken={authToken} items={noPackItemsF} infoKey={brandSettingKey("product_info", cfg.brand)} nudge={noPackNudgeF} />}
       <PageHeader
         title={`피킹지시서 출력 · ${cfg.label}`}
         sub={tplInfo && tplInfo.frozen.fallback ? cfg.fallbackSub : cfg.buildOpts && tplInfo && cfg.buildOpts(tplInfo).dropUnordered ? `실물 ${cfg.label} 피킹지 파일 그대로 만들어요. 그날 발주가 있는 상품 시트만 나가요.` : `실물 ${cfg.label} 피킹지 파일 그대로 만들어요. 그날 발주가 없는 상품도 시트는 그대로 남고 수량은 0으로 나가요.`}
@@ -17830,6 +17866,8 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
     return { note: `${list.length}개 상품을 복구했어요. 피킹지·거래명세서에 나가요.` };
   };
   const removedByOrderCfg = useMemo(() => new Set(allRows.filter((r) => isBrandHidden(orderCfg, pv.supKey(r.vendor), r.name)).map((r) => r.name)).size, [allRows, orderCfg]);
+  const noPackAck = useSetting(`nopack_ack_${pv.channelKey}`, authToken);
+  const [noPackNudge, setNoPackNudge] = useState(0);
   // 상품 목록: 템플릿 시트 순서(공급사별)대로, 템플릿에 없는 상품은 맨 뒤
   const products = useMemo(() => {
     const m = new Map();
@@ -17855,6 +17893,8 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
     // 순서 설정(이마트)이 있으면 그 순서로
     return applyBrandOrder(list, orderCfg, (p) => p.vendor, (p) => p.name);
   }, [rows, tplInfo, orderCfg, emInfo, aliasCfg]); // eslint-disable-line
+  // 입수 없는 신제품: 원본 피킹지에 없고(새 상품) 상품 정보 관리·발주파일 입수도 없음 (2026-12-13)
+  const noPackItems = useMemo(() => (tplInfo ? products.filter((p) => !p.tpl && !(p.pack > 0)).map((p) => ({ name: p.name, code: p.code, sup: p.vendor, qty: p.total })) : []), [products, tplInfo]);
   // 이름으로 연결된 상품의 상품코드를 기억 → 다음에 상품명 표기가 달라도 코드로 같은 시트에 들어감
   useEffect(() => {
     if (!authToken || !tplInfo || aliasCfg === undefined) return;
@@ -17905,6 +17945,14 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
     try {
       await ensureFreshSettings([pv.infoKey, pv.pick && pv.pick.pickKey, pv.formKey, pv.orderKey, pv.centerOrderKey], authToken); // 상품 연결 기억(alias)은 화면이 스스로 저장하는 값이라 대상에서 뺌
       const names = new Set((mode && mode.vendor ? products.filter((p) => p.vendor === mode.vendor) : filterOn ? filtered : products).map((p) => p.name));
+      // 입수 없는 신제품을 처리(입수 저장 또는 무시하기) 안 했으면 경고창을 다시 띄우고 멈춤 (2026-12-13)
+      {
+        const pend = noPackItems.filter((x) => names.has(x.name) && !(noPackAck && noPackAck.names && noPackAck.names[x.name]));
+        if (pend.length) {
+          setNoPackNudge((n) => n + 1);
+          throw new Error(`입수를 모르는 신제품 ${pend.length}개가 있어요 (${pend.map((x) => x.name).slice(0, 3).join(", ")}${pend.length > 3 ? " 등" : ""}). 경고창에서 입수를 넣거나 [무시하기]를 눌러주세요.`);
+        }
+      }
       // 템플릿 입수와 다른 입수(상품 정보 관리 값 또는 발주파일 입수)는 엑셀 시트 입수 칸에도 넣는다
       const packOverride = new Map(products.filter((p) => p.pack > 0 && (!p.tpl || p.pack !== p.tpl.pack)).map((p) => [p.name, p.pack]));
       // 순서 설정이 있으면 엑셀 시트 순서도 그대로 (공급사 피벗 -> 그 공급사 상품 시트들)
@@ -18208,6 +18256,7 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
     <div>
       <NewProductAlert channel={pv.channelKey} label={pv.label} orders={emartOrders} activeDate={activeDate} authToken={authToken} />
       <InactiveOrderAlert channel={pv.channelKey} label={pv.label} activeDate={activeDate} authToken={authToken} items={inactiveItems} onRestore={restoreInactive} />
+      <NoPackAlert channel={pv.channelKey} label={pv.label} authToken={authToken} items={noPackItems} infoKey={pv.infoKey} nudge={noPackNudge} />
       <PageHeader
         title="피킹지시서 출력"
         sub={pv.sub}
@@ -19609,6 +19658,113 @@ function NewProductAlert({ channel, label, orders, activeDate, authToken }) {
 // - [확인했어요]는 모든 PC 공통 저장 (inactive_order_ack_<채널> = { d: { 날짜: { 상품코드: 수량 } } })
 // - 확인한 뒤 같은 날 수량이 늘면(추가 업로드) 다시 뜬다. [나중에]는 이 화면을 다시 열면 또 뜬다
 // [피킹지·명세서 발행하기]를 누르면 onRestore(상품들): 상품 정보 관리 삭제·일시중지 해제 + 피킹 안 함·명세서 발행 안 함에서도 복구
+// 입수 없는 신제품 경고 (2026-12-13): 원본 피킹지에 없는 새 상품인데 상품 정보 관리에도·발주파일에도 입수가 없으면
+//  예전에는 복사해 온 다른 상품 입수를 몰래 물려받았음 → 이제 입수 칸을 비우고(박스·낱개 빈칸) 이 창으로 알림
+//  - [저장]: 그 자리에서 입수를 넣으면 상품 정보 관리에 저장 → 피킹지에 그 입수로 나감
+//  - [무시하기]: 입수 없이(빈칸) 진행, 그 상품은 다시 묻지 않음 (나중에 상품 정보 관리에서 입수를 넣으면 다시 숫자가 나감)
+//  - 처리 안 하고 피킹지를 받으려 하면 이 창이 다시 뜸
+function NoPackAlert({ channel, label, authToken, items, infoKey, nudge, onSaved }) {
+  const ackKey = `nopack_ack_${channel}`;
+  const ack = useSetting(ackKey, authToken);
+  const [snoozed, setSnoozed] = useState(false);
+  const [vals, setVals] = useState({});
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState("");
+  useEffect(() => setSnoozed(false), [nudge]);
+  const found = useMemo(() => (items || []).filter((x) => !(ack && ack.names && ack.names[x.name])), [items, ack]);
+  if (!found.length || snoozed) return null;
+  const canSave = canDo("settings");
+  const save = async (x) => {
+    const n = Number(vals[x.name]);
+    if (!(n >= 1 && n <= 9999 && Number.isInteger(n))) return setMsg(`${x.name}: 입수를 1 이상 숫자로 넣어주세요.`);
+    setBusy(x.name);
+    setMsg("");
+    try {
+      const r = await updateSetting(infoKey, authToken, (v) => {
+        const out = { ...(v || {}) };
+        const e = { ...(out[x.name] || {}) };
+        e.packQty = n;
+        if (x.code && x.code !== x.name && !e.sku) e.sku = x.code;
+        out[x.name] = e;
+        return out;
+      });
+      if (!r.ok) throw new Error(r.error || "저장 실패");
+      setMsg(`${x.name} 입수 ${n} 저장했어요.`);
+      onSaved && onSaved();
+    } catch (e) {
+      setMsg(`저장하지 못했어요: ${e.message}`);
+    } finally {
+      setBusy("");
+    }
+  };
+  const ignore = async () => {
+    if (!window.confirm(`입수 없이 진행할까요?\n\n${found.map((x) => "· " + x.name).join("\n")}\n\n· 피킹지에 이 상품들 입수·박스·낱개 칸이 빈칸으로 나가요 (총 수량은 그대로)\n· 다시 묻지 않아요. 나중에 상품 정보 관리에서 입수를 넣으면 그 숫자로 나가요`)) return;
+    setBusy("ignore");
+    try {
+      await updateSetting(ackKey, authToken, (v) => {
+        const names = { ...((v && v.names) || {}) };
+        found.forEach((x) => (names[x.name] = localDateStr()));
+        return { ...(v || {}), names };
+      });
+      logUi("nopack_ignore", label, { items: found.slice(0, 30).map((x) => `${x.name} (${x.code || "-"}) ${x.qty}개`) });
+    } catch (e) {
+      window.alert(`저장하지 못했어요: ${e.message}`);
+    } finally {
+      setBusy("");
+    }
+  };
+  const RED = "#B42318";
+  return createPortal(
+    <div style={{ position: "fixed", inset: 0, background: "rgba(20,22,20,0.62)", zIndex: 1505, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "'IBM Plex Sans KR', sans-serif", color: T.ink }}>
+      <div style={{ background: T.surface, borderRadius: 16, width: "100%", maxWidth: 760, maxHeight: "88vh", display: "flex", flexDirection: "column", overflow: "hidden", border: `2px solid ${RED}`, boxShadow: "0 18px 50px rgba(0,0,0,.28)" }}>
+        <div style={{ background: "linear-gradient(135deg,#C0392B,#8E1F14)", color: "#fff", padding: "18px 24px", display: "flex", gap: 14, alignItems: "center" }}>
+          <div style={{ width: 46, height: 46, borderRadius: "50%", background: "rgba(255,255,255,0.18)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24, flexShrink: 0 }}>📦</div>
+          <div>
+            <div style={{ fontSize: 19, fontWeight: 800 }}>입수를 모르는 신제품이 있어요</div>
+            <div style={{ fontSize: 13, marginTop: 4, opacity: 0.95 }}>
+              {label} · <b>{found.length}개 상품</b> · 원본 피킹지에 없고, 상품 정보 관리·발주파일에도 입수가 없어요
+            </div>
+          </div>
+        </div>
+        <div style={{ background: "#FDF0EE", borderBottom: "1px solid #F2C7C1", padding: "11px 24px", fontSize: 13.5, lineHeight: 1.6, color: "#7A1F14" }}>
+          입수를 넣지 않으면 피킹지에 이 상품 <b>입수·박스·낱개 칸이 빈칸</b>으로 나가요 (총 수량은 그대로).
+          <br />
+          예전처럼 다른 상품 입수를 그대로 쓰지 않아요. <b>실제 박스 입수를 확인해서 넣어주세요.</b>
+        </div>
+        <div style={{ overflow: "auto", flex: 1, padding: "6px 24px 14px" }}>
+          {found.map((x) => (
+            <div key={x.name} style={{ display: "grid", gridTemplateColumns: "1fr 90px 110px 74px", gap: 10, alignItems: "center", padding: "10px 0", borderBottom: `1px solid ${T.border}`, fontSize: 13.5 }}>
+              <span>
+                <b>{x.name}</b>
+                <div style={{ fontSize: 11.5, color: T.inkSoft }}>
+                  {x.sup || ""} {x.code ? <span style={{ fontFamily: "'JetBrains Mono', monospace" }}>· {x.code}</span> : null}
+                </div>
+              </span>
+              <span style={{ textAlign: "right", fontWeight: 800, fontFamily: "'JetBrains Mono', monospace" }}>{Number(x.qty || 0).toLocaleString()}개</span>
+              <input type="number" min={1} placeholder="입수" disabled={!canSave || !!busy} value={vals[x.name] || ""} onChange={(e) => setVals({ ...vals, [x.name]: e.target.value })} onKeyDown={(e) => e.key === "Enter" && save(x)} style={{ ...inputStyle, width: "100%", textAlign: "center", fontWeight: 700 }} />
+              <button disabled={!canSave || !!busy} onClick={() => save(x)} style={{ ...smallBtnStyle, fontWeight: 800, color: "#fff", background: canSave ? T.teal : T.inkSoft, borderColor: "transparent", opacity: busy ? 0.6 : 1 }}>
+                {busy === x.name ? "저장 중" : "저장"}
+              </button>
+            </div>
+          ))}
+          {msg && <div style={{ marginTop: 10, fontSize: 12.5, fontWeight: 700, color: msg.includes("못") || msg.includes("넣어주세요") ? T.danger : T.teal }}>{msg}</div>}
+          {!canSave && <div style={{ marginTop: 10, fontSize: 12.5, color: T.inkSoft }}>입수 저장은 '설정 변경' 권한이 필요해요. 담당자에게 입수를 넣어달라고 하거나 [무시하기]로 입수 없이 진행하세요.</div>}
+        </div>
+        <div style={{ padding: "12px 24px", borderTop: `1px solid ${T.border}`, display: "flex", gap: 10, justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap", background: "#FCFBF8" }}>
+          <span style={{ marginRight: "auto", fontSize: 12, color: T.inkSoft }}>처리하지 않으면 피킹지를 받을 때 이 창이 다시 떠요</span>
+          <button disabled={!!busy} onClick={() => setSnoozed(true)} style={smallBtnStyle}>
+            나중에
+          </button>
+          <button disabled={!!busy} onClick={ignore} style={{ ...smallBtnStyle, fontWeight: 800, color: "#fff", background: "#7A1F14", borderColor: "transparent" }}>
+            무시하기 (입수 없이 진행)
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
 function InactiveOrderAlert({ channel, label, activeDate, authToken, items, onRestore }) {
   const key = `inactive_order_ack_${channel}`;
   const saved = useSetting(key, authToken);
