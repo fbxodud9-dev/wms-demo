@@ -1626,9 +1626,9 @@ function gsRenewIsOn(p, saved) {
 function gsRenewGroups(regionRows, savedCenters) {
   const byKey = new Map(regionRows.map((r) => [r.key, r]));
   const used = new Set();
-  const groups = gsRenewLinesNow(savedCenters).map((ln) => {
+  const groups = gsRenewLinesNow(savedCenters).map((ln, li) => {
     const rows = ln.codes.filter((c) => byKey.has(c) && !used.has(c)).map((c) => (used.add(c), byKey.get(c)));
-    return { label: `${ln.label} 합계`, rows };
+    return { label: `${ln.label} 합계`, rows, line: li };
   }).filter((g) => g.rows.length);
   const rest = regionRows.filter((r) => !used.has(r.key));
   if (rest.length) groups.push({ label: "미지정 지역 합계", rows: rest });
@@ -24875,12 +24875,44 @@ function addRenewInspectionSheet(workbook, product, usedNames, date, sheetNameOv
 
   const ranges = []; // 센터 줄 구간 [시작, 끝]
   const totalCells = [];
+  // (2026-12-21 현장 요청, 중분류용) 1·2라인 합계는 2라인 합계 줄 G·H에, 3·4라인 합계는 4라인 합계 줄 G·H에 박스/낱개로.
+  // 짝 라인 중 하나가 비면 남은 라인 쪽에 붙음. 미지정 지역은 짝 없음.
+  const PAIRS = [[0, 1], [2, 3]];
+  const pairOf = (g) => (g.line == null ? null : PAIRS.find((pr) => pr.includes(g.line)));
+  const pairEndIdx = new Set();
+  PAIRS.forEach((pr) => {
+    let last = -1;
+    groups.forEach((g, i) => { if (pairOf(g) === pr) last = i; });
+    if (last >= 0) pairEndIdx.add(last);
+  });
+  const pairTotalCells = new Map(); // pair -> [합계 칸]
+  const YELLOW = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFF00" } };
   groups.forEach((g, gi) => {
     // 줄 높이: 1·2라인은 기존 A구역처럼, 3·4라인(과 미지정)은 기존 마지막 구역처럼 (실물 리메이크 피킹지 그대로)
     const tall = gi >= 2;
     const nums = g.rows.map((r) => addRegionRow(r));
     ranges.push([nums[0], nums[nums.length - 1]]);
+    const pr = pairOf(g);
+    const isPairEnd = pairEndIdx.has(gi);
+    if (isPairEnd) {
+      // 마지막 센터 줄 G:H에 "1,2라인 합계" 머리글 (실물 수정본 그대로)
+      // 실물 수정본: 1,2라인 쪽은 F 오른쪽 굵은 선을 빼고 얇은 선, 3,4라인 쪽은 굵은 선 그대로
+      const ln = nums[nums.length - 1];
+      const firstPair = pr === PAIRS[0];
+      if (firstPair) ws.getCell(`F${ln}`).border = { top: XL_THIN, bottom: XL_THIN, left: XL_THIN };
+      ws.mergeCells(`G${ln}:H${ln}`);
+      const gh = ws.getCell(`G${ln}`); // 병합 칸은 G에만 서식 (H에 따로 주면 G를 덮어씀)
+      gh.value = `${pr.map((x) => x + 1).join(",")}라인 합계`;
+      gh.font = { name: XLFONT, size: 16, bold: true };
+      gh.fill = YELLOW;
+      gh.alignment = { horizontal: "center" };
+      gh.border = { top: XL_THIN, bottom: XL_THIN, left: firstPair ? XL_THIN : XL_MEDIUM, right: XL_THIN };
+    }
     const gap = ws.addRow([]);
+    if (isPairEnd) ["G", "H"].forEach((col) => {
+      gap.getCell(col).font = { name: XLFONT, size: 16, bold: true };
+      gap.getCell(col).alignment = { horizontal: "center" };
+    });
     gap.height = tall ? 4.5 : 5.45;
     // 1라인 아래 얇은 칸만 바깥 굵은 테두리가 이어짐 (실물 리메이크 피킹지 그대로)
     if (gi === 0) {
@@ -24892,26 +24924,40 @@ function addRenewInspectionSheet(workbook, product, usedNames, date, sheetNameOv
     const q = g.rows.reduce((a, r) => a + r.qty, 0);
     const tr = addTotalRow(g.label, `SUM(C${nums[0]}:C${nums[nums.length - 1]})`, q, { height: tall ? 34.15 : 25.35 });
     totalCells.push(`C${tr.number}`);
+    if (pr) {
+      if (!pairTotalCells.has(pr)) pairTotalCells.set(pr, { cells: [], qty: 0 });
+      const pt = pairTotalCells.get(pr);
+      pt.cells.push(`C${tr.number}`);
+      pt.qty += q;
+    }
+    if (isPairEnd) {
+      const trn = tr.number;
+      const pt = pairTotalCells.get(pr);
+      const sum = pt.cells.length > 1 ? `(${pt.cells.join("+")})` : pt.cells[0];
+      const sumPlain = pt.cells.join("+");
+      const pb = bd(pt.qty);
+      if (pr === PAIRS[0]) ws.getCell(`F${trn}`).border = { top: XL_THIN, bottom: XL_MEDIUM, left: XL_THIN };
+      tr.getCell("G").value = { formula: `IF(B${trn}=0,0,INT(${sum}/B${trn}))`, result: pb.box };
+      tr.getCell("H").value = { formula: `IF(B${trn}=0,${sumPlain},MOD(${sumPlain},B${trn}))`, result: pb.rem };
+      ["G", "H"].forEach((col) => {
+        const c = tr.getCell(col);
+        c.font = { name: XLFONT, size: 16, bold: true };
+        c.fill = YELLOW;
+        c.alignment = { horizontal: "center" };
+        c.border = { top: XL_THIN, bottom: XL_THIN, left: XL_THIN, right: XL_THIN };
+      });
+    }
     ws.addRow([]).height = tall ? 5.45 : 8.45;
   });
 
   const grandQty = product.regionRows.reduce((a, r) => a + r.qty, 0);
-  const grandRow = addTotalRow("총합계", totalCells.join("+"), grandQty, { height: 31.5, gray: true, sizes: { A: 15, B: 15, C: 16, D: 16, E: 16, F: 16 } });
-  ["G", "H"].forEach((col) => {
-    const c = grandRow.getCell(col);
-    c.value = col === "G" ? "소분박스" : "소분낱개";
-    c.font = { name: XLFONT, size: 20, bold: true };
-    c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFF00" } };
-    c.alignment = { horizontal: "center", vertical: "middle" };
-    c.border = { top: XL_THIN, bottom: XL_MEDIUM, left: XL_THIN, right: XL_THIN };
-  });
+  addTotalRow("총합계", totalCells.join("+"), grandQty, { height: 31.5, gray: true, sizes: { A: 15, B: 15, C: 16, D: 16, E: 16, F: 16 } });
 
+  // (2026-12-21) 맨 밑 소분박스/소분낱개와 서명 칸은 뺌 - 라인 짝 합계(G·H)로 대신
   const allRows = groups.flatMap((g) => g.rows);
   const totalBoxSum = allRows.reduce((a, r) => a + bd(r.qty).box, 0);
   const totalRemSum = allRows.reduce((a, r) => a + bd(r.qty).rem, 0);
-  const subBox = pack > 0 ? Math.floor(totalRemSum / pack) : 0;
-  const subRem = totalRemSum - subBox * pack;
-  const finalRow = ws.addRow(["총 박스 수량 / 총 낱개 수량", "□", "", totalBoxSum, "", totalRemSum, subBox, subRem]);
+  const finalRow = ws.addRow(["총 박스 수량 / 총 낱개 수량", "□", "", totalBoxSum, "", totalRemSum]);
   finalRow.height = 32.25;
   const finalAlign = { A: "left", B: "center", C: "right", D: "center", E: "center", F: "center" };
   ["A", "B", "C", "D", "E", "F"].forEach((col) => {
@@ -24921,28 +24967,9 @@ function addRenewInspectionSheet(workbook, product, usedNames, date, sheetNameOv
     c.alignment = { horizontal: finalAlign[col], vertical: "middle" };
     c.border = { top: XL_THIN, bottom: XL_MEDIUM, left: col === "A" ? XL_MEDIUM : XL_THIN, right: col === "F" ? XL_MEDIUM : XL_THIN };
   });
-  const frn = finalRow.number;
-  const packRef = `B${ranges[0][0]}`;
   finalRow.getCell("D").value = { formula: `SUM(${ranges.map(([a, b]) => `D${a}:D${b}`).join(",")})`, result: totalBoxSum };
   finalRow.getCell("F").value = { formula: `SUM(${ranges.map(([a, b]) => `F${a}:F${b}`).join(",")})`, result: totalRemSum };
-  finalRow.getCell("G").value = { formula: `IF(${packRef}=0,0,INT(F${frn}/${packRef}))`, result: subBox };
-  finalRow.getCell("H").value = { formula: `IF(${packRef}=0,F${frn},F${frn}-G${frn}*${packRef})`, result: subRem };
-  ["G", "H"].forEach((col) => {
-    const c = finalRow.getCell(col);
-    c.font = { name: XLFONT, size: 20, bold: true };
-    c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFF00" } };
-    c.alignment = { horizontal: "center", vertical: "middle" };
-    c.border = { top: XL_THIN, bottom: XL_MEDIUM, left: XL_THIN, right: XL_THIN };
-  });
-  const signRow = ws.addRow([]);
-  signRow.height = 27.75;
-  ws.getCell(`G${signRow.number}`).border = { top: XL_THIN };
-  ws.getCell(`G${signRow.number}`).font = { name: XLFONT, size: 11 };
-  ws.getCell(`H${signRow.number}`).value = "□";
-  ws.getCell(`H${signRow.number}`).font = { name: XLFONT, size: 26 };
-  ws.getCell(`H${signRow.number}`).alignment = { horizontal: "center", vertical: "middle" };
-  ws.getCell(`H${signRow.number}`).border = { top: XL_THIN };
-  ws.pageSetup.printArea = `A2:H${signRow.number}`;
+  ws.pageSetup.printArea = `A2:H${finalRow.number}`;
   return ws;
 }
 

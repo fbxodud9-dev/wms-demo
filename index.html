@@ -2529,7 +2529,7 @@ function gsRenewGroups(regionRows, savedCenters) {
     return [r.key, r];
   }));
   var used = new Set();
-  var groups = gsRenewLinesNow(savedCenters).map(function (ln) {
+  var groups = gsRenewLinesNow(savedCenters).map(function (ln, li) {
     var rows = ln.codes.filter(function (c) {
       return byKey.has(c) && !used.has(c);
     }).map(function (c) {
@@ -2537,7 +2537,8 @@ function gsRenewGroups(regionRows, savedCenters) {
     });
     return {
       label: "".concat(ln.label, " \uD569\uACC4"),
-      rows: rows
+      rows: rows,
+      line: li
     };
   }).filter(function (g) {
     return g.rows.length;
@@ -49922,13 +49923,76 @@ function addRenewInspectionSheet(workbook, product, usedNames, date, sheetNameOv
   }
   var ranges = [];
   var totalCells = [];
+  var PAIRS = [[0, 1], [2, 3]];
+  var pairOf = function pairOf(g) {
+    return g.line == null ? null : PAIRS.find(function (pr) {
+      return pr.includes(g.line);
+    });
+  };
+  var pairEndIdx = new Set();
+  PAIRS.forEach(function (pr) {
+    var last = -1;
+    groups.forEach(function (g, i) {
+      if (pairOf(g) === pr) last = i;
+    });
+    if (last >= 0) pairEndIdx.add(last);
+  });
+  var pairTotalCells = new Map();
+  var YELLOW = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: {
+      argb: "FFFFFF00"
+    }
+  };
   groups.forEach(function (g, gi) {
     var tall = gi >= 2;
     var nums = g.rows.map(function (r) {
       return addRegionRow(r);
     });
     ranges.push([nums[0], nums[nums.length - 1]]);
+    var pr = pairOf(g);
+    var isPairEnd = pairEndIdx.has(gi);
+    if (isPairEnd) {
+      var ln = nums[nums.length - 1];
+      var firstPair = pr === PAIRS[0];
+      if (firstPair) ws.getCell("F".concat(ln)).border = {
+        top: XL_THIN,
+        bottom: XL_THIN,
+        left: XL_THIN
+      };
+      ws.mergeCells("G".concat(ln, ":H").concat(ln));
+      var gh = ws.getCell("G".concat(ln));
+      gh.value = "".concat(pr.map(function (x) {
+        return x + 1;
+      }).join(","), "\uB77C\uC778 \uD569\uACC4");
+      gh.font = {
+        name: XLFONT,
+        size: 16,
+        bold: true
+      };
+      gh.fill = YELLOW;
+      gh.alignment = {
+        horizontal: "center"
+      };
+      gh.border = {
+        top: XL_THIN,
+        bottom: XL_THIN,
+        left: firstPair ? XL_THIN : XL_MEDIUM,
+        right: XL_THIN
+      };
+    }
     var gap = ws.addRow([]);
+    if (isPairEnd) ["G", "H"].forEach(function (col) {
+      gap.getCell(col).font = {
+        name: XLFONT,
+        size: 16,
+        bold: true
+      };
+      gap.getCell(col).alignment = {
+        horizontal: "center"
+      };
+    });
     gap.height = tall ? 4.5 : 5.45;
     if (gi === 0) {
       gap.getCell("A").border = {
@@ -49953,12 +50017,59 @@ function addRenewInspectionSheet(workbook, product, usedNames, date, sheetNameOv
       height: tall ? 34.15 : 25.35
     });
     totalCells.push("C".concat(tr.number));
+    if (pr) {
+      if (!pairTotalCells.has(pr)) pairTotalCells.set(pr, {
+        cells: [],
+        qty: 0
+      });
+      var pt = pairTotalCells.get(pr);
+      pt.cells.push("C".concat(tr.number));
+      pt.qty += q;
+    }
+    if (isPairEnd) {
+      var trn = tr.number;
+      var _pt = pairTotalCells.get(pr);
+      var sum = _pt.cells.length > 1 ? "(".concat(_pt.cells.join("+"), ")") : _pt.cells[0];
+      var sumPlain = _pt.cells.join("+");
+      var pb = bd(_pt.qty);
+      if (pr === PAIRS[0]) ws.getCell("F".concat(trn)).border = {
+        top: XL_THIN,
+        bottom: XL_MEDIUM,
+        left: XL_THIN
+      };
+      tr.getCell("G").value = {
+        formula: "IF(B".concat(trn, "=0,0,INT(").concat(sum, "/B").concat(trn, "))"),
+        result: pb.box
+      };
+      tr.getCell("H").value = {
+        formula: "IF(B".concat(trn, "=0,").concat(sumPlain, ",MOD(").concat(sumPlain, ",B").concat(trn, "))"),
+        result: pb.rem
+      };
+      ["G", "H"].forEach(function (col) {
+        var c = tr.getCell(col);
+        c.font = {
+          name: XLFONT,
+          size: 16,
+          bold: true
+        };
+        c.fill = YELLOW;
+        c.alignment = {
+          horizontal: "center"
+        };
+        c.border = {
+          top: XL_THIN,
+          bottom: XL_THIN,
+          left: XL_THIN,
+          right: XL_THIN
+        };
+      });
+    }
     ws.addRow([]).height = tall ? 5.45 : 8.45;
   });
   var grandQty = product.regionRows.reduce(function (a, r) {
     return a + r.qty;
   }, 0);
-  var grandRow = addTotalRow("총합계", totalCells.join("+"), grandQty, {
+  addTotalRow("총합계", totalCells.join("+"), grandQty, {
     height: 31.5,
     gray: true,
     sizes: {
@@ -49970,32 +50081,6 @@ function addRenewInspectionSheet(workbook, product, usedNames, date, sheetNameOv
       F: 16
     }
   });
-  ["G", "H"].forEach(function (col) {
-    var c = grandRow.getCell(col);
-    c.value = col === "G" ? "소분박스" : "소분낱개";
-    c.font = {
-      name: XLFONT,
-      size: 20,
-      bold: true
-    };
-    c.fill = {
-      type: "pattern",
-      pattern: "solid",
-      fgColor: {
-        argb: "FFFFFF00"
-      }
-    };
-    c.alignment = {
-      horizontal: "center",
-      vertical: "middle"
-    };
-    c.border = {
-      top: XL_THIN,
-      bottom: XL_MEDIUM,
-      left: XL_THIN,
-      right: XL_THIN
-    };
-  });
   var allRows = groups.flatMap(function (g) {
     return g.rows;
   });
@@ -50005,9 +50090,7 @@ function addRenewInspectionSheet(workbook, product, usedNames, date, sheetNameOv
   var totalRemSum = allRows.reduce(function (a, r) {
     return a + bd(r.qty).rem;
   }, 0);
-  var subBox = pack > 0 ? Math.floor(totalRemSum / pack) : 0;
-  var subRem = totalRemSum - subBox * pack;
-  var finalRow = ws.addRow(["총 박스 수량 / 총 낱개 수량", "□", "", totalBoxSum, "", totalRemSum, subBox, subRem]);
+  var finalRow = ws.addRow(["총 박스 수량 / 총 낱개 수량", "□", "", totalBoxSum, "", totalRemSum]);
   finalRow.height = 32.25;
   var finalAlign = {
     A: "left",
@@ -50036,8 +50119,6 @@ function addRenewInspectionSheet(workbook, product, usedNames, date, sheetNameOv
       right: col === "F" ? XL_MEDIUM : XL_THIN
     };
   });
-  var frn = finalRow.number;
-  var packRef = "B".concat(ranges[0][0]);
   finalRow.getCell("D").value = {
     formula: "SUM(".concat(ranges.map(function (_ref363) {
       var _ref364 = _slicedToArray(_ref363, 2),
@@ -50056,61 +50137,7 @@ function addRenewInspectionSheet(workbook, product, usedNames, date, sheetNameOv
     }).join(","), ")"),
     result: totalRemSum
   };
-  finalRow.getCell("G").value = {
-    formula: "IF(".concat(packRef, "=0,0,INT(F").concat(frn, "/").concat(packRef, "))"),
-    result: subBox
-  };
-  finalRow.getCell("H").value = {
-    formula: "IF(".concat(packRef, "=0,F").concat(frn, ",F").concat(frn, "-G").concat(frn, "*").concat(packRef, ")"),
-    result: subRem
-  };
-  ["G", "H"].forEach(function (col) {
-    var c = finalRow.getCell(col);
-    c.font = {
-      name: XLFONT,
-      size: 20,
-      bold: true
-    };
-    c.fill = {
-      type: "pattern",
-      pattern: "solid",
-      fgColor: {
-        argb: "FFFFFF00"
-      }
-    };
-    c.alignment = {
-      horizontal: "center",
-      vertical: "middle"
-    };
-    c.border = {
-      top: XL_THIN,
-      bottom: XL_MEDIUM,
-      left: XL_THIN,
-      right: XL_THIN
-    };
-  });
-  var signRow = ws.addRow([]);
-  signRow.height = 27.75;
-  ws.getCell("G".concat(signRow.number)).border = {
-    top: XL_THIN
-  };
-  ws.getCell("G".concat(signRow.number)).font = {
-    name: XLFONT,
-    size: 11
-  };
-  ws.getCell("H".concat(signRow.number)).value = "□";
-  ws.getCell("H".concat(signRow.number)).font = {
-    name: XLFONT,
-    size: 26
-  };
-  ws.getCell("H".concat(signRow.number)).alignment = {
-    horizontal: "center",
-    vertical: "middle"
-  };
-  ws.getCell("H".concat(signRow.number)).border = {
-    top: XL_THIN
-  };
-  ws.pageSetup.printArea = "A2:H".concat(signRow.number);
+  ws.pageSetup.printArea = "A2:H".concat(finalRow.number);
   return ws;
 }
 function addStyledInspectionSheet(workbook, product, usedNames, date, skipZero, sheetNameOverride) {
