@@ -5507,7 +5507,7 @@ function dashSplitDangchak(ch, date, day, partOf, edits, rules) {
   const r = t.rows.find((x) => x.date === date);
   const isDk = (n) => isDashDangchak(ch, n);
   const dDay = { ...(day || {}), products: ((day && day.products) || []).filter((p) => isDk(p.name)) };
-  const ed = edits && edits[date] ? { [date]: Object.fromEntries(Object.entries(edits[date]).filter(([n]) => isDk(n))) } : null;
+  const ed = edits && edits[date] ? { [date]: Object.fromEntries(Object.entries(edits[date]).filter(([n]) => isDk(dailyColBase(n)))) } : null;
   const t2 = buildBrandDailyTable(date.slice(0, 7), { [date]: dDay }, partOf, ed, rules);
   const r2 = t2.rows.find((x) => x.date === date);
   return { p1: (r ? r.p1 : 0) - (r2 ? r2.p1 : 0), p2: (r ? r.p2 : 0) - (r2 ? r2.p2 : 0), dk: r2 ? r2.total : 0 };
@@ -8817,6 +8817,16 @@ function computeGsDailySnapshot(orders, date, rules) {
 }
 
 // ---------- 일별 집계 직접 수정값 ----------
+// 이름이 같은 다른 공급사 상품 (2026-12-23 세븐 해들녘영농조합법인·농협경제지주 "즉석)꿀고구마"):
+//  - 일별 집계 스냅샷은 이름 + 공급사로 따로 모음 (예전: 이름 하나로 합쳐짐)
+//  - 표 칸: 그 달에 같은 이름이 공급사 2곳 이상이면 칸을 공급사별로 나누고, 칸 열쇠를 "이름⟦공급사⟧"로 (직접 고친 값도 이 열쇠)
+//  - 같은 이름이 공급사 1곳뿐이면 예전처럼 이름이 열쇠 → 지금까지 데이터·고친 값은 그대로
+const dailyProdKey = (name, sup) => `${name}\u0001${sup || ""}`;
+const dailySupColKey = (name, sup) => `${name}⟦${sup || ""}⟧`;
+const dailyColBase = (k) => String(k || "").replace(/⟦[^⟧]*⟧$/, "");
+const dailyColSup = (k) => (/⟦([^⟧]*)⟧$/.exec(String(k || "")) || [])[1];
+const dailyColLabel = (k) => (dailyColSup(k) !== undefined ? `${dailyColBase(k)} (${dailyColSup(k)})` : String(k || ""));
+const sortDailyProducts = (list) => list.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : String(a.supplier || "").localeCompare(String(b.supplier || ""), "ko")));
 // 화면 표에서 상품 칸을 직접 고친 값. 월별 설정 daily_edits_YYYYMM = { GS: { 날짜: { 상품명: 수량 } }, 이마트: {...} }
 // (GS 시트와 GS재고 시트는 상품명이 겹치지 않아 "GS" 하나로 저장) 고친 값이 들어가면 1편·2편·냉장·일일물동량이 그에 맞게 다시 계산됨
 const dailyEditsKey = (month) => `daily_edits_${month.replace("-", "")}`;
@@ -8829,12 +8839,14 @@ function applyDailyEdits(days, editsBySheet) {
   Object.entries(editsBySheet).forEach(([date, m]) => {
     if (!m || typeof m !== "object") return;
     const cur = ((out[date] && out[date].products) || []).map((p) => ({ ...p }));
-    Object.entries(m).forEach(([name, q]) => {
+    Object.entries(m).forEach(([key, q]) => {
       const n = Number(q);
       if (!Number.isFinite(n)) return;
-      const i = cur.findIndex((p) => p.name === name);
+      const name = dailyColBase(key);
+      const sup = dailyColSup(key); // "이름⟦공급사⟧" = 그 공급사 상품만 (이름이 같은 다른 공급사 상품과 따로)
+      const i = cur.findIndex((p) => p.name === name && (sup === undefined || String(p.supplier || "") === sup));
       if (i >= 0) cur[i] = { ...cur[i], qty: n, _orig: cur[i]._orig ?? cur[i].qty, _edited: true };
-      else cur.push({ name, supplier: supOf.get(name) || "", qty: n, _orig: 0, _edited: true });
+      else cur.push({ name, supplier: sup !== undefined ? sup : supOf.get(name) || "", qty: n, _orig: 0, _edited: true });
     });
     out[date] = { ...(out[date] || {}), products: cur };
   });
@@ -8978,11 +8990,12 @@ function computeSevenDailySnapshot(sevenOrders, date, rules) {
   emartRowsFromOrders(sevenOrders.filter((o) => o.createdAt === date)).forEach((r) => {
     const sup = sevenSupKey(r.vendor);
     if (regionRules.length && regionRules.some((x) => dailySupKey(x.supplier) === dailySupKey(sup) && (x.regions || []).includes(r.center))) return;
-    const x = m.get(r.name) || { name: r.name, supplier: sup, qty: 0 };
+    const k = dailyProdKey(r.name, sup); // 이름이 같아도 공급사가 다르면 따로 (2026-12-23 세븐 해들녘·농협 꿀고구마)
+    const x = m.get(k) || { name: r.name, supplier: sup, qty: 0 };
     x.qty += r.qty;
-    m.set(r.name, x);
+    m.set(k, x);
   });
-  return { products: Array.from(m.values()).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) };
+  return { products: sortDailyProducts(Array.from(m.values())) };
 }
 function computeEmartDailySnapshot(emartOrders, date, rules) {
   const m = new Map();
@@ -8993,11 +9006,13 @@ function computeEmartDailySnapshot(emartOrders, date, rules) {
       const sup = dailySupKey(emartVendorKey(r.vendor));
       if (regionRules.some((x) => dailySupKey(x.supplier) === sup && (x.regions || []).includes(r.center))) return; // 지역 제외
     }
-    const x = m.get(r.name) || { name: r.name, supplier: emartVendorKey(r.vendor), qty: 0 };
+    const sup = emartVendorKey(r.vendor);
+    const k = dailyProdKey(r.name, sup);
+    const x = m.get(k) || { name: r.name, supplier: sup, qty: 0 };
     x.qty += r.qty;
-    m.set(r.name, x);
+    m.set(k, x);
   });
-  return { products: Array.from(m.values()).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) };
+  return { products: sortDailyProducts(Array.from(m.values())) };
 }
 // 저장 형식(용량 절약): { sups: [공급사...], days: { 날짜: [[상품명, 공급사번호, 수량], ...] } }
 // 같은 달 저장값을 날짜마다 다시 풀지 않게 기억 (2026-12-11 대시보드 월별 렉: 날짜마다 한 달치를 통째로 풀고 있었음)
@@ -9052,8 +9067,22 @@ function buildBrandDailyTable(month, days, partOf, edits, rules) {
   const [y, m] = month.split("-").map(Number);
   const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const dates = Array.from({ length: lastDay }, (_, i) => `${month}-${String(i + 1).padStart(2, "0")}`);
+  // 같은 이름이 공급사 2곳 이상인 상품은 공급사별로 칸을 나눔 (칸 열쇠 "이름⟦공급사⟧"), 아니면 예전처럼 이름이 열쇠
+  const supsOfName = new Map();
+  Object.values(days).forEach((d) =>
+    (d.products || []).forEach((p) => {
+      if (!supsOfName.has(p.name)) supsOfName.set(p.name, new Set());
+      supsOfName.get(p.name).add(p.supplier || "미지정");
+    })
+  );
+  const colKeyOf = (p) => (supsOfName.has(p.name) && supsOfName.get(p.name).size > 1 ? dailySupColKey(p.name, p.supplier || "미지정") : p.name);
   const cols = new Map();
-  Object.values(days).forEach((d) => (d.products || []).forEach((p) => !cols.has(p.name) && cols.set(p.name, { name: p.name, supplier: p.supplier || "미지정" })));
+  Object.values(days).forEach((d) =>
+    (d.products || []).forEach((p) => {
+      const k = colKeyOf(p);
+      if (!cols.has(k)) cols.set(k, { key: k, name: p.name, supplier: p.supplier || "미지정" });
+    })
+  );
   const sorted = Array.from(cols.values()).sort((a, b) => a.supplier.localeCompare(b.supplier, "ko") || partOf(a.name, a.supplier) - partOf(b.name, b.supplier) || a.name.localeCompare(b.name, "ko"));
   // 같은 상품의 1편·2편(이름 끝 숫자만 다름, 예: 도)깐풍기&표고탕수1 / 2)은 나란히 (2026-11-06 대신): 2편 칸을 짝 1편 칸 바로 뒤로 옮김
   //  - 칸 순서만 바뀌고 수량은 상품 이름으로 찾아 넣으니 그대로 따라감. 짝이 없는 상품은 원래 자리 그대로
@@ -9083,10 +9112,10 @@ function buildBrandDailyTable(month, days, partOf, edits, rules) {
   const rows = dates.map((date) => {
     const d = days[date];
     const all = (d && d.products) || [];
-    const qtyBy = new Map(all.map((p) => [p.name, p.qty]));
-    const editedBy = new Map(all.filter((p) => p._edited).map((p) => [p.name, p._orig]));
+    const qtyBy = new Map(all.map((p) => [colKeyOf(p), p.qty]));
+    const editedBy = new Map(all.filter((p) => p._edited).map((p) => [colKeyOf(p), p._orig]));
     const sum = (f) => all.filter(f).reduce((a, p) => a + p.qty, 0);
-    return { orig: columns.map((c) => (editedBy.has(c.name) ? editedBy.get(c.name) : undefined)), date, inDate: addDaysStr(date, 1), has: !!d, total: sum(() => true), p1: sum((p) => partAt(date, p) === 1), p2: sum((p) => partAt(date, p) === 2), cold: null, cells: columns.map((c) => qtyBy.get(c.name) || 0), cls: columns.map((c) => String(partAt(date, c) === 2 ? 2 : 1)) };
+    return { orig: columns.map((c) => (editedBy.has(c.key) ? editedBy.get(c.key) : undefined)), date, inDate: addDaysStr(date, 1), has: !!d, total: sum(() => true), p1: sum((p) => partAt(date, p) === 1), p2: sum((p) => partAt(date, p) === 2), cold: null, cells: columns.map((c) => qtyBy.get(c.key) || 0), cls: columns.map((c) => String(partAt(date, c) === 2 ? 2 : 1)) };
   });
   columns.forEach((c, i) => {
     const cnt = {};
@@ -9423,7 +9452,7 @@ function GsDailyPage({ orders, emartOrders = [], frozenOrders = [], emFrozenOrde
     if (!revert && (!Number.isFinite(n) || n < 0)) return alert("숫자만 입력해주세요.");
     if (!revert && n === curVal) return;
     // 지금 값보다 너무 크게 바뀌면 한 번 더 확인 (오타 방지)
-    if (!revert && n > Math.max((curVal || 0) * 3, (curVal || 0) + 1000) && !confirm(`${colName}\n${date.slice(5).replace("-", "/")} 수량을 ${(curVal || 0).toLocaleString()} → ${n.toLocaleString()}(으)로 바꿀까요?\n(지금보다 많이 커요. 숫자를 다시 확인해주세요)`)) return;
+    if (!revert && n > Math.max((curVal || 0) * 3, (curVal || 0) + 1000) && !confirm(`${dailyColLabel(colName)}\n${date.slice(5).replace("-", "/")} 수량을 ${(curVal || 0).toLocaleString()} → ${n.toLocaleString()}(으)로 바꿀까요?\n(지금보다 많이 커요. 숫자를 다시 확인해주세요)`)) return;
     await updateSetting(dailyEditsKey(month), authToken, (v) => {
       const all = { ...(v || {}) };
       const bySheet = { ...(all[editKeyOf] || {}) };
@@ -9540,13 +9569,13 @@ function GsDailyPage({ orders, emartOrders = [], frozenOrders = [], emFrozenOrde
             <tbody>
               {editList.map((e) => {
                 const tb = table.sheets[e.sk === "이마트" ? "이마트" : gsDailySheetOf(e.name)] || table.sheets.GS;
-                const ci = tb.columns.findIndex((c) => c.name === e.name);
+                const ci = tb.columns.findIndex((c) => (c.key || c.name) === e.name);
                 const row = tb.rows.find((r) => r.date === e.date);
                 const orig = row && ci >= 0 && row.orig[ci] !== undefined ? row.orig[ci] : null;
                 return (
                   <tr key={e.sk + e.date + e.name} style={{ borderTop: `1px solid ${T.border}` }}>
                     <td style={{ padding: "5px 6px", whiteSpace: "nowrap" }}>{e.date.slice(5).replace("-", "/")} ({gsWeekday(e.date)})</td>
-                    <td style={{ padding: "5px 6px", fontWeight: 600 }}>{e.name}</td>
+                    <td style={{ padding: "5px 6px", fontWeight: 600 }}>{dailyColLabel(e.name)}</td>
                     <td style={{ padding: "5px 6px", textAlign: "right", whiteSpace: "nowrap" }}>
                       {orig !== null ? `${orig.toLocaleString()} → ` : ""}
                       <b>{Number(e.q).toLocaleString()}</b>
@@ -9592,7 +9621,7 @@ function GsDailyPage({ orders, emartOrders = [], frozenOrders = [], emFrozenOrde
               {colIdx.map((i, k) => {
                 const c = sh.columns[i];
                 return (
-                  <th key={c.name} style={{ ...th, textAlign: "right", minWidth: 96, whiteSpace: "normal", lineHeight: 1.3 }}>
+                  <th key={c.key || c.name} style={{ ...th, textAlign: "right", minWidth: 96, whiteSpace: "normal", lineHeight: 1.3 }}>
                     {(k === 0 || sh.columns[colIdx[k - 1]].supplier !== c.supplier) && <div style={{ color: T.teal, fontSize: 11 }}>{c.supplier}</div>}
                     <div>{dayDn(c.name)}</div>
                   </th>
@@ -9623,7 +9652,7 @@ function GsDailyPage({ orders, emartOrders = [], frozenOrders = [], emFrozenOrde
                           {isEd && (
                             <button
                               onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => saveEdit(r.date, sh.columns[i].name, origVal, "", v, true)}
+                              onClick={() => saveEdit(r.date, sh.columns[i].key || sh.columns[i].name, origVal, "", v, true)}
                               title={`원래 값 ${origVal.toLocaleString()}(으)로`}
                               style={{ border: `1px solid ${T.border}`, background: "#fff", borderRadius: 4, cursor: "pointer", fontSize: 11, padding: "3px 5px" }}
                             >
@@ -9635,7 +9664,7 @@ function GsDailyPage({ orders, emartOrders = [], frozenOrders = [], emFrozenOrde
                             value={editVal}
                             placeholder={(v || 0).toLocaleString()}
                             onChange={(e) => setEditVal(e.target.value.replace(/[^0-9,]/g, ""))}
-                            onBlur={() => saveEdit(r.date, sh.columns[i].name, origVal, editVal, v)}
+                            onBlur={() => saveEdit(r.date, sh.columns[i].key || sh.columns[i].name, origVal, editVal, v)}
                             onKeyDown={(e) => {
                               if (e.key === "Enter") e.target.blur();
                               if (e.key === "Escape") {
@@ -16779,11 +16808,12 @@ function computeBgfDailySnapshot(list, date, rules) {
     if (regionRules.length && regionRules.some((x) => dailySupKey(x.supplier) === dailySupKey(sup) && (x.regions || []).includes(r.center))) return;
     const pg = bgfPartOfGroup(r.supplierCode);
     if (pg) BGF_PART_BY_NAME[r.name] = pg;
-    const x = m.get(r.name) || { name: r.name, supplier: sup, qty: 0 };
+    const k = dailyProdKey(r.name, sup);
+    const x = m.get(k) || { name: r.name, supplier: sup, qty: 0 };
     x.qty += r.qty;
-    m.set(r.name, x);
+    m.set(k, x);
   });
-  return { products: Array.from(m.values()).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) };
+  return { products: sortDailyProducts(Array.from(m.values())) };
 }
 
 /* ---------- 이마트 델리 (2026-10-27): 피킹지·명세서 없이 일별 발주 집계·대시보드에만 ----------
@@ -18102,15 +18132,19 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
   const noPackAck = useSetting(`nopack_ack_${pv.channelKey}`, authToken);
   const [noPackNudge, setNoPackNudge] = useState(0);
   // 상품 목록: 템플릿 시트 순서(공급사별)대로, 템플릿에 없는 상품은 맨 뒤
+  // 이름이 같아도 공급사가 다르면 따로 한 줄 (2026-12-23 세븐 해들녘영농조합법인·농협경제지주 "즉석)꿀고구마"가 한 줄로 합쳐져
+  //  해들녘이 공급사 필터에 없고 농협경제지주 필터에 같이 들어갔음). 열쇠 = 공급사 + 상품명
+  const rowKeyOf = (r) => `${pv.supKey(r.vendor)}\u0001${r.name}`;
   const products = useMemo(() => {
     const m = new Map();
     rows.forEach((r) => {
-      const p = m.get(r.name) || { name: r.name, code: r.code, vendor: pv.supKey(r.vendor), box: r.box, qty: {}, total: 0, byCodeQty: {} };
+      const k = rowKeyOf(r);
+      const p = m.get(k) || { key: k, name: r.name, code: r.code, vendor: pv.supKey(r.vendor), box: r.box, qty: {}, total: 0, byCodeQty: {} };
       p.qty[r.center] = (p.qty[r.center] || 0) + r.qty;
       p.total += r.qty;
       const rc = String(r.code || "").trim();
       if (rc) p.byCodeQty[rc] = (p.byCodeQty[rc] || 0) + r.qty;
-      m.set(r.name, p);
+      m.set(k, p);
     });
     const list = Array.from(m.values());
     if (tplInfo) {
@@ -18196,7 +18230,7 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
     if (q && !p.name.toLowerCase().includes(q) && !String(p.code || "").toLowerCase().includes(q)) return false;
     return true;
   });
-  const selected = filtered.find((p) => p.name === selectedName) || filtered[0] || null;
+  const selected = filtered.find((p) => p.key === selectedName) || filtered[0] || null;
 
   const filterOn = vendorFilter !== "all" || !!searchQuery.trim();
   // 엑셀에 들어갈 시트 수: 발주 있는 상품 시트 + 그 공급사 피벗 (GS처럼 그날 상품만)
@@ -18250,7 +18284,9 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
     setErr("");
     try {
       await ensureFreshSettings([pv.infoKey, pv.pick && pv.pick.pickKey, pv.formKey, pv.orderKey, pv.centerOrderKey], authToken); // 상품 연결 기억(alias)은 화면이 스스로 저장하는 값이라 대상에서 뺌
-      const names = new Set((mode && mode.vendor ? products.filter((p) => p.vendor === mode.vendor) : filterOn ? filtered : products).map((p) => p.name));
+      // 받을 상품: 공급사 + 상품명 (이름이 같은 다른 공급사 상품은 따로)
+      const pickKeys = new Set((mode && mode.vendor ? products.filter((p) => p.vendor === mode.vendor) : filterOn ? filtered : products).map((p) => p.key));
+      const names = { has: (n) => products.some((p) => p.name === n && pickKeys.has(p.key)) }; // 상품명만 아는 곳(입수 경고 등)용
       // 입수 없는 신제품을 처리(입수 저장 또는 무시하기) 안 했으면 경고창을 다시 띄우고 멈춤 (2026-12-13)
       {
         const pend = noPackItems.filter((x) => names.has(x.name) && !(noPackAck && noPackAck.names && noPackAck.names[x.multi && x.code ? `${x.name}|${x.code}` : x.name]));
@@ -18280,7 +18316,7 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
       const dkByVendor = new Map(); // 당착: 공급사 -> { names, items: 상품 -> {센터: 수량}, centers }
       const ccPick = tplCentersKeyOf(pv) ? await settingNow(tplCentersKeyOf(pv)) : null; // 피킹지 센터 설정에서 뺀 센터
       const outRows = rows.filter((r) => {
-        if (!names.has(r.name)) return false;
+        if (!pickKeys.has(rowKeyOf(r))) return false;
         if (tplCenterOff(ccPick, r.center, "removedPick")) return false;
         const tp = tpOf(r);
         const a = regAdjOf(r.name, tp, r.center, r.code);
@@ -18316,7 +18352,7 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
       });
       // 당착 설정이 있는 상품은 그날 당착 센터 발주가 없어도 당착 시트에 0으로 남김 (그 공급사 발주가 있는 날만)
       products.forEach((p) => {
-        if (!names.has(p.name)) return;
+        if (!pickKeys.has(p.key)) return;
         const c = regCfgOfName(p.name, p.tpl);
         if (!c || !(c.allDangchak || (c.dangchak || []).length)) return;
         const d = dkByVendor.get(p.vendor) || { vendor: p.vendor, items: new Map(), centers: new Set() };
@@ -18350,7 +18386,7 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
       if (mode && mode.customer) {
         // 고객사 배포: 우리 피킹지에서 0고정·당착·지역 빼기 한 지역도 실제 발주 수량으로, 당착(오전현장) 시트 없이
         outRows.length = 0;
-        rows.forEach((r) => names.has(r.name) && outRows.push(r));
+        rows.forEach((r) => pickKeys.has(rowKeyOf(r)) && outRows.push(r));
         dangchakSheets.length = 0;
         hideRegionRows.clear();
       }
@@ -18777,12 +18813,12 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
                 ) : (
                   filtered.map((p) => (
                     <button
-                      key={p.name}
-                      onClick={() => setSelectedName(p.name)}
+                      key={p.key}
+                      onClick={() => setSelectedName(p.key)}
                       className="rowhover"
                       style={{
                         display: "block", width: "100%", textAlign: "left", padding: "11px 14px", border: "none",
-                        background: selected && selected.name === p.name ? T.bg : "transparent", borderBottom: `1px solid #EEECE3`, cursor: "pointer", fontFamily: "inherit",
+                        background: selected && selected.key === p.key ? T.bg : "transparent", borderBottom: `1px solid #EEECE3`, cursor: "pointer", fontFamily: "inherit",
                       }}
                     >
                       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>

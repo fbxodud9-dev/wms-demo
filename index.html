@@ -10654,7 +10654,7 @@ function dashSplitDangchak(ch, date, day, partOf, edits, rules) {
   var ed = edits && edits[date] ? _defineProperty({}, date, Object.fromEntries(Object.entries(edits[date]).filter(function (_ref81) {
     var _ref82 = _slicedToArray(_ref81, 1),
       n = _ref82[0];
-    return isDk(n);
+    return isDk(dailyColBase(n));
   }))) : null;
   var t2 = buildBrandDailyTable(date.slice(0, 7), _defineProperty({}, date, dDay), partOf, ed, rules);
   var r2 = t2.rows.find(function (x) {
@@ -17116,6 +17116,26 @@ function computeGsDailySnapshot(orders, date, rules) {
     products: list
   };
 }
+var dailyProdKey = function dailyProdKey(name, sup) {
+  return "".concat(name, "\x01").concat(sup || "");
+};
+var dailySupColKey = function dailySupColKey(name, sup) {
+  return "".concat(name, "\u27E6").concat(sup || "", "\u27E7");
+};
+var dailyColBase = function dailyColBase(k) {
+  return String(k || "").replace(/⟦[^⟧]*⟧$/, "");
+};
+var dailyColSup = function dailyColSup(k) {
+  return (/⟦([^⟧]*)⟧$/.exec(String(k || "")) || [])[1];
+};
+var dailyColLabel = function dailyColLabel(k) {
+  return dailyColSup(k) !== undefined ? "".concat(dailyColBase(k), " (").concat(dailyColSup(k), ")") : String(k || "");
+};
+var sortDailyProducts = function sortDailyProducts(list) {
+  return list.sort(function (a, b) {
+    return a.name < b.name ? -1 : a.name > b.name ? 1 : String(a.supplier || "").localeCompare(String(b.supplier || ""), "ko");
+  });
+};
 var dailyEditsKey = function dailyEditsKey(month) {
   return "daily_edits_".concat(month.replace("-", ""));
 };
@@ -17139,12 +17159,14 @@ function applyDailyEdits(days, editsBySheet) {
     Object.entries(m).forEach(function (_ref141) {
       var _cur$i$_orig;
       var _ref142 = _slicedToArray(_ref141, 2),
-        name = _ref142[0],
+        key = _ref142[0],
         q = _ref142[1];
       var n = Number(q);
       if (!Number.isFinite(n)) return;
+      var name = dailyColBase(key);
+      var sup = dailyColSup(key);
       var i = cur.findIndex(function (p) {
-        return p.name === name;
+        return p.name === name && (sup === undefined || String(p.supplier || "") === sup);
       });
       if (i >= 0) cur[i] = _objectSpread(_objectSpread({}, cur[i]), {}, {
         qty: n,
@@ -17152,7 +17174,7 @@ function applyDailyEdits(days, editsBySheet) {
         _edited: true
       });else cur.push({
         name: name,
-        supplier: supOf.get(name) || "",
+        supplier: sup !== undefined ? sup : supOf.get(name) || "",
         qty: n,
         _orig: 0,
         _edited: true
@@ -17412,18 +17434,17 @@ function computeSevenDailySnapshot(sevenOrders, date, rules) {
     if (regionRules.length && regionRules.some(function (x) {
       return dailySupKey(x.supplier) === dailySupKey(sup) && (x.regions || []).includes(r.center);
     })) return;
-    var x = m.get(r.name) || {
+    var k = dailyProdKey(r.name, sup);
+    var x = m.get(k) || {
       name: r.name,
       supplier: sup,
       qty: 0
     };
     x.qty += r.qty;
-    m.set(r.name, x);
+    m.set(k, x);
   });
   return {
-    products: Array.from(m.values()).sort(function (a, b) {
-      return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
-    })
+    products: sortDailyProducts(Array.from(m.values()))
   };
 }
 function computeEmartDailySnapshot(emartOrders, date, rules) {
@@ -17436,23 +17457,23 @@ function computeEmartDailySnapshot(emartOrders, date, rules) {
     return o.createdAt === date;
   })).forEach(function (r) {
     if (regionRules.length) {
-      var sup = dailySupKey(emartVendorKey(r.vendor));
+      var _sup = dailySupKey(emartVendorKey(r.vendor));
       if (regionRules.some(function (x) {
-        return dailySupKey(x.supplier) === sup && (x.regions || []).includes(r.center);
+        return dailySupKey(x.supplier) === _sup && (x.regions || []).includes(r.center);
       })) return;
     }
-    var x = m.get(r.name) || {
+    var sup = emartVendorKey(r.vendor);
+    var k = dailyProdKey(r.name, sup);
+    var x = m.get(k) || {
       name: r.name,
-      supplier: emartVendorKey(r.vendor),
+      supplier: sup,
       qty: 0
     };
     x.qty += r.qty;
-    m.set(r.name, x);
+    m.set(k, x);
   });
   return {
-    products: Array.from(m.values()).sort(function (a, b) {
-      return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
-    })
+    products: sortDailyProducts(Array.from(m.values()))
   };
 }
 var PACK_EMART_MEMO = new WeakMap();
@@ -17623,10 +17644,22 @@ function buildBrandDailyTable(month, days, partOf, edits, rules) {
   }, function (_, i) {
     return "".concat(month, "-").concat(String(i + 1).padStart(2, "0"));
   });
+  var supsOfName = new Map();
+  Object.values(days).forEach(function (d) {
+    return (d.products || []).forEach(function (p) {
+      if (!supsOfName.has(p.name)) supsOfName.set(p.name, new Set());
+      supsOfName.get(p.name).add(p.supplier || "미지정");
+    });
+  });
+  var colKeyOf = function colKeyOf(p) {
+    return supsOfName.has(p.name) && supsOfName.get(p.name).size > 1 ? dailySupColKey(p.name, p.supplier || "미지정") : p.name;
+  };
   var cols = new Map();
   Object.values(days).forEach(function (d) {
     return (d.products || []).forEach(function (p) {
-      return !cols.has(p.name) && cols.set(p.name, {
+      var k = colKeyOf(p);
+      if (!cols.has(k)) cols.set(k, {
+        key: k,
         name: p.name,
         supplier: p.supplier || "미지정"
       });
@@ -17668,12 +17701,12 @@ function buildBrandDailyTable(month, days, partOf, edits, rules) {
     var d = days[date];
     var all = d && d.products || [];
     var qtyBy = new Map(all.map(function (p) {
-      return [p.name, p.qty];
+      return [colKeyOf(p), p.qty];
     }));
     var editedBy = new Map(all.filter(function (p) {
       return p._edited;
     }).map(function (p) {
-      return [p.name, p._orig];
+      return [colKeyOf(p), p._orig];
     }));
     var sum = function sum(f) {
       return all.filter(f).reduce(function (a, p) {
@@ -17682,7 +17715,7 @@ function buildBrandDailyTable(month, days, partOf, edits, rules) {
     };
     return {
       orig: columns.map(function (c) {
-        return editedBy.has(c.name) ? editedBy.get(c.name) : undefined;
+        return editedBy.has(c.key) ? editedBy.get(c.key) : undefined;
       }),
       date: date,
       inDate: addDaysStr(date, 1),
@@ -17698,7 +17731,7 @@ function buildBrandDailyTable(month, days, partOf, edits, rules) {
       }),
       cold: null,
       cells: columns.map(function (c) {
-        return qtyBy.get(c.name) || 0;
+        return qtyBy.get(c.key) || 0;
       }),
       cls: columns.map(function (c) {
         return String(partAt(date, c) === 2 ? 2 : 1);
@@ -18440,7 +18473,7 @@ function GsDailyPage(_ref151) {
             }
             return _context58.abrupt("return");
           case 9:
-            if (!(!revert && n > Math.max((curVal || 0) * 3, (curVal || 0) + 1000) && !confirm("".concat(colName, "\n").concat(date.slice(5).replace("-", "/"), " \uC218\uB7C9\uC744 ").concat((curVal || 0).toLocaleString(), " \u2192 ").concat(n.toLocaleString(), "(\uC73C)\uB85C \uBC14\uAFC0\uAE4C\uC694?\n(\uC9C0\uAE08\uBCF4\uB2E4 \uB9CE\uC774 \uCEE4\uC694. \uC22B\uC790\uB97C \uB2E4\uC2DC \uD655\uC778\uD574\uC8FC\uC138\uC694)")))) {
+            if (!(!revert && n > Math.max((curVal || 0) * 3, (curVal || 0) + 1000) && !confirm("".concat(dailyColLabel(colName), "\n").concat(date.slice(5).replace("-", "/"), " \uC218\uB7C9\uC744 ").concat((curVal || 0).toLocaleString(), " \u2192 ").concat(n.toLocaleString(), "(\uC73C)\uB85C \uBC14\uAFC0\uAE4C\uC694?\n(\uC9C0\uAE08\uBCF4\uB2E4 \uB9CE\uC774 \uCEE4\uC694. \uC22B\uC790\uB97C \uB2E4\uC2DC \uD655\uC778\uD574\uC8FC\uC138\uC694)")))) {
               _context58.next = 11;
               break;
             }
@@ -18735,7 +18768,7 @@ function GsDailyPage(_ref151) {
   }, React.createElement("tbody", null, editList.map(function (e) {
     var tb = table.sheets[e.sk === "이마트" ? "이마트" : gsDailySheetOf(e.name)] || table.sheets.GS;
     var ci = tb.columns.findIndex(function (c) {
-      return c.name === e.name;
+      return (c.key || c.name) === e.name;
     });
     var row = tb.rows.find(function (r) {
       return r.date === e.date;
@@ -18756,7 +18789,7 @@ function GsDailyPage(_ref151) {
         padding: "5px 6px",
         fontWeight: 600
       }
-    }, e.name), React.createElement("td", {
+    }, dailyColLabel(e.name)), React.createElement("td", {
       style: {
         padding: "5px 6px",
         textAlign: "right",
@@ -18854,7 +18887,7 @@ function GsDailyPage(_ref151) {
   }), colIdx.map(function (i, k) {
     var c = sh.columns[i];
     return React.createElement("th", {
-      key: c.name,
+      key: c.key || c.name,
       style: _objectSpread(_objectSpread({}, th), {}, {
         textAlign: "right",
         minWidth: 96,
@@ -18926,7 +18959,7 @@ function GsDailyPage(_ref151) {
           return e.preventDefault();
         },
         onClick: function onClick() {
-          return saveEdit(r.date, sh.columns[i].name, origVal, "", v, true);
+          return saveEdit(r.date, sh.columns[i].key || sh.columns[i].name, origVal, "", v, true);
         },
         title: "\uC6D0\uB798 \uAC12 ".concat(origVal.toLocaleString(), "(\uC73C)\uB85C"),
         style: {
@@ -18945,7 +18978,7 @@ function GsDailyPage(_ref151) {
           return setEditVal(e.target.value.replace(/[^0-9,]/g, ""));
         },
         onBlur: function onBlur() {
-          return saveEdit(r.date, sh.columns[i].name, origVal, editVal, v);
+          return saveEdit(r.date, sh.columns[i].key || sh.columns[i].name, origVal, editVal, v);
         },
         onKeyDown: function onKeyDown(e) {
           if (e.key === "Enter") e.target.blur();
@@ -32454,18 +32487,17 @@ function computeBgfDailySnapshot(list, date, rules) {
     })) return;
     var pg = bgfPartOfGroup(r.supplierCode);
     if (pg) BGF_PART_BY_NAME[r.name] = pg;
-    var x = m.get(r.name) || {
+    var k = dailyProdKey(r.name, sup);
+    var x = m.get(k) || {
       name: r.name,
       supplier: sup,
       qty: 0
     };
     x.qty += r.qty;
-    m.set(r.name, x);
+    m.set(k, x);
   });
   return {
-    products: Array.from(m.values()).sort(function (a, b) {
-      return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
-    })
+    products: sortDailyProducts(Array.from(m.values()))
   };
 }
 var emdeliDailyKey = function emdeliDailyKey(month) {
@@ -35354,10 +35386,15 @@ function EmartPickingView(_ref253) {
     _useState444 = _slicedToArray(_useState443, 2),
     noPackNudge = _useState444[0],
     setNoPackNudge = _useState444[1];
+  var rowKeyOf = function rowKeyOf(r) {
+    return "".concat(pv.supKey(r.vendor), "\x01").concat(r.name);
+  };
   var products = useMemo(function () {
     var m = new Map();
     rows.forEach(function (r) {
-      var p = m.get(r.name) || {
+      var k = rowKeyOf(r);
+      var p = m.get(k) || {
+        key: k,
         name: r.name,
         code: r.code,
         vendor: pv.supKey(r.vendor),
@@ -35370,7 +35407,7 @@ function EmartPickingView(_ref253) {
       p.total += r.qty;
       var rc = String(r.code || "").trim();
       if (rc) p.byCodeQty[rc] = (p.byCodeQty[rc] || 0) + r.qty;
-      m.set(r.name, p);
+      m.set(k, p);
     });
     var list = Array.from(m.values());
     if (tplInfo) {
@@ -35488,7 +35525,7 @@ function EmartPickingView(_ref253) {
     return true;
   });
   var selected = filtered.find(function (p) {
-    return p.name === selectedName;
+    return p.key === selectedName;
   }) || filtered[0] || null;
   var filterOn = vendorFilter !== "all" || !!searchQuery.trim();
   var sheetCountFor = function sheetCountFor(list) {
@@ -35549,6 +35586,7 @@ function EmartPickingView(_ref253) {
   function _exportAll() {
     _exportAll = _asyncToGenerator(_regeneratorRuntime().mark(function _callee90(activeName) {
       var mode,
+        pickKeys,
         names,
         pend,
         freshInfo,
@@ -35581,16 +35619,23 @@ function EmartPickingView(_ref253) {
             _context92.next = 6;
             return ensureFreshSettings([pv.infoKey, pv.pick && pv.pick.pickKey, pv.formKey, pv.orderKey, pv.centerOrderKey], authToken);
           case 6:
-            names = new Set((mode && mode.vendor ? products.filter(function (p) {
+            pickKeys = new Set((mode && mode.vendor ? products.filter(function (p) {
               return p.vendor === mode.vendor;
             }) : filterOn ? filtered : products).map(function (p) {
-              return p.name;
+              return p.key;
             }));
+            names = {
+              has: function has(n) {
+                return products.some(function (p) {
+                  return p.name === n && pickKeys.has(p.key);
+                });
+              }
+            };
             pend = noPackItems.filter(function (x) {
               return names.has(x.name) && !(noPackAck && noPackAck.names && noPackAck.names[x.multi && x.code ? "".concat(x.name, "|").concat(x.code) : x.name]);
             });
             if (!pend.length) {
-              _context92.next = 11;
+              _context92.next = 12;
               break;
             }
             setNoPackNudge(function (n) {
@@ -35599,7 +35644,7 @@ function EmartPickingView(_ref253) {
             throw new Error("\uC785\uC218\uB97C \uBAA8\uB974\uB294 \uC2E0\uC81C\uD488 ".concat(pend.length, "\uAC1C\uAC00 \uC788\uC5B4\uC694 (").concat(pend.map(function (x) {
               return x.name;
             }).slice(0, 3).join(", ")).concat(pend.length > 3 ? " 등" : "", "). \uACBD\uACE0\uCC3D\uC5D0\uC11C \uC785\uC218\uB97C \uB123\uAC70\uB098 [\uBB34\uC2DC\uD558\uAE30]\uB97C \uB20C\uB7EC\uC8FC\uC138\uC694."));
-          case 11:
+          case 12:
             freshInfo = pv.infoKey && SETTING_CACHE[pv.infoKey] || emInfo || {};
             _packPlanFrom = packPlanFrom(freshInfo), packOverride = _packPlanFrom.po, packSrc = _packPlanFrom.src;
             sheetRank = null;
@@ -35619,21 +35664,21 @@ function EmartPickingView(_ref253) {
             blankKeys = new Set();
             dkByVendor = new Map();
             if (!tplCentersKeyOf(pv)) {
-              _context92.next = 25;
+              _context92.next = 26;
               break;
             }
-            _context92.next = 22;
+            _context92.next = 23;
             return settingNow(tplCentersKeyOf(pv));
-          case 22:
+          case 23:
             _context92.t0 = _context92.sent;
-            _context92.next = 26;
+            _context92.next = 27;
             break;
-          case 25:
-            _context92.t0 = null;
           case 26:
+            _context92.t0 = null;
+          case 27:
             ccPick = _context92.t0;
             outRows = rows.filter(function (r) {
-              if (!names.has(r.name)) return false;
+              if (!pickKeys.has(rowKeyOf(r))) return false;
               if (tplCenterOff(ccPick, r.center, "removedPick")) return false;
               var tp = tpOf(r);
               var a = regAdjOf(r.name, tp, r.center, r.code);
@@ -35673,7 +35718,7 @@ function EmartPickingView(_ref253) {
               return !a;
             });
             products.forEach(function (p) {
-              if (!names.has(p.name)) return;
+              if (!pickKeys.has(p.key)) return;
               var c = regCfgOfName(p.name, p.tpl);
               if (!c || !(c.allDangchak || (c.dangchak || []).length)) return;
               var d = dkByVendor.get(p.vendor) || {
@@ -35757,7 +35802,7 @@ function EmartPickingView(_ref253) {
             if (mode && mode.customer) {
               outRows.length = 0;
               rows.forEach(function (r) {
-                return names.has(r.name) && outRows.push(r);
+                return pickKeys.has(rowKeyOf(r)) && outRows.push(r);
               });
               dangchakSheets.length = 0;
               hideRegionRows.clear();
@@ -35831,12 +35876,12 @@ function EmartPickingView(_ref253) {
             })) : null;
             fileName = mode ? "".concat(pv.label, "_").concat(mode.vendor, "_").concat(mode.customer ? "고객사배포" : "수정용", "_").concat(activeDate, ".xlsx").replace(/[\\/:*?"<>|]/g, "") : undefined;
             if (!(mode && !outRows.length)) {
-              _context92.next = 41;
+              _context92.next = 42;
               break;
             }
             throw new Error("이 공급사 발주가 없어요.");
-          case 41:
-            _context92.next = 43;
+          case 42:
+            _context92.next = 44;
             return pv.download(outRows, activeDate, customTpl, activeName, {
               dnInfo: freshInfo,
               packOverride: packOverride,
@@ -35855,10 +35900,10 @@ function EmartPickingView(_ref253) {
               customerCopy: !!(mode && mode.customer),
               fileName: fileName
             });
-          case 43:
+          case 44:
             rep = _context92.sent;
             if (!mode) {
-              _context92.next = 47;
+              _context92.next = 48;
               break;
             }
             logUi(mode.customer ? "download_customer_picking" : "download_edit_picking", "".concat(pv.label, " ").concat(mode.vendor, " ").concat(activeDate), {
@@ -35867,7 +35912,7 @@ function EmartPickingView(_ref253) {
               vendor: mode.vendor
             });
             return _context92.abrupt("return");
-          case 47:
+          case 48:
             if (rep.held) setVerify(function (v) {
               return v ? _objectSpread(_objectSpread({}, v), {}, {
                 held: rep.held
@@ -35875,21 +35920,21 @@ function EmartPickingView(_ref253) {
             });
             if (rep) rep.packSrc = packSrc;
             setReport(rep);
-            _context92.next = 55;
+            _context92.next = 56;
             break;
-          case 52:
-            _context92.prev = 52;
+          case 53:
+            _context92.prev = 53;
             _context92.t1 = _context92["catch"](3);
             setErr("\uD53C\uD0B9\uC9C0\uB97C \uB9CC\uB4E4\uC9C0 \uBABB\uD588\uC5B4\uC694: ".concat(_context92.t1.message));
-          case 55:
-            _context92.prev = 55;
+          case 56:
+            _context92.prev = 56;
             setExporting(false);
-            return _context92.finish(55);
-          case 58:
+            return _context92.finish(56);
+          case 59:
           case "end":
             return _context92.stop();
         }
-      }, _callee90, null, [[3, 52, 55, 58]]);
+      }, _callee90, null, [[3, 53, 56, 59]]);
     }));
     return _exportAll.apply(this, arguments);
   }
@@ -36684,9 +36729,9 @@ function EmartPickingView(_ref253) {
     text: "\uC870\uAC74\uC5D0 \uB9DE\uB294 \uC0C1\uD488\uC774 \uC5C6\uC2B5\uB2C8\uB2E4."
   }) : filtered.map(function (p) {
     return React.createElement("button", {
-      key: p.name,
+      key: p.key,
       onClick: function onClick() {
-        return setSelectedName(p.name);
+        return setSelectedName(p.key);
       },
       className: "rowhover",
       style: {
@@ -36695,7 +36740,7 @@ function EmartPickingView(_ref253) {
         textAlign: "left",
         padding: "11px 14px",
         border: "none",
-        background: selected && selected.name === p.name ? T.bg : "transparent",
+        background: selected && selected.key === p.key ? T.bg : "transparent",
         borderBottom: "1px solid #EEECE3",
         cursor: "pointer",
         fontFamily: "inherit"
