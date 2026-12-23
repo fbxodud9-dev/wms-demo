@@ -2028,7 +2028,7 @@ function canDo(perm) {
 // 화면이 알아서 저장하는 설정(배운 업체코드·상품 연결·확인한 신제품)은 설정 권한 없이도 저장
 //  - 일별 집계 월별 자동 기록(daily_emart_202610 등)도 화면이 알아서 저장
 //  - 일별 집계 손 수정(daily_edits_)은 '수량·상품 수정' 권한
-const QUIET_SETTING_RE = /^(nopack_ack_|known_products_|emart_vendor_codes$|emart_product_alias$|seven_product_alias$|wms_|daily_(gsfrozen|emfrozen|emart|seven|sevenfrozen|bgf|bgffrozen|emdeli)_\d{6}$|emdeli_raw_\d{8}$|emdeli_shift_v1$|sevenfrozen_product_alias$|bgf_product_alias$|bgffrozen_product_alias$|bgf_vendor_codes$)/;
+const QUIET_SETTING_RE = /^(nopack_ack_|known_products_|emart_vendor_codes$|emart_product_alias$|gssuper_new_supplier$|seven_product_alias$|wms_|daily_(gsfrozen|emfrozen|emart|seven|sevenfrozen|bgf|bgffrozen|emdeli)_\d{6}$|emdeli_raw_\d{8}$|emdeli_shift_v1$|sevenfrozen_product_alias$|bgf_product_alias$|bgffrozen_product_alias$|bgf_vendor_codes$)/;
 const settingPermOf = (key) => (QUIET_SETTING_RE.test(key) ? null : /^daily_edits_/.test(key) ? "edit" : key === "excluded_items" ? "delete" : "settings");
 const NO_SETTINGS_PERM_MSG = "설정을 바꿀 권한이 없어요. 관리자에게 '설정 변경' 권한을 요청해주세요.";
 const noPermMsgOf = (perm) => (perm === "edit" ? "수정 권한이 없어요. 관리자에게 '수량·상품 수정' 권한을 요청해주세요." : NO_SETTINGS_PERM_MSG);
@@ -17515,26 +17515,43 @@ async function buildGssFillWorkbook(templateBuffer, rows, date, opts = {}) {
   // 피벗 -> 그 피벗을 보는 명세서의 공급자 상호(V6)
   const supNorm = (v) => String(v || "").replace(/\(주\)|㈜|주식회사|유한회사|농업회사법인|영농조합법인|\s/g, "");
   const pivSup = new Map();
+  const pivSupRaw = new Map(); // 팝업에 보여줄 공급자 상호 그대로
+  const pivUsed = new Set(); // 센터 시트가 실제로 보는 피벗
   tpl.sheets.forEach((sh) => {
     const v6 = sh.cells.get("V6");
-    const nm = v6 && typeof v6.v === "string" ? supNorm(v6.v) : "";
-    if (!nm) return;
+    const raw = v6 && typeof v6.v === "string" ? v6.v.trim() : "";
+    const nm = supNorm(raw);
     for (const [, c] of sh.cells) {
       const m = c.f && /VLOOKUP\([^,]+,\s*('(?:[^']|'')+'|[^!,()]+)!/.exec(c.f);
       if (m) {
         const pn = gssUnq(m[1]);
-        if (!pivSup.has(pn)) pivSup.set(pn, nm);
+        pivUsed.add(pn);
+        if (nm && !pivSup.has(pn)) {
+          pivSup.set(pn, nm);
+          pivSupRaw.set(pn, raw);
+        }
         break;
       }
     }
   });
+  // 신제품 공급사 선택 (2026-12-23): opts.supChoice = { 상품코드: 피벗 } (직원이 팝업에서 고른 것, 서버에 기억)
+  //  opts.askSup이면 아직 안 고른 신제품이 있을 때 파일을 만들지 않고 고를 목록만 돌려줌
+  const supChoice = opts.supChoice || {};
+  const needChoice = new Map();
   unknownRows.forEach((r) => {
     const cd = String(r.code || "").trim() || r.name;
     let it = newByCode.get(cd);
+    if (!it && needChoice.has(cd)) {
+      needChoice.get(cd).qty += r.qty;
+      return;
+    }
     if (!it) {
       let pn = null;
       let checkSup = false;
-      if (/엠디에스/.test(String(r.vendor || "")) || (opts.seedParts || []).join() === "mds") {
+      const chosen = supChoice[cd] && pivNames.includes(supChoice[cd]) ? supChoice[cd] : null;
+      if (chosen) {
+        pn = chosen;
+      } else if (/엠디에스/.test(String(r.vendor || "")) || (opts.seedParts || []).join() === "mds") {
         const frozen = /냉동/.test(r.name);
         const cand = pivNames.filter((n) => (frozen ? /냉동/.test(n) : !/냉동/.test(n)));
         pn = cand.find((n) => (frozen ? true : /냉장|익일/.test(n))) || cand[0] || pivNames[0] || null;
@@ -17547,6 +17564,10 @@ async function buildGssFillWorkbook(templateBuffer, rows, date, opts = {}) {
           if (pn) checkSup = true;
         }
       }
+      if (opts.askSup && !chosen) {
+        needChoice.set(cd, { code: cd, name: r.name, vendor: r.vendor || "", qty: r.qty, guess: pn || "", sure: !!pn && !checkSup });
+        return;
+      }
       if (!pn) {
         report.unknown.push({ name: r.name, code: cd, center: r.center, qty: r.qty, why: "원본에 없는 공급사" });
         return;
@@ -17557,6 +17578,11 @@ async function buildGssFillWorkbook(templateBuffer, rows, date, opts = {}) {
     }
     it.qty[r.center] = (it.qty[r.center] || 0) + r.qty;
   });
+  const supOptions = pivNames
+    .filter((n) => pivUsed.has(n))
+    .map((n) => ({ pivot: n, label: pivSupRaw.get(n) ? `${pivSupRaw.get(n)} (${n})` : n }));
+  if (opts.askSup && needChoice.size) return { needChoice: [...needChoice.values()], supOptions };
+  report.supOptions = supOptions;
   newByCode.forEach((it) => want.set(it.pivot + "|" + it.k, { pivot: it.pivot, k: it.k, header: it.name, qty: it.qty }));
   const dates = gssDatesOf(rows, date);
   // 거래명세서 상품코드 칸(L열)이 원본에서 잘못 적힌 줄은 발주파일 코드로 바로잡음 (예: 발)족발편육↔발)마늘편육 코드가 서로 바뀌어 있었음)
@@ -17594,7 +17620,7 @@ async function buildGssFillWorkbook(templateBuffer, rows, date, opts = {}) {
   if (newByCode.size) tpl.sheets.forEach((x) => readSheetCells(x, tpl.sst));
   newByCode.forEach((it) => {
     const sheets = gssAddItemRows(tpl, it.pivot, it.k, it);
-    report.added.push({ name: it.name, code: it.code, pivot: it.pivot, sheets: sheets.length, qty: Object.values(it.qty).reduce((a, b) => a + b, 0), checkSup: it.checkSup });
+    report.added.push({ name: it.name, code: it.code, pivot: it.pivot, label: (supOptions.find((o) => o.pivot === it.pivot) || {}).label || it.pivot, sheets: sheets.length, qty: Object.values(it.qty).reduce((a, b) => a + b, 0), checkSup: it.checkSup, vendor: "" });
   });
   // 수식 결과값 다시 계산
   tpl.sheets.forEach((s) => readSheetCells(s, tpl.sst));
@@ -17658,7 +17684,54 @@ function fetchGssInvTemplate(part) {
   });
 }
 // kind "pick": 엠디에스 피킹지 / "inv": 거래명세서 (part = super·fresh·mds)
-function GsSuperMdsView({ orders = [], kind = "pick", part = "mds" }) {
+// GS슈퍼 신제품 공급사 선택 기억 (서버 설정 gssuper_new_supplier): { "명세서종류|상품코드": 피벗 }
+const GSS_SUP_KEY = "gssuper_new_supplier";
+function GssSupplierModal({ items, options, onCancel, onSave, saving }) {
+  // 공급사 이름이 정확히 같은 명세서(또는 엠디에스 냉동·냉장)만 미리 골라두고, 추측은 빈칸 → 직원이 꼭 확인하고 고르게
+  const [pick, setPick] = useState(() => Object.fromEntries(items.map((x) => [x.code, x.sure ? x.guess || "" : ""])));
+  const ready = items.every((x) => pick[x.code]);
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(20,22,20,0.55)", zIndex: 1500, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "'IBM Plex Sans KR', sans-serif", color: T.ink }}>
+      <div role="dialog" aria-modal="true" style={{ background: T.surface, borderRadius: 12, width: "min(760px, 100%)", maxHeight: "86vh", display: "flex", flexDirection: "column", boxShadow: "0 18px 50px rgba(0,0,0,0.25)" }}>
+        <div style={{ padding: "18px 22px 10px", borderBottom: `1px solid ${T.border}` }}>
+          <div style={{ fontSize: 17, fontWeight: 800 }}>신제품 공급사 선택</div>
+          <div style={{ fontSize: 12.5, color: T.inkSoft, marginTop: 4, lineHeight: 1.6 }}>
+            원본에 없던 상품이에요. 어느 공급사 명세서(피벗)에 넣을지 골라주세요. 고른 곳에 상품 줄이 추가되고, 이 상품코드는 기억해서 다음부터는 묻지 않아요.
+            <br />※ GS 발주파일의 공급사(예: 대광푸드)와 실제 명세서 공급자(예: 리더스푸드)가 다를 수 있어요.
+          </div>
+        </div>
+        <div style={{ overflow: "auto", padding: "10px 22px" }}>
+          {items.map((x) => (
+            <div key={x.code} style={{ padding: "10px 0", borderBottom: `1px solid ${T.border}` }}>
+              <div style={{ fontSize: 13.5, fontWeight: 700 }}>{x.name}</div>
+              <div style={{ fontSize: 12, color: T.inkSoft, margin: "2px 0 6px" }}>
+                상품코드 {x.code} · 발주파일 공급사 {x.vendor || "-"} · {Number(x.qty || 0).toLocaleString()}개
+                {!x.sure && <span style={{ color: T.danger, fontWeight: 700 }}> · 원본에 이 공급사 이름의 명세서가 없어요 - 골라주세요{x.guess ? ` (같은 공급사 상품이 많은 곳: ${(options.find((o) => o.pivot === x.guess) || {}).label || x.guess})` : ""}</span>}
+              </div>
+              <select value={pick[x.code] || ""} onChange={(e) => setPick((p) => ({ ...p, [x.code]: e.target.value }))} style={{ ...inputStyle, width: "100%", borderColor: pick[x.code] ? T.border : T.danger }}>
+                <option value="">공급사 명세서 선택…</option>
+                {options.map((o) => (
+                  <option key={o.pivot} value={o.pivot}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ))}
+        </div>
+        <div style={{ padding: "12px 22px 18px", display: "flex", gap: 8, justifyContent: "flex-end", borderTop: `1px solid ${T.border}` }}>
+          <button onClick={onCancel} disabled={saving} style={{ ...smallBtnStyle }}>
+            취소
+          </button>
+          <button className="primary-btn" onClick={() => onSave(pick)} disabled={!ready || saving} style={{ ...primaryBtnStyle, opacity: !ready || saving ? 0.6 : 1 }}>
+            {saving ? "저장하는 중..." : "저장하고 엑셀 만들기"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+function GsSuperMdsView({ orders = [], kind = "pick", part = "mds", authToken }) {
   const isInv = kind === "inv";
   const nm = isInv ? `${GSS_PART_LABEL[part]} 거래명세서` : "엠디에스 피킹검수";
   const dates = useMemo(() => Array.from(new Set(orders.map((o) => o.createdAt).filter(Boolean))).sort().reverse(), [orders]);
@@ -17670,13 +17743,56 @@ function GsSuperMdsView({ orders = [], kind = "pick", part = "mds" }) {
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState(null);
   const [err, setErr] = useState("");
+  const choiceKind = isInv ? part : "mdspick";
+  const [supModal, setSupModal] = useState(null);
+  const [supSaving, setSupSaving] = useState(false);
+  async function loadChoices() {
+    let v = null;
+    if (authToken) {
+      try {
+        v = (await apiFetch(`/settings/${GSS_SUP_KEY}`, authToken)).value ?? null;
+      } catch (e) {
+        throw new Error("서버에서 신제품 공급사 선택을 못 읽었어요. 잠시 뒤 다시 눌러주세요.");
+      }
+    }
+    const m = {};
+    Object.entries((v && typeof v === "object" && v) || {}).forEach(([k, pv]) => {
+      const i = k.indexOf("|");
+      if (i > 0 && k.slice(0, i) === choiceKind) m[k.slice(i + 1)] = pv;
+    });
+    return m;
+  }
+  async function saveChoices(pick, items) {
+    setSupSaving(true);
+    try {
+      const r = await writeSettingSafe(GSS_SUP_KEY, authToken, (cur) => {
+        items.forEach((x) => pick[x.code] && (cur[`${choiceKind}|${x.code}`] = pick[x.code]));
+        return cur;
+      });
+      if (!r.ok) throw new Error(r.error || "저장하지 못했어요");
+      publishSetting(GSS_SUP_KEY, r.value);
+      setSupModal(null);
+      await download();
+    } catch (e) {
+      setErr(e.message || String(e));
+    } finally {
+      setSupSaving(false);
+    }
+  }
   async function download() {
     setBusy(true);
     setErr("");
     setRes(null);
     try {
       const buf = isInv ? await fetchGssInvTemplate(part) : await fetchGssTemplate("mds");
-      const { bytes, report } = await buildGssFillWorkbook(buf, rows, date, { seedParts: isInv ? ["mds", "super", "fresh"] : ["mds"], fixCodes: isInv });
+      const supChoice = await loadChoices();
+      const baseOpts = { seedParts: isInv ? ["mds", "super", "fresh"] : ["mds"], fixCodes: isInv, supChoice };
+      const ask = await buildGssFillWorkbook(buf.slice(0), rows, date, { ...baseOpts, askSup: true });
+      if (ask.needChoice) {
+        setSupModal({ items: ask.needChoice, options: ask.supOptions });
+        return;
+      }
+      const { bytes, report } = ask;
       const got = report.matched.reduce((a, m) => a + m.qty, 0);
       const lost = report.unknown.reduce((a, u) => a + u.qty, 0) + report.missingRegions.reduce((a, m) => a + (Number(m.qty) || 0), 0);
       saveXlsxBuffer(bytes, `${nm.replace(/\s/g, "")}-${date.slice(5, 7)}${date.slice(8, 10)}.xlsx`);
@@ -17708,7 +17824,8 @@ function GsSuperMdsView({ orders = [], kind = "pick", part = "mds" }) {
         <Download size={15} />
         {busy ? "만드는 중..." : `${nm} 엑셀 (원본 그대로)`}
       </button>
-      {err && <div style={{ marginTop: 12, color: T.danger, fontSize: 13, fontWeight: 600 }}>피킹지를 만들지 못했어요: {err}</div>}
+      {err && <div style={{ marginTop: 12, color: T.danger, fontSize: 13, fontWeight: 600 }}>{isInv ? "명세서" : "피킹지"}를 만들지 못했어요: {err}</div>}
+      {supModal && <GssSupplierModal items={supModal.items} options={supModal.options} saving={supSaving} onCancel={() => setSupModal(null)} onSave={(pick) => saveChoices(pick, supModal.items)} />}
       {res && (
         <div style={{ marginTop: 14, background: T.surface, border: `1px solid ${res.lost ? T.danger : T.border}`, borderRadius: 10, padding: "16px 18px", fontSize: 13, lineHeight: 1.7 }}>
           <b>{isInv ? "명세서" : "피킹지"}에 들어간 수량 {res.got.toLocaleString()}개</b> / 발주 {total.toLocaleString()}개 · 상품 {res.matched.length}개
@@ -17719,13 +17836,21 @@ function GsSuperMdsView({ orders = [], kind = "pick", part = "mds" }) {
           )}
           {res.added && res.added.length > 0 && (
             <div style={{ marginTop: 6, color: T.amberDeep, fontSize: 12.5 }}>
-              원본에 없던 새 상품 {res.added.length}개는 같은 공급사 피벗과 {isInv ? "명세서" : "센터별 시트"}에 줄을 추가해서 넣었어요 (입수를 확인해 주세요): {res.added.map((x) => `${x.name}(${x.qty.toLocaleString()}개)`).join(", ")}
-              {res.added.some((x) => x.checkSup) && (
-                <div style={{ marginTop: 4, color: T.red, fontWeight: 700 }}>
-                  ⚠ 공급자 확인 필요: 원본 명세서에 발주 공급사 이름으로 된 명세서가 없어서, 같은 공급사 상품이 가장 많은 명세서에 넣었어요 →{" "}
-                  {res.added.filter((x) => x.checkSup).map((x) => `${x.name} → ${String(x.pivot).replace(/피벗.*$/, "")} 명세서`).join(", ")}
+              원본에 없던 새 상품 {res.added.length}개는 고른 공급사 {isInv ? "명세서" : "피벗·센터별 시트"}에 줄을 추가해서 넣었어요 (입수를 확인해 주세요):
+              {res.added.map((x) => (
+                <div key={x.code}>
+                  · {x.name} ({x.qty.toLocaleString()}개) → {x.label}
                 </div>
-              )}
+              ))}
+              <button
+                onClick={async () => {
+                  const opts = res.supOptions || [];
+                  setSupModal({ items: res.added.map((x) => ({ code: x.code, name: x.name, vendor: "", qty: x.qty, guess: x.pivot, sure: true })), options: opts });
+                }}
+                style={{ ...smallBtnStyle, marginTop: 6, padding: "4px 10px", fontSize: 12 }}
+              >
+                공급사 다시 고르기
+              </button>
             </div>
           )}
           {res.lost > 0 && (
@@ -17744,7 +17869,7 @@ function GsSuperMdsView({ orders = [], kind = "pick", part = "mds" }) {
     </div>
   );
 }
-function GsSuperInvoiceView({ orders = [] }) {
+function GsSuperInvoiceView({ orders = [], authToken }) {
   const [part, setPart] = useState("super");
   const byPart = useMemo(() => {
     const m = { super: [], fresh: [], mds: [] };
@@ -17764,7 +17889,7 @@ function GsSuperInvoiceView({ orders = [] }) {
           );
         })}
       </div>
-      <GsSuperMdsView key={"gssinv" + part} kind="inv" part={part} orders={byPart[part]} />
+      <GsSuperMdsView key={"gssinv" + part} kind="inv" part={part} orders={byPart[part]} authToken={authToken} />
     </div>
   );
 }
@@ -17793,7 +17918,7 @@ function GsSuperPickingView({ orders = [], authToken, onZeroLines }) {
         })}
       </div>
       {part === "mds" ? (
-        <GsSuperMdsView key="gssmds" orders={byPart.mds} />
+        <GsSuperMdsView key="gssmds" orders={byPart.mds} authToken={authToken} />
       ) : (
         <EmartPickingView key={`gss${part}`} pv={GSS_PV_CFG[part]} emartOrders={byPart[part]} authToken={authToken} onZeroLines={onZeroLines} />
       )}
@@ -22880,7 +23005,7 @@ function InvoiceCenter({ channel, onChannel, gsView, emartOrders, frozenOrders =
       onChannel={onChannel}
       title="거래명세서"
       renderReady={(c) =>
-        c === "gs" ? gsView : c === "emart" ? <EmartInvoiceView key="emart" emartOrders={emartOrders} authToken={authToken} /> : c === "gsfrozen" ? <EmartInvoiceView key="gsfrozen" cfg={GS_FROZEN_INV_CFG} emartOrders={frozenOrders} authToken={authToken} /> : c === "emfrozen" ? <EmartInvoiceView key="emfrozen" cfg={EM_FROZEN_INV_CFG} emartOrders={emFrozenOrders} authToken={authToken} /> : c === "seven" ? <EmartInvoiceView key="seven" cfg={SEVEN_INV_CFG} emartOrders={sevenOrders} authToken={authToken} /> : c === "sevenfrozen" ? <EmartInvoiceView key="sevenfrozen" cfg={SEVEN_FROZEN_INV_CFG} emartOrders={sevenFrozenOrders} authToken={authToken} /> : c === "bgf" ? <EmartInvoiceView key="bgf" cfg={BGF_INV_CFG} emartOrders={bgfOrders} authToken={authToken} /> : c === "bgffrozen" ? <EmartInvoiceView key="bgffrozen" cfg={BGF_FROZEN_INV_CFG} emartOrders={bgfFrozenOrders} authToken={authToken} /> : c === "gssuper" ? <GsSuperInvoiceView orders={gsSuperOrders} /> : null
+        c === "gs" ? gsView : c === "emart" ? <EmartInvoiceView key="emart" emartOrders={emartOrders} authToken={authToken} /> : c === "gsfrozen" ? <EmartInvoiceView key="gsfrozen" cfg={GS_FROZEN_INV_CFG} emartOrders={frozenOrders} authToken={authToken} /> : c === "emfrozen" ? <EmartInvoiceView key="emfrozen" cfg={EM_FROZEN_INV_CFG} emartOrders={emFrozenOrders} authToken={authToken} /> : c === "seven" ? <EmartInvoiceView key="seven" cfg={SEVEN_INV_CFG} emartOrders={sevenOrders} authToken={authToken} /> : c === "sevenfrozen" ? <EmartInvoiceView key="sevenfrozen" cfg={SEVEN_FROZEN_INV_CFG} emartOrders={sevenFrozenOrders} authToken={authToken} /> : c === "bgf" ? <EmartInvoiceView key="bgf" cfg={BGF_INV_CFG} emartOrders={bgfOrders} authToken={authToken} /> : c === "bgffrozen" ? <EmartInvoiceView key="bgffrozen" cfg={BGF_FROZEN_INV_CFG} emartOrders={bgfFrozenOrders} authToken={authToken} /> : c === "gssuper" ? <GsSuperInvoiceView orders={gsSuperOrders} authToken={authToken} /> : null
       }
       placeholderAction={(ch) => <BrandInvoiceSettingsButton ch={ch} authToken={authToken} detected={ch.brand === "EMART" ? emartDet : []} />}
     />
