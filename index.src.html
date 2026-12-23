@@ -3934,6 +3934,7 @@ function WMSApp() {
   const [sevenFrozenOrders, setSevenFrozenOrders] = useState([]); // 세븐 냉동 발주 (channel "SEVENFROZEN")
   const [bgfOrders, setBgfOrders] = useState([]); // BGF(CU) 발주 (channel "BGF")
   const [bgfFrozenOrders, setBgfFrozenOrders] = useState([]); // BGF 냉동 발주 (channel "BGFFROZEN")
+  const [gsSuperOrders, setGsSuperOrders] = useState([]); // GS슈퍼 발주 (channel "GSSUPER", 2026-12-23)
   const [pickChannel, setPickChannel] = useState("gs"); // 피킹지시서 출력 화면의 브랜드 탭
   const [invChannel, setInvChannel] = useState("gs"); // 거래명세서 화면의 브랜드 탭
   const loadCoreData = useCallback(async () => {
@@ -3965,6 +3966,7 @@ function WMSApp() {
       setSevenFrozenOrders(allOrders.filter((o) => o.channel === "SEVENFROZEN"));
       setBgfOrders(allOrders.filter((o) => o.channel === "BGF"));
       setBgfFrozenOrders(allOrders.filter((o) => o.channel === "BGFFROZEN"));
+      setGsSuperOrders(allOrders.filter((o) => o.channel === "GSSUPER"));
       setEmartOrders(allOrders.filter((o) => o.channel === "EMART"));
       setFrozenOrders(allOrders.filter((o) => o.channel === "GSFROZEN"));
       setTx(txRes.transactions.map(mapTxFromApi));
@@ -4042,6 +4044,7 @@ function WMSApp() {
     setSevenFrozenOrders((x) => x.filter(keepOf("SEVENFROZEN")));
     setBgfOrders((x) => x.filter(keepOf("BGF")));
     setBgfFrozenOrders((x) => x.filter(keepOf("BGFFROZEN")));
+    setGsSuperOrders((x) => x.filter(keepOf("GSSUPER")));
     const allWin = new Set(Object.values(win).flat());
     setLoadedDates((x) => (x ? x.filter((d) => !gone.has(d) || allWin.has(d)) : x));
   }, [pastView]);
@@ -4059,6 +4062,7 @@ function WMSApp() {
   const vSevenFrozenOrders = useMemo(() => onlyPast(sevenFrozenOrders), [sevenFrozenOrders, pastView]); // eslint-disable-line
   const vBgfOrders = useMemo(() => onlyPast(bgfOrders), [bgfOrders, pastView]); // eslint-disable-line
   const vBgfFrozenOrders = useMemo(() => onlyPast(bgfFrozenOrders), [bgfFrozenOrders, pastView]); // eslint-disable-line
+  const vGsSuperOrders = useMemo(() => onlyPast(gsSuperOrders), [gsSuperOrders, pastView]); // eslint-disable-line
 
   // 직원이 상품마스터에서 바꾼 상품 정보(입수·소비기한·표시 상품명·DC/당착 분류)를 로그인 후 한 번 불러온다
   const [productInfo, setProductInfoState] = useState({});
@@ -4356,6 +4360,7 @@ function WMSApp() {
     setSevenFrozenOrders([]);
     setBgfOrders([]);
     setBgfFrozenOrders([]);
+    setGsSuperOrders([]);
     setPickingDocs([]);
     setReady(false);
     try {
@@ -4790,6 +4795,11 @@ function WMSApp() {
   const deleteOrdersByDate = useCallback(
     async (date, channel) => {
       try {
+        if (channel === "GSSUPER") {
+          await apiFetch(`/orders/by-date/${date}/channel/${channel}`, authToken, { method: "DELETE" });
+          await loadCoreData();
+          return;
+        }
         if (channel === "SEVEN" || channel === "SEVENFROZEN" || channel === "BGF" || channel === "BGFFROZEN") {
           await apiFetch(`/orders/by-date/${date}/channel/${channel}`, authToken, { method: "DELETE" });
           await updateSetting({ SEVEN: sevenDailyKey, SEVENFROZEN: sevenFrozenDailyKey, BGF: bgfDailyKey, BGFFROZEN: bgfFrozenDailyKey }[channel](date.slice(0, 7)), authToken, (v) => {
@@ -4919,6 +4929,7 @@ function WMSApp() {
         { key: "orderinfo-emart", match: ["orderinfo-emart", "orderinfo-emfrozen", "orderinfo-emdeli"], label: "이마트24", tag: "일반·냉동·델리", icon: ClipboardList },
         { key: "orderinfo-seven", match: ["orderinfo-seven", "orderinfo-sevenfrozen"], label: "세븐일레븐", tag: "일반·냉동", icon: ClipboardList },
         { key: "orderinfo-bgf", match: ["orderinfo-bgf", "orderinfo-bgffrozen"], label: "BGF", tag: "일반·냉동", icon: ClipboardList },
+        { key: "orderinfo-gssuper", label: "GS슈퍼", icon: ClipboardList },
       ],
     },
     {
@@ -5264,6 +5275,19 @@ function WMSApp() {
             onDeleteDate={(d) => deleteOrdersByDate(d, "BGF")}
           />
         )}
+        {tab === "orderinfo-gssuper" && (
+          <EmartOrderPage items={items}
+            kind="GSSUPER"
+            channelTag="GSSUPER"
+            title="주문정보 (GS슈퍼)"
+            sub="GS슈퍼 발주파일(주문서, 주문자 GS슈퍼)을 올려요. GS 편의점과 섞이지 않고 피킹지시서 출력 > GS슈퍼에서 피킹지를 받아요."
+            emartOrders={vGsSuperOrders}
+            authToken={authToken}
+            onUpload={addOrdersBulk}
+            onRegisterItems={registerItemsBulk}
+            onDeleteDate={(d) => deleteOrdersByDate(d, "GSSUPER")}
+          />
+        )}
         {tab === "orderinfo-bgffrozen" && (
           <EmartOrderPage items={items}
             kind="BGFFROZEN"
@@ -5349,6 +5373,7 @@ function WMSApp() {
             sevenFrozenOrders={vSevenFrozenOrders}
             bgfOrders={vBgfOrders}
             bgfFrozenOrders={vBgfFrozenOrders}
+            gsSuperOrders={vGsSuperOrders}
             authToken={authToken}
             onZeroLines={zeroOrderLines}
             gsView={<PickingInspection orders={vOrders} onDeleteSupplier={pastView ? null : deleteSupplierOrders} orderCfg={orderCfg} productInfo={productInfo} authToken={authToken} onOrderCfgSaved={applyOrderCfg} onProductInfoSaved={applyProductInfo} />}
@@ -6832,8 +6857,8 @@ function OrderFamilySwitch({ tab, onGo }) {
     </div>
   );
 }
-const SEPARATE_CHANNELS = ["EMART", "GSFROZEN", "EMARTFROZEN", "SEVEN", "SEVENFROZEN", "BGF", "BGFFROZEN"];
-const PAST_DATE_TABS = new Set(["orderinfo", "orderinfo-gsfrozen", "orderinfo-emfrozen", "orderinfo-emart", "orderinfo-seven", "orderinfo-sevenfrozen", "orderinfo-bgf", "orderinfo-bgffrozen", "pickingedit", "pickinginspection", "invoice", "shipping"]);
+const SEPARATE_CHANNELS = ["EMART", "GSFROZEN", "EMARTFROZEN", "SEVEN", "SEVENFROZEN", "BGF", "BGFFROZEN", "GSSUPER"]; // GSSUPER: GS슈퍼 (2026-12-23, GS 화면·집계와 섞이지 않게)
+const PAST_DATE_TABS = new Set(["orderinfo", "orderinfo-gsfrozen", "orderinfo-emfrozen", "orderinfo-emart", "orderinfo-seven", "orderinfo-sevenfrozen", "orderinfo-bgf", "orderinfo-bgffrozen", "orderinfo-gssuper", "pickingedit", "pickinginspection", "invoice", "shipping"]);
 // 지금 화면이 어느 묶음 발주를 보는지 (📅 막대에 그 묶음의 최근 이틀·지난 날짜만 보이게)
 const groupOfChannel = (ch) => (SEPARATE_CHANNELS.includes(ch) ? ch : "GS");
 function pastGroupOf(tab, pickChannel, invChannel) {
@@ -6844,6 +6869,7 @@ function pastGroupOf(tab, pickChannel, invChannel) {
   if (tab === "orderinfo-sevenfrozen") return "SEVENFROZEN";
   if (tab === "orderinfo-bgf") return "BGF";
   if (tab === "orderinfo-bgffrozen") return "BGFFROZEN";
+  if (tab === "orderinfo-gssuper") return "GSSUPER";
   const key = tab === "pickinginspection" ? pickChannel : tab === "invoice" ? invChannel : "gs";
   const ch = (PICKING_CHANNELS.find((c) => c.key === key) || {}).brand || "GS";
   return groupOfChannel(ch);
@@ -7710,6 +7736,12 @@ function OrderInfo({ items, orders, onAdd, onAddBulk, onRegisterItemsBulk, onRek
     };
     const otherChannelRows = dataRows.filter(isEmartRow).length;
     if (otherChannelRows) dataRows = dataRows.filter((r) => !isEmartRow(r));
+    // GS슈퍼 발주파일(주문자 "GS슈퍼/")을 GS에 올리면 막음 (2026-12-23: GS슈퍼는 주문정보 (GS슈퍼)에서 따로)
+    {
+      const whoCol = headerN.findIndex((h) => h === "주문자");
+      if (whoCol !== -1 && dataRows.length && dataRows.every((r) => /GS슈퍼/.test(String(r[whoCol] || "")))) throw new Error(`${file.name}: GS슈퍼 발주파일이에요 (주문자 "GS슈퍼"). 주문정보 (GS슈퍼)에 올려주세요.`);
+      if (whoCol !== -1) dataRows = dataRows.filter((r) => !/GS슈퍼/.test(String(r[whoCol] || "")));
+    }
 
     // 작업일(피킹 날짜) 보정: 신제주(VV92) 1편처럼 GS가 하루 일찍 발주하는 줄은 발주일자가 하루 빠르지만(예: 발주 10/04)
     // 납품일자는 다른 지역과 같다(10/06). 발주일자 그대로 쓰면 그 줄만 전날 날짜로 들어가 그날 피킹지·명세서에서 빠지므로,
@@ -10950,6 +10982,21 @@ const EMART_DISTINCT_RE = /(사전\s*예약|예약판매|증정|기획|행사|1\
 //   그 밖에 이름이 비슷하기만 한 상품(앞부분만 같음, 브랜드만 다름 등)은 붙이지 않고 새 시트로 → 피킹지 결과 창에서 "기존 시트에 연결"로 직접 연결
 function matchEmartProduct(tpl, name, code) {
   const n = emartNorm(name);
+  // GS슈퍼: 상품코드로만 (2026-12-23)
+  //  1) 직원이 연결했거나 기억된 코드 → 그 시트  2) 원본 코드표(발주파일·명세서 코드) → 그 시트
+  //  3) 아직 코드가 하나도 없는 원본 시트만: 상품명이 정확히 같으면 처음 한 번 연결(그 뒤로는 그 코드로만, 화면이 코드를 기억)
+  //  그 밖에는 이름이 같아도 새 상품(새 시트) → 다른 상품 수량이 섞이지 않음
+  if (tpl.codeOnly) {
+    const cd = String(code == null ? "" : code).trim();
+    const has = (sh) => sh && tpl.products.find((p) => p.sheet === sh);
+    const m = (EMART_ALIAS && EMART_ALIAS.byCode) || {};
+    const byAlias = cd && has(m[cd]);
+    if (byAlias) return byAlias;
+    const bySeed = cd && has((tpl.codeSeed || {})[cd]);
+    if (bySeed) return bySeed;
+    const bound = new Set([...Object.values(tpl.codeSeed || {}), ...Object.values(m)]);
+    return tpl.products.find((p) => !bound.has(p.sheet) && p.keys.includes(n)) || null;
+  }
   const regular = !tpl.frozen; // 냉동 템플릿은 상품 연결 기억을 쓰지 않음
   const bySheet = (sh) => sh && tpl.products.find((p) => p.sheet === sh);
   if (regular) {
@@ -11237,6 +11284,197 @@ function rewritePivot(pv, date, columns, regions, templateMaxK, popts = {}) {
   else setCellXml(pv, totalCol + tr, g);
   if (layout) writePivotTail(pv, layout, columns, regions, maxK);
 }
+// ===== GS슈퍼 피벗 "그 자리에 채우기" (2026-12-23) =====
+// GS슈퍼·프레시지·엠디에스 피킹지/거래명세서 원본은 피벗 숫자만 바뀌고 나머지 시트·셀·서식·숨김 시트는 매일 똑같음
+//  → 피벗을 새로 그리지 않고 원본 칸에 숫자만 채움 (머리글·센터 줄·총합계 수식·다른 피벗 합계 칸 그대로)
+//  - 원본에 없는 새 상품: 총합계 열 바로 앞에 열을 끼워 넣고, 이 피벗을 가리키는 모든 수식(다른 시트 포함)을 같이 밀어줌
+//  - A1(발주일)·A2("12/23 점입고")가 글자면 발주파일 날짜로 바꿈 (다른 피벗은 =첫피벗!A1 수식이라 그대로 따라감)
+const GSS_REF_RE = /('(?:[^']|'')*'|[A-Za-z0-9_가-힣★]+)!(\$?)([A-Z]{1,3})(\$?)(\d*)(?::(\$?)([A-Z]{1,3})(\$?)(\d*))?/g;
+function gssUnq(n) {
+  return n.startsWith("'") ? n.slice(1, -1).replace(/''/g, "'") : n;
+}
+// 문자열 리터럴("…") 밖에서만 바꾸기
+function gssOutsideStrings(f, fn) {
+  return f
+    .split(/("(?:[^"]|"")*")/)
+    .map((part, i) => (i % 2 ? part : fn(part)))
+    .join("");
+}
+function gssShiftFormula(f, targetSheet, at, n, selfSheet) {
+  const sh = (col) => (colToNum(col) >= at ? numToCol(colToNum(col) + n) : col);
+  return gssOutsideStrings(f, (seg) => {
+    // 시트 이름이 붙은 참조
+    let out = seg.replace(GSS_REF_RE, (all, sn, a1, c1, a2, r1, a3, c2, a4, r2) => {
+      if (gssUnq(sn) !== targetSheet) return all;
+      return `${sn}!${a1}${sh(c1)}${a2}${r1}` + (c2 ? `:${a3}${sh(c2)}${a4}${r2}` : "");
+    });
+    if (selfSheet !== targetSheet) return out;
+    // 같은 시트 안 참조 (시트 이름 없음): 앞에 !·글자·' 가 없는 A1 모양
+    return out.replace(/(^|[^!A-Za-z0-9_'가-힣$])(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\d(A-Za-z!])/g, (all, pre, a1, c, a2, r) => `${pre}${a1}${sh(c)}${a2}${r}`);
+  });
+}
+// 피벗 시트 pv의 at열부터 n칸 오른쪽으로 밀기 (+ 워크북 전체 수식 참조 고치기)
+function gssShiftPivotColumns(tpl, pv, at, n) {
+  if (n <= 0) return;
+  const doc = pv.doc;
+  // 1) 셀 이동 (뒤에서부터 - 같은 줄 안에서 순서 유지)
+  Array.from(doc.getElementsByTagName("c")).forEach((c) => {
+    const p = splitRef(c.getAttribute("r"));
+    if (p && p.c >= at) c.setAttribute("r", numToCol(p.c + n) + p.r);
+  });
+  // 2) 열 너비: at 이후 열 정의 밀고, 끼운 열은 바로 앞 열 너비로
+  const colsEl = doc.getElementsByTagName("cols")[0];
+  if (colsEl) {
+    let prevW = null;
+    Array.from(colsEl.getElementsByTagName("col")).forEach((col) => {
+      const mn = Number(col.getAttribute("min")), mx = Number(col.getAttribute("max"));
+      if (mx < at) {
+        if (mx === at - 1 || (mn <= at - 1 && mx >= at - 1)) prevW = col;
+        return;
+      }
+      if (mn >= at) {
+        col.setAttribute("min", String(mn + n));
+        col.setAttribute("max", String(mx + n));
+      } else col.setAttribute("max", String(mx + n));
+    });
+    if (prevW && Number(prevW.getAttribute("max")) < at) {
+      const nc = prevW.cloneNode(true);
+      nc.setAttribute("min", String(at));
+      nc.setAttribute("max", String(at + n - 1));
+      prevW.parentNode.insertBefore(nc, prevW.nextSibling);
+    }
+  }
+  // 3) 병합·조건부 서식·크기 표시
+  const shRange = (ref) =>
+    ref.replace(/(\$?)([A-Z]{1,3})(\$?)(\d+)/g, (all, a, c, b, r) => (colToNum(c) >= at ? `${a}${numToCol(colToNum(c) + n)}${b}${r}` : all));
+  Array.from(doc.getElementsByTagName("mergeCell")).forEach((m) => m.setAttribute("ref", shRange(m.getAttribute("ref"))));
+  Array.from(doc.getElementsByTagName("conditionalFormatting")).forEach((m) => m.getAttribute("sqref") && m.setAttribute("sqref", m.getAttribute("sqref").split(" ").map(shRange).join(" ")));
+  const dim = doc.getElementsByTagName("dimension")[0];
+  if (dim && dim.getAttribute("ref")) dim.setAttribute("ref", shRange(dim.getAttribute("ref")));
+  // 4) 워크북 전체 수식 (이 피벗을 가리키는 참조 + 피벗 안의 자기 참조)
+  tpl.sheets.forEach((s) => {
+    Array.from(s.doc.getElementsByTagName("f")).forEach((fEl) => {
+      const t = fEl.textContent;
+      if (t) {
+        const nt = gssShiftFormula(t, pv.name, at, n, s.name);
+        if (nt !== t) fEl.textContent = nt;
+      }
+      if (s === pv && fEl.getAttribute("ref")) fEl.setAttribute("ref", shRange(fEl.getAttribute("ref")));
+    });
+  });
+  (tpl.definedNames || []).forEach((d) => {
+    const t = d.el.textContent;
+    const nt = gssShiftFormula(t, pv.name, at, n, "");
+    if (nt !== t) d.el.textContent = nt;
+  });
+  readSheetCells(pv, tpl.sst);
+}
+function fillPivotInPlace(tpl, pv, columns, templateMaxK, popts = {}) {
+  if (!pv.cells) readSheetCells(pv, tpl.sst);
+  const get = (ref) => pv.cells.get(ref);
+  const txt = (ref) => {
+    const c = get(ref);
+    return c && typeof c.v === "string" ? c.v.trim() : "";
+  };
+  // 원본 모양 읽기: 2행 머리글의 "총합계" 열, A열 센터 줄, "총합계" 줄
+  let totalCol = 0;
+  for (let c = 2; c <= 200; c++) {
+    if (txt(numToCol(c) + "2") === "총합계") {
+      totalCol = c;
+      break;
+    }
+  }
+  if (!totalCol) totalCol = Math.max(2, templateMaxK + 1);
+  let totalRow = 0;
+  const centerRow = new Map();
+  for (let r = 3; r <= Math.max(3, pv.maxRow); r++) {
+    const a = txt("A" + r);
+    if (!a) {
+      if (centerRow.size) break;
+      continue;
+    }
+    if (a === "총합계") {
+      totalRow = r;
+      break;
+    }
+    centerRow.set(a, r);
+  }
+  // 새 상품 열: 총합계 열과 겹치거나 뒤면 그만큼 끼워 넣기
+  const maxNewK = Math.max(0, ...columns.map((c) => c.k));
+  const ins = maxNewK >= totalCol ? maxNewK - totalCol + 1 : 0;
+  const origTotalCol = totalCol; // 원본 총합계 열 (이 열부터 끼운 열 = 새 상품)
+  const isNewCol = (c) => c >= origTotalCol && c < origTotalCol + ins;
+  if (ins > 0) {
+    gssShiftPivotColumns(tpl, pv, totalCol, ins);
+    // 총합계 열·줄의 SUM 범위를 끼운 열까지 넓히기
+    const oldLast = numToCol(totalCol - 1), newLast = numToCol(totalCol - 1 + ins);
+    // 총합계 열의 센터 줄 합계 수식: SUM(B3:K3) / SUM(B3)(한 칸) → 끼운 열까지
+    const tcL = numToCol(totalCol + ins);
+    Array.from(pv.doc.getElementsByTagName("c")).forEach((c) => {
+      const p = splitRef(c.getAttribute("r"));
+      const fEl = c.getElementsByTagName("f")[0];
+      if (!p || !fEl || numToCol(p.c) !== tcL || !fEl.textContent) return;
+      fEl.textContent = fEl.textContent.replace(/^SUM\((\$?B\$?)(\d+)(?::\$?[A-Z]{1,3}\$?(\d+))?\)$/, (all, b, r1, r2) => (!r2 || r2 === r1) && Number(r1) === p.r ? `SUM(${b}${r1}:${newLast}${r1})` : all);
+    });
+    totalCol += ins;
+    readSheetCells(pv, tpl.sst);
+  }
+  const styleOf = (ref) => {
+    const c = get(ref);
+    return c && c.el.getAttribute("s");
+  };
+  const report = popts.report || null;
+  // 머리글(새 상품만) + 센터 줄 숫자
+  const colTotals = {};
+  columns.forEach((col) => {
+    const L = numToCol(col.k);
+    if (isNewCol(col.k) || !txt(L + "2")) {
+      setCellXml(pv, L + "2", col.header, { s: styleOf(numToCol(Math.max(2, col.k - 1)) + "2") });
+    }
+    centerRow.forEach((r, label) => {
+      const q = Number(col.qty[label]) || 0;
+      const st = styleOf(L + r) || styleOf(numToCol(Math.max(2, col.k - 1)) + r);
+      setCellXml(pv, L + r, q > 0 ? q : null, { s: st });
+      if (q > 0) colTotals[col.k] = (colTotals[col.k] || 0) + q;
+    });
+    Object.keys(col.qty).forEach((label) => {
+      if (!centerRow.has(label) && (Number(col.qty[label]) || 0) > 0 && report) report.missingRegions.push({ name: col.header, sheet: pv.name, region: label, qty: col.qty[label] });
+    });
+  });
+  // 오늘 발주가 없는 원본 상품 열도 숫자는 비움
+  for (let c = 2; c < totalCol; c++) {
+    if (columns.some((x) => x.k === c)) continue;
+    centerRow.forEach((r) => {
+      const cell = get(numToCol(c) + r);
+      if (cell && !cell.f && cell.v !== null && cell.v !== "") setCellXml(pv, numToCol(c) + r, null);
+    });
+  }
+  // 총합계 줄: 원본이 수식이면 수식 그대로, 글자 숫자였으면 새 합계 숫자 (0이면 빈칸)
+  if (totalRow) {
+    for (let c = 2; c < totalCol; c++) {
+      const ref = numToCol(c) + totalRow;
+      const cell = get(ref);
+      if (cell && cell.f) continue;
+      const t = colTotals[c] || 0;
+      if (isNewCol(c) && columns.some((x) => x.k === c)) {
+        setFormulaXml(pv, ref, `SUM(${numToCol(c)}3:${numToCol(c)}${totalRow - 1})`, t);
+        const left = get(numToCol(c - 1) + totalRow);
+        const el = pv.doc.getElementsByTagName("c");
+        Array.from(el).forEach((x) => x.getAttribute("r") === ref && left && left.el.getAttribute("s") != null && x.setAttribute("s", left.el.getAttribute("s")));
+        continue;
+      }
+      if (cell || t) setCellXml(pv, ref, t > 0 ? t : null, { s: cell && cell.el.getAttribute("s") });
+    }
+  }
+  // 날짜: 글자일 때만 (다른 피벗은 수식으로 첫 피벗을 따라감)
+  const dates = popts.dates || {};
+  const md = (ymd) => (ymd ? `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8, 10))}` : null);
+  const a1 = get("A1"), a2 = get("A2");
+  if (dates.order && a1 && !a1.f && typeof a1.v === "string" && /^\s*\d{1,2}\/\d{1,2}/.test(a1.v)) setCellXml(pv, "A1", a1.v.replace(/\d{1,2}\/\d{1,2}/, md(dates.order)), { s: a1.el.getAttribute("s") });
+  if (dates.deliv && a2 && !a2.f && typeof a2.v === "string" && /^\s*\d{1,2}\/\d{1,2}/.test(a2.v)) setCellXml(pv, "A2", a2.v.replace(/\d{1,2}\/\d{1,2}/, md(dates.deliv)), { s: a2.el.getAttribute("s") });
+  readSheetCells(pv, tpl.sst);
+}
+
 // 수식 + 계산된 값(엑셀이 다시 계산하기 전에도, 2차 검증이 읽을 때도 맞는 숫자가 보이게)
 function setFormulaXml(sheet, ref, formula, value) {
   const c = setCellXml(sheet, ref, value);
@@ -11559,6 +11797,7 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
   const tpl = analyzeEmartTemplate(tplLoaded, opts.regionRe || undefined);
   // opts.notProduct: 상품 시트처럼 생겼지만 상품 시트가 아닌 시트 (세븐 냉동 "AZ공유" 제주 공유 시트)
   if (opts.notProduct) tpl.products = tpl.products.filter((p) => !opts.notProduct(p.sheet));
+  if (opts.gssPart) gssApplyCodeSeed(tpl, opts.gssPart); // GS슈퍼: 상품코드로만 시트 찾기
   const stdOrder = opts.regionOrder || EMART_STD_REGIONS;
   tpl.newParts = [];
   // 이름 정의(인쇄 영역 등)는 시트 "순서 번호"로 붙어 있어서, 시트를 넣고 빼면 번호를 다시 맞춰야 한다 -> 시트 이름으로 기억
@@ -11793,10 +12032,11 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
         readSheetCells(tmp, tpl.sst);
         tmp.cells.forEach((c, ref) => !c.f && typeof c.v === "string" && c.v.trim() === srcProd.sheetTitle && setCellXml(tmp, ref, newTitleOf()));
       }
-      setCellXml(tmp, numToCol(srcProd.col || 3) + "3", showName);
+      // 상품명 머리글 줄: 보통 3행. GS슈퍼 원본은 2행 (opts.titleRow, 2026-12-23)
+      setCellXml(tmp, numToCol(srcProd.col || 3) + String(opts.titleRow || 3), showName);
       const boxQ = packOvOf(item) || ((item.formSrc || item.formSheet) && !(item.box > 1) && item.formOwnPack) || item.box;
       if (boxQ > 1 || ((item.formSrc || item.formSheet) && boxQ >= 1)) {
-        const b = Array.from(sheet.doc.getElementsByTagName("c")).find((c) => c.getAttribute("r") === "B4" && !c.getElementsByTagName("f")[0]);
+        const b = !opts.titleRow && Array.from(sheet.doc.getElementsByTagName("c")).find((c) => c.getAttribute("r") === "B4" && !c.getElementsByTagName("f")[0]);
         if (b) setCellXml(tmp, "B4", boxQ);
         // 센터 줄의 입수 칸(원본 상품 입수 숫자)도 이 상품 입수로
         if (srcProd.pack && srcProd.pack !== boxQ) {
@@ -11815,10 +12055,12 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
         readSheetCells(tmp, tpl.sst);
         tmp.cells.forEach((c, ref) => {
           const pr = splitRef(ref);
-          if (!pr || pr.c !== 2 || c.f || pr.r < 4) return;
-          if (ref === "B4" || (srcProd.pack && Number(c.v) === Number(srcProd.pack))) {
+          const pc0 = opts.packCol || 2; // GS슈퍼: 입수 = C열
+          const b4 = !opts.titleRow && ref === "B4";
+          if (!pr || pr.c !== pc0 || c.f || pr.r < (opts.titleRow ? opts.titleRow + 1 : 4)) return;
+          if (b4 || (srcProd.pack && Number(c.v) === Number(srcProd.pack))) {
             const a = tmp.cells.get("A" + pr.r);
-            if (ref === "B4" || (a && typeof a.v === "string" && (tpl.regionRe.test(a.v) || /합계/.test(a.v)))) setCellXml(tmp, ref, null);
+            if (b4 || (a && typeof a.v === "string" && (tpl.regionRe.test(a.v) || /합계/.test(a.v)))) setCellXml(tmp, ref, null);
           }
         });
         report.noPack = report.noPack || [];
@@ -12014,6 +12256,11 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
       });
       const best = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
       if (best) a2Auto = best[0];
+    }
+    if (opts.pivotFillInPlace) {
+      // GS슈퍼: 원본 피벗 칸에 숫자만 채움 (모양·날짜 칸·다른 피벗 합계 수식 그대로)
+      fillPivotInPlace(tpl, pv, cols, Math.max(...tpl.products.filter((p) => p.pivot === pn).map((p) => p.k)), { dates: opts.gssDates, report });
+      return;
     }
     rewritePivot(pv, date, cols, ordered, Math.max(...tpl.products.filter((p) => p.pivot === pn).map((p) => p.k)), { sumFormula: true, keepLayout: !!opts.pivotKeepLayout });
     if (a2Auto) setCellXml(pv, "A2", a2Auto);
@@ -16798,6 +17045,257 @@ const BGF_FROZEN_INV_CFG = {
 };
 const bgfDailyKey = (month) => `daily_bgf_${month.replace("-", "")}`;
 const bgfFrozenDailyKey = (month) => `daily_bgffrozen_${month.replace("-", "")}`;
+/* ================= GS슈퍼 (2026-12-23) ================= */
+// 발주파일: GS편의점과 같은 ordview(HTML .xls). 주문자 칸이 "GS슈퍼/" (편의점은 "GS편의점/")
+// 센터 = 주문자코드 (점포로 가는 줄도 피킹지·명세서는 센터 합계). 작업일 = 납품일자 - 1 (오늘 오후 발주 → 내일 작업, 내일 오전 추가발주도 같은 납품일이라 같은 작업일)
+// 원본 3종: GS슈퍼(조리센터) / 프레시지 등(일배·저온센터) / 엠디에스(공급사 엠디에스). 피벗 칸에 숫자만 채우고 나머지는 원본 그대로
+const GSS_CENTER_BY_CODE = { 66110: "남사조리센터", 66210: "남사일배센터", 66220: "남사2일배센터", 67310: "화성저온센터", 67360: "화성조리센터", 67510: "화성2저온센터", 67560: "화성2조리센터", 68110: "부산조리센터", 68210: "부산저온센터", 60710: "양산저온센터", 60810: "양산조리센터" };
+const GSS_PARTS = ["super", "fresh", "mds"];
+const GSS_PART_LABEL = { super: "GS슈퍼", fresh: "프레시지 등", mds: "엠디에스" };
+const GSS_PICK_URL = { super: "gssuper_picking_template.xlsx", fresh: "gssuper_fresh_picking_template.xlsx", mds: "gssuper_mds_picking_template.xlsx" };
+const GSS_REGION_RE = /센터$/;
+const GSS_STD_REGIONS = {
+  super: ["남사조리센터", "부산조리센터", "양산조리센터", "화성2조리센터", "화성조리센터"],
+  fresh: ["남사2일배센터", "남사일배센터", "부산저온센터", "양산저온센터", "화성2저온센터", "화성저온센터"],
+  mds: ["남사조리센터", "부산조리센터", "양산조리센터", "화성2조리센터", "화성조리센터"],
+};
+// 공급사 이름 정리: "(주)흥선트레이딩" → "흥선트레이딩"
+function gssSupKey(v) {
+  return String(v || "")
+    .replace(/^\d+\s*/, "")
+    .replace(/\(주\)|㈜|주식회사|유한회사|농업회사법인/g, "")
+    .replace(/\s+/g, "")
+    .trim() || "미지정";
+}
+// 이 발주가 어느 원본으로 가는지: 엠디에스 → 엠디에스 / 조리센터 → GS슈퍼 / 일배·저온센터 → 프레시지 등
+function gssPartOfOrder(o) {
+  if (/엠디에스/.test(String(o.supplier || ""))) return "mds";
+  return /조리센터/.test(String(o.storeCode || o.customer || "")) ? "super" : "fresh";
+}
+// 파일 → 표 (HTML .xls는 EUC-KR로 읽음)
+async function gssReadRows(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b;
+  const isCfb = bytes[0] === 0xd0 && bytes[1] === 0xcf;
+  if (isZip || isCfb) {
+    const wb = XLSX.read(bytes, { type: "array" });
+    return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: "" });
+  }
+  let text;
+  try {
+    text = new TextDecoder("euc-kr").decode(bytes);
+  } catch (e) {
+    text = new TextDecoder("utf-8").decode(bytes);
+  }
+  if (!/<table/i.test(text)) text = new TextDecoder("utf-8").decode(bytes);
+  const doc = new DOMParser().parseFromString(text, "text/html");
+  let best = null;
+  Array.from(doc.querySelectorAll("table")).forEach((t) => {
+    if (!best || t.querySelectorAll("tr").length > best.querySelectorAll("tr").length) best = t;
+  });
+  if (!best) return [];
+  return Array.from(best.querySelectorAll("tr")).map((tr) => Array.from(tr.querySelectorAll("td,th")).map((td) => td.textContent.replace(/\u00a0/g, " ").trim()));
+}
+function parseGsSuperRows(rows) {
+  const hn = (v) => String(v == null ? "" : v).replace(/[\s\u00a0]/g, "");
+  const h = rows.findIndex((r) => r && r.some((v) => hn(v) === "상품코드") && r.some((v) => hn(v) === "주문자") && r.some((v) => hn(v) === "낱개수량"));
+  if (h === -1) throw new Error("GS슈퍼 발주파일 형식이 아니에요 (주문자·상품코드·낱개수량 칸을 찾지 못했어요). GS 협력사 사이트의 주문서(ordview) 파일을 올려주세요.");
+  const top = rows[h].map(hn);
+  const col = (n) => top.indexOf(n);
+  const c = { no: col("발주번호"), od: col("발주일자"), dd: col("납품일자"), who: col("주문자"), whoCode: col("주문자코드"), store: col("납품처"), sup: col("공급자"), name: col("상품명"), code: col("상품코드"), box: col("입수"), qty: col("낱개수량") };
+  const day = (v) => {
+    const t = String(v == null ? "" : v).trim();
+    const m = /^(\d{4})[-./]?(\d{1,2})[-./]?(\d{1,2})/.exec(t);
+    return m ? `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}` : "";
+  };
+  const out = [];
+  let conv = 0;
+  for (let i = h + 1; i < rows.length; i++) {
+    const r = rows[i];
+    if (!r || r.length < top.length - 2) continue;
+    const who = String(r[c.who] || "");
+    const name = String(r[c.name] || "").trim();
+    const qty = Number(String(r[c.qty] || "").replace(/,/g, "")) || 0;
+    if (!name || qty <= 0) continue;
+    if (/GS편의점/.test(who)) {
+      conv++;
+      continue;
+    }
+    const sup = String(r[c.sup] || "").trim();
+    const m = /^(\d+)\s*(.*)$/.exec(sup);
+    const whoCode = String(r[c.whoCode] || "").trim();
+    const storeRaw = String(r[c.store] || "").trim();
+    const center = GSS_CENTER_BY_CODE[whoCode] || (/([가-힣0-9]+(조리|일배|저온)센터)/.exec(storeRaw) || [])[1] || storeRaw;
+    out.push({
+      orderNo: String(r[c.no] || "").trim(),
+      vendorCode: m ? m[1] : "",
+      vendor: (m ? m[2] : sup).trim(),
+      center,
+      centerCode: whoCode,
+      store: storeRaw.replace(/^\d+\s*/, ""),
+      name,
+      code: String(r[c.code] || "").trim().replace(/\.0+$/, "") || name,
+      box: Number(r[c.box]) > 1 ? Number(r[c.box]) : 0,
+      qty,
+      orderDate: day(r[c.od]),
+      inDate: day(r[c.dd]),
+      date: "",
+      due: "",
+    });
+  }
+  if (!out.length && conv) throw new Error(`GS편의점 발주파일이에요 (주문자 "GS편의점"). 주문정보 (GS)에 올려주세요.`);
+  out.otherChannel = conv;
+  return out;
+}
+// GS슈퍼 원본 시트 ↔ 상품코드 (2026-12-23): 발주파일(12/14·11/05) 코드 우선, 없으면 거래명세서 원본 L열 코드(한 상품에 코드 하나·겹치지 않는 것만)
+//  명세서 원본 코드가 발주파일과 다른 상품(발)족발편육·발)마늘편육 서로 바뀜, 소고기전주비빔, 바삭)날치알참치마요1편, 착한리코타·텐더·토핑샐러드키트 중복)은 발주파일 코드로
+const GSS_CODE_SEED = {"super":{"발)마늘편육(흥선_500g)":"2345001938616","발)족발편육":"2345001876833","냉동)깐쇼새우1kg*4ea_MDS":"2345001920628","냉동)지파이1.7kg*6팩)_MDS":"2345001922097","발)간장새우(10g*20ea) *10팩_MDS":"2345001925340","발)갑오징어초밥용네타20p*10팩(120g)":"2345001915457","발)계란초밥용네타8팩(500g)_MDS":"2345001915464","발)백미새우 160g(8g 20ea)  10팩_MDS":"2345001925333","발)새우튀김30g*20개(MDS)":"2345001912708","발)장어초밥용네타20p*10팩(120g)_MDS":"2345001915426","발)초문어초밥용네타20p*10팩_MDS":"2345001915419","발)초새우초밥용네타20pcs*10팩(145g)":"2345001915440","발)광어초밥용네타20pcs*1팩(200g)_MD":"2345001893496","발)미니간장(3g*200)_MDS":"2345001916812","발)연어초밥용네타20pcs*1팩(240g)_MD":"2345001893472","발)일회용와사비(3g*200)_MDS":"2345001916799","발)채소샐러드(600g/팩)":"2345001940879","착한닭가슴살샐러드":"2700038866880","착한리코타샐러드":"2700038866873","착한텐더치킨샐러드":"2700038866835","토핑샐러드키트(냉장/6팩소분)":"2345001872446","듬뿍)스모크치킨샐러드150g":"2700038882774","듬뿍)케이준치킨샐러드155g":"2700038882217","스노우잠봉누들샐러드190g":"2700038886642","저스트그린)트리플무스샐러드195g":"2700038881142","사전예약)베리감사샐러드1편":"2700038879354","사전예약)스모크치킨샐러드1편":"2700038879279","사전예약)에너지샐러드1편":"2700038879361","사전예약)케이준치킨샐러드1편":"2700038879262","빅불고기&머쉬룸샐러드1편(사전예약)":"2700038879378","빅쉬림프&꽃맛살샐러드1편(사전예약)":"2700038878852","빅치킨텐더샐러드1편(사전예약)":"2700038877909","여주고구마)닭가슴살샐러드268g":"2700038886666","친환경)가득채움샐러드180g":"2700038888431","친환경)데일리채소샐러드170g":"2700038888417","소고기전주비빔":"8809015470998","전주비빔참치마요":"8809015471162","토핑듬뿍베이컨참치마요":"8809015471001","토핑듬뿍비빔참치마요":"8809015471018","토핑듬뿍직화제육볶음":"8809015471063","토핑듬뿍참치김치":"8809015471025","불고기버거":"8809565382253","빅더블불고기치즈버거":"2700038878807","스테이크버거200g":"8809565382888","아이러브)딸기잼 감자&에그듬뿍샌드위":"2700038878777","착한에그마요샌드위치":"2700038878104","착한햄치즈샌드위치":"2700038878081","치즈버거":"8809565382284","NEW풀드포크타코샐러드1편":"2700038875035","순살치킨유린기1편":"2700038872485","바삭)날치알참치마요1편":"2700038869867","바삭)크랩명란마요1편":"2700038869164","발)유부초밥벌크(20입)":"2345001937978","착한39)유부초밥6P":"8809909951206","굿데이)NEW신라명과햄듬뿍샌드165g":"8809722901938","굿데이)신라명과콘&햄듬뿍샌드165g":"8809722901877","저스트)불고기롱버거140g":"8809282665080","저스트)올더더블햄버거230g":"8809282665165","저스트)치킨롱버거160g":"8809282665103","캐치티니핑)딸기생크림빵130G":"8809725052965","캐치티니핑)메론생크림빵130G":"8809725052958","캐치티니핑)애플망고생크림빵130G":"8809725052972","캐치티니핑)우리우유생크림빵120G":"8809725052989","프레시오늘)감자사라다빵":"8809725053016","프레시오늘)오리지널버거":"8809725053023","프레시오늘)케요네즈사라다빵":"8809725053009","복심이)딸기샌드위치123g":"2700038888349","홍만당)쫀득크림모찌말차72g":"8800287960149","홍만당)모찌바치케블루베리120g":"8800287960187","홍만당)모찌바치케초코120g":"8800287960170"},"fresh":{"[THEEASY]얼얼한마라샹궈_345G":"8809948603494","프레시지)매콤오돌뼈볶음600g":"8809948603616","프레시지)소고기야끼소바407.7g":"8809810165105","프레시지 북촌소고기순두부찌개605G":"8809948606020","자이언트부대찌개698G":"8809558841095","매콤칼칼부대찌개_350G":"8809948602978","프레시지)어반다이닝보일링씨푸드1512g":"8809948607232","리얼)쫄깃한모짜렐라치즈75G":"8809117022330","서울우유)초코크림빵130g":"8809494071822","태극당)미니맘모스빵180g":"8809494072300","태극당)버터크림빵100g":"8809494072287","태극당)오란다빵90g":"8809494072294","서울우유)우유크림빵130g":"8809414523646","서울우유)우유크림카스테라":"8809494071730","달빛한상)매콤순대곱창200g":"8809243177065","달빛한상)매콤실껍데기180g":"8809243177089","달빛한상)매콤실막창140g":"8809243177072","달빛한상)탱글탱글통편육200g":"8809243177133","대광)순살불족발슬라이스200g":"8809243177478","대광)순살불족발슬라이스":"8809243177478","매일우유)깨찰빵(솔티밀크)70g":"8809844305218","매일우유)깨찰빵(커스타드)70g":"8809844305225","본죽)초코케이크90g":"8809844305300","자개케이크(우유크림)110g":"8809844304716","자개케이크(인절미맛크림)110g":"8809844304723","짤랑이)단짠황치즈케이크130g":"8809844305249","호빵맨)달콤고구마케이크130g":"8809844305232","엠즈)허쉬모어딥쇼콜라케이크600g":"8809844302972","온작)이영자곱창전골400g":"8800396520067","이영자의쫀듯한입벌집껍데기(250g)":"8809435020759","흥선)가마솥 미니족발350g":"8809829920344","프레시오늘)바삭고소우리쌀저당바게트":"8809725052408","프레시오늘)우리감자유크림버터감자빵":"8809725052132","프레시오늘)유크림100%우리야채모닝빵":"8809725052101","프레시오늘)유크림버터왕고구마빵375G":"8809725052149","프레시오늘)저당소프트올리브치아바타":"8809725053047","프레시오늘)저당소프트치즈치아바타15":"8809725052286","프레시오늘)저당소프트플레인치아바타":"8809725053030"},"mds":{"냉동)깐쇼새우1kg*4ea_MDS":"2345001920628","냉동)지파이1.7kg*6팩)_MDS":"2345001922097","발)간장계란볶음밥200g*40팩_MDS":"2345001930238","발)간장새우(10g*20ea) *10팩_MDS":"2345001925340","발)갑오징어초밥용네타20p*10팩(120g)":"2345001915457","발)게맛살초밥용네타30pcs*10팩(270g)":"2345001931532","발)게살볶음밥300g*25팩_MDS":"2345001930245","발)계란초밥용네타8팩(500g)_MDS":"2345001915464","발)구운연어초밥네타20p*10팩_MDS":"2345001930795","발)냉동그린빈스1kg*10팩(MDS)":"2345001929348","발)냉동단호박다이스1kg*10팩(팩)(MDS":"2345001929355","발)냉동로스트양파500g*20(팩)(MDS)":"2345001929515","발)냉동버섯4종500g*10(팩)(MDS)":"2345001929508","발)냉동브로콜리1kg*10팩(MDS)":"2345001929362","발)냉동스파게티면170g*5ea*8팩(MDS)":"2345001929416","발)냉동연근_면세1kg*10팩(팩)(MDS)":"2345001929379","발)냉동컬리플라워_면세1kg*10팩(MDS)":"2345001929386","발)냉동튀김고구마1kg*10팩(팩)(MDS)":"2345001929393","발)맥케인테이터펍스2kg*6(팩)(MDS)":"2345001929409","발)사누끼우동면230g*5ea*8팩(MDS)":"2345001929430","발)새우튀김30g*20개(MDS)":"2345001912708","발)에쓰푸드페퍼로니1kg*10팩)(MDS)":"2345001929454","발)엔젤헤어모짜1kg*6(팩)(MDS)":"2345001929461","발)장어초밥용네타20p*10팩(120g)_MDS":"2345001915426","발)초문어초밥용네타20p*10팩_MDS":"2345001915419","발)초새우초밥용네타20pcs*10팩(145g)":"2345001915440","발)칵테일새우(PDTO)900g*10팩(MDS)":"2345001929478","발)백미새우/160g(8g*20ea) *10팩_MDS":"2345001925333","발)조미가리비네타20pcs*10팩(140g)_M":"2345001931549","발)콘립1kg*10(팩)(MDS)":"2345001929485","발)갈릭칩200g/팩_MDS":"2345001931686","발)광어초밥용네타20pcs*1팩(200g)_MD":"2345001893496","발)구운리얼베이컨칩500g/팩_MDS":"2345001929577","발)미니간장(3g*200)_MDS":"2345001916812","발)사포코에그누들500g*10팩(MDS)":"2345001929447","발)연어초밥용네타20pcs*1팩(240g)_MD":"2345001893472","발)일회용와사비(3g*200)_MDS":"2345001916799","발)크러쉬드레드페퍼340g*12(팩)(MDS)":"2345001929492","발)구운리얼베이컨칩500g*12팩_MDS":"2345001929577"}};
+// 상품코드로만 찾기 (2026-12-23 요청: 이름이 같아도 코드가 다르면 절대 같은 시트에 안 넣음) - 화면용 원본 정보와 피킹지 만들 때 둘 다
+function gssApplyCodeSeed(t, part) {
+  t.codeOnly = true;
+  const seedByKey = {};
+  Object.entries(GSS_CODE_SEED[part] || {}).forEach(([n, c]) => (seedByKey[emartNorm(n)] = String(c)));
+  t.codeSeed = {};
+  t.products.forEach((p) => {
+    const c = p.keys.map((k) => seedByKey[k]).find(Boolean);
+    if (c && !t.codeSeed[c]) {
+      t.codeSeed[c] = p.sheet;
+      p.code = c;
+    }
+  });
+  return t;
+}
+const GSS_TPL_CACHE = {};
+const GSS_TPL_SYNC = {};
+function fetchGssTemplate(part) {
+  return fetch(GSS_PICK_URL[part], { cache: "no-store" }).then((res) => {
+    const ct = res.headers.get("content-type") || "";
+    if (!res.ok || /text\/html/i.test(ct)) throw new Error(`${GSS_PART_LABEL[part]} 피킹지 원본 파일을 불러오지 못했어요 (${GSS_PICK_URL[part]}). 데모 폴더에 이 파일도 같이 올렸는지 확인해주세요.`);
+    return res.arrayBuffer();
+  });
+}
+function getGssTemplateInfo(part) {
+  if (!GSS_TPL_CACHE[part])
+    GSS_TPL_CACHE[part] = fetchGssTemplate(part)
+      .then((b) => loadEmartTemplate(b))
+      .then((t) => {
+        analyzeEmartTemplate(t, GSS_REGION_RE);
+        gssApplyCodeSeed(t, part);
+        GSS_TPL_SYNC[part] = t;
+        return t;
+      })
+      .catch((e) => {
+        GSS_TPL_CACHE[part] = null;
+        throw e;
+      });
+  return GSS_TPL_CACHE[part];
+}
+// 피벗 A1(발주일) = 작업일 - 1, A2(납품일) = 발주파일 납품일자 (가장 많은 것)
+function gssDatesOf(rows, date) {
+  const cnt = {};
+  rows.forEach((r) => r.due && (cnt[r.due] = (cnt[r.due] || 0) + 1));
+  const due = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
+  return { order: ymdAddDays(date, -1), deliv: due ? due[0] : ymdAddDays(date, 1) };
+}
+async function downloadGssPickingFile(part, rows, date, customTpl, activeName, opts = {}) {
+  const buf = customTpl ? customTpl.buffer.slice(0) : await fetchGssTemplate(part);
+  const { bytes, report } = await buildEmartPickingWorkbook(buf, rows, date, activeName, {
+    dnKey: "product_info_gssuper",
+    ...opts,
+    regionRe: GSS_REGION_RE,
+    regionOrder: GSS_STD_REGIONS[part],
+    wideLookup: true,
+    supKey: gssSupKey,
+    cloneNewVendor: true,
+    keepAll: true, // 원본 시트 전부 그대로 (숨김 시트 포함)
+    pivotFillInPlace: true, // 피벗 칸에 숫자만
+    titleRow: 2,
+    packCol: 3,
+    gssDates: gssDatesOf(rows, date),
+    gssPart: part,
+    colorKind: `gss${part}_picking`,
+    removeTexts: [],
+  });
+  const filename = opts.fileName || `${GSS_PART_LABEL[part]}-피킹검수-${date.slice(5, 7)}${date.slice(8, 10)}.xlsx`.replace(/\s/g, "");
+  if (opts.verify) {
+    let ok = true;
+    try {
+      ok = (await opts.verify(bytes, report)) !== false;
+    } catch (e) {
+      console.error("2차 검증 실패", e);
+    }
+    if (!ok) {
+      report.held = { buffer: bytes, filename };
+      return report;
+    }
+  }
+  saveXlsxBuffer(bytes, filename);
+  return report;
+}
+function makeGssPv(part) {
+  const label = part === "super" ? "GS슈퍼" : `GS슈퍼 ${GSS_PART_LABEL[part]}`;
+  const k = `gss${part}`;
+  return {
+    centerOrderKey: `${k}_center_order`,
+    formKey: `picking_form_${k}`,
+    brand: "GSSUPER",
+    label,
+    channelKey: k,
+    orderKey: `picking_order_${k}`,
+    aliasKey: `${k}_product_alias`,
+    infoKey: "product_info_gssuper",
+    knownKey: `known_products_${k}`,
+    colorKind: `${k}_picking`,
+    fileLabel: `${label} 피킹검수 엑셀`,
+    sub: `GS슈퍼 발주를 실물 ${label} 피킹지 원본 그대로(시트·서식·숨김 시트까지) 만들어요. 피벗 숫자만 그날 발주로 바뀌어요.`,
+    emptyText: `${label} 발주가 없습니다. 먼저 주문정보 (GS슈퍼)에서 발주파일을 업로드해주세요.`,
+    pick: { label, intro: "상품마다 ", allowDangchak: false, zeroLabel: "0으로 고정", dailyLabel: "GS슈퍼", brand: "GSSUPER", orderKey: `picking_order_${k}`, pickKey: `${k}_pick_settings`, codeOf: (l) => String(l).trim() },
+    stdRegions: GSS_STD_REGIONS[part],
+    loadInfo: () => getGssTemplateInfo(part),
+    supKey: (v) => gssSupKey(v),
+    rowFilter: () => true,
+    keepAllSheets: true,
+    download: (rows, date, customTpl, activeName, opts) => downloadGssPickingFile(part, rows, date, customTpl, activeName, opts),
+  };
+}
+const GSS_PV_CFG = { super: makeGssPv("super"), fresh: makeGssPv("fresh"), mds: makeGssPv("mds") };
+function GsSuperPickingView({ orders = [], authToken, onZeroLines }) {
+  const [part, setPart] = useState("super");
+  const byPart = useMemo(() => {
+    const m = { super: [], fresh: [], mds: [] };
+    orders.forEach((o) => m[gssPartOfOrder(o)].push(o));
+    return m;
+  }, [orders]);
+  return (
+    <div>
+      <div style={{ display: "inline-flex", gap: 4, padding: 4, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 11, marginBottom: 14 }}>
+        {GSS_PARTS.map((p) => {
+          const on = p === part;
+          return (
+            <button
+              key={p}
+              onClick={() => setPart(p)}
+              style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 16px", borderRadius: 8, border: "none", cursor: on ? "default" : "pointer", background: on ? T.steel : "transparent", color: on ? "#fff" : T.inkSoft, fontWeight: on ? 700 : 600, fontSize: 13, fontFamily: "inherit", whiteSpace: "nowrap" }}
+            >
+              {GSS_PART_LABEL[p]}
+              <span style={{ fontSize: 11, opacity: 0.8 }}>{byPart[p].length ? `${byPart[p].length}건` : ""}</span>
+            </button>
+          );
+        })}
+      </div>
+      {part === "mds" ? (
+        <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, padding: "28px 24px", color: T.inkSoft, fontSize: 13.5, lineHeight: 1.7 }}>
+          <b style={{ color: T.ink }}>엠디에스 피킹지는 다음 단계에서 연결돼요.</b>
+          <br />
+          엠디에스 원본은 센터별 목록 모양이라 따로 만들고 있어요. 지금 올라온 엠디에스 발주 {byPart.mds.length}건은 그대로 저장돼 있어요.
+        </div>
+      ) : (
+        <EmartPickingView key={`gss${part}`} pv={GSS_PV_CFG[part]} emartOrders={byPart[part]} authToken={authToken} onZeroLines={onZeroLines} />
+      )}
+    </div>
+  );
+}
+
 // BGF 일별 집계 스냅샷: 상품명별 총수량 (1편/2편은 발주파일 상품그룹으로 기억)
 function computeBgfDailySnapshot(list, date, rules) {
   const m = new Map();
@@ -17082,10 +17580,12 @@ function EmartOrderPage({ emartOrders, items, onUpload, onDeleteDate, onRegister
   const isSeven = kind === "SEVEN" || isSevenFrozen;
   const isBgfFrozen = kind === "BGFFROZEN";
   const isBgf = kind === "BGF" || isBgfFrozen;
-  const isTpl = isSeven || isBgf; // 공급사별 파일·작업 날짜 확인·피킹지 원본으로 정리하는 채널
-  const NO_PREFIX = isBgfFrozen ? "BF" : isBgf ? "BG" : isSevenFrozen ? "SF" : isSeven ? "SV" : "EM";
-  const chName = isBgfFrozen ? "BGF 냉동" : isBgf ? "BGF" : isSevenFrozen ? "세븐 냉동" : isSeven ? "세븐일레븐" : channelTag === "EMARTFROZEN" ? "이마트 냉동" : "이마트";
-  const supKeyOf = isBgf ? bgfSupKey : sevenSupKey;
+  const isGss = kind === "GSSUPER"; // GS슈퍼 (2026-12-23): 주문서(ordview) 파일, 작업일 = 납품일자 - 1, 진짜 발주번호로 저장
+  const isTpl = isSeven || isBgf || isGss; // 공급사별 파일·작업 날짜 확인·피킹지 원본으로 정리하는 채널
+  const NO_PREFIX = isGss ? "GSS" : isBgfFrozen ? "BF" : isBgf ? "BG" : isSevenFrozen ? "SF" : isSeven ? "SV" : "EM";
+  const chName = isGss ? "GS슈퍼" : isBgfFrozen ? "BGF 냉동" : isBgf ? "BGF" : isSevenFrozen ? "세븐 냉동" : isSeven ? "세븐일레븐" : channelTag === "EMARTFROZEN" ? "이마트 냉동" : "이마트";
+  const supKeyOf = isGss ? gssSupKey : isBgf ? bgfSupKey : sevenSupKey;
+  const chCode = isGss ? "GSSUPER" : isBgfFrozen ? "BGFFROZEN" : isBgf ? "BGF" : isSevenFrozen ? "SEVENFROZEN" : isSeven ? "SEVEN" : "EMART";
   const bgfVendSaved = useSetting("bgf_vendor_codes", authToken);
   // 업체 코드 → 예전 형식 거래처 이름 (새 형식 파일을 예전과 같은 공급사로 묶는 데 씀). 서버 설정에 계속 쌓아 둔다
   const codeMapSaved = useSetting("emart_vendor_codes", authToken);
@@ -17100,7 +17600,7 @@ function EmartOrderPage({ emartOrders, items, onUpload, onDeleteDate, onRegister
   const showReport = async (newOrders, dupLines, skipped) => {
     if (channelTag && !isTpl) return; // 냉동은 팝업 없음
     try {
-      setUpReport(await buildUploadReport({ channel: isBgfFrozen ? "BGFFROZEN" : isBgf ? "BGF" : isSevenFrozen ? "SEVENFROZEN" : isSeven ? "SEVEN" : "EMART", newOrders, prevOrders: emartOrders, dupLines, skipped }));
+      setUpReport(await buildUploadReport({ channel: chCode, newOrders, prevOrders: emartOrders, dupLines, skipped }));
     } catch (e) {
       /* 팝업 실패해도 업로드는 그대로 */
     }
@@ -17159,14 +17659,15 @@ function EmartOrderPage({ emartOrders, items, onUpload, onDeleteDate, onRegister
       const bgfLearned = { byCode: { ...((bgfVendSaved && bgfVendSaved.byCode) || {}) }, byPrefix: { ...((bgfVendSaved && bgfVendSaved.byPrefix) || {}) } };
       const bgfLearnNew = { byCode: {}, byPrefix: {} };
       for (const f of Array.from(list)) {
-        const wb = XLSX.read(new Uint8Array(await f.arrayBuffer()), { type: "array" });
+        // GS슈퍼: HTML 표 .xls(EUC-KR)라 따로 읽음
+        const wb = isGss ? { SheetNames: ["gss"], Sheets: { gss: await gssReadRows(f) } } : XLSX.read(new Uint8Array(await f.arrayBuffer()), { type: "array" });
         // 시트가 여러 개여도 발주 머리글이 있는 시트를 찾는다
         let parsed = null;
         let firstErr = null;
         for (const sn of wb.SheetNames) {
-          const r = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: "", raw: true });
+          const r = isGss ? wb.Sheets[sn] : XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: "", raw: true });
           try {
-            parsed = isBgf ? parseBgfAsnRows(r) : isSeven ? parseSevenOrderRows(r) : parseEmartOrderRows(r, vendorByCode);
+            parsed = isGss ? parseGsSuperRows(r) : isBgf ? parseBgfAsnRows(r) : isSeven ? parseSevenOrderRows(r) : parseEmartOrderRows(r, vendorByCode);
             break;
           } catch (e) {
             if (!firstErr || /피킹검수 파일/.test(firstErr.message)) firstErr = e; // 확인용 피벗 시트보다 발주 시트 오류를 보여줌
@@ -17214,6 +17715,14 @@ function EmartOrderPage({ emartOrders, items, onUpload, onDeleteDate, onRegister
           const d = before1 < todayL ? before1 : todayL;
           parsed.forEach((r) => {
             r.date = d;
+            r.due = r.inDate || "";
+          });
+        }
+        // GS슈퍼: 작업일 = 납품일자 - 1 (줄마다. 오늘 오후 발주·내일 오전 추가발주가 같은 작업일로, 내일 오후 발주는 다음 작업일로 자동으로 나뉨)
+        if (isGss) {
+          if (!parsed.length) throw new Error(`${f.name}: 발주 수량이 있는 줄이 없어요.`);
+          parsed.forEach((r) => {
+            r.date = r.inDate ? ymdAddDays(r.inDate, -1) : r.orderDate ? ymdAddDays(r.orderDate, 1) : todayStr();
             r.due = r.inDate || "";
           });
         }
@@ -17293,7 +17802,7 @@ function EmartOrderPage({ emartOrders, items, onUpload, onDeleteDate, onRegister
         if (once) batchDup += batchAsk.length;
         else all.push(...batchAsk);
       }
-      if (all.length > 0 && !confirmUploadChannel(items, all.map((r) => ({ sku: r.code || r.name, name: r.name })), isBgfFrozen ? "BGFFROZEN" : isBgf ? "BGF" : isSevenFrozen ? "SEVENFROZEN" : isSeven ? "SEVEN" : "EMART")) {
+      if (all.length > 0 && !isGss && !confirmUploadChannel(items, all.map((r) => ({ sku: r.code || r.name, name: r.name })), chCode)) {
         setMsg("업로드를 취소했어요. 아무것도 저장하지 않았어요.");
         return;
       }
@@ -17334,7 +17843,8 @@ function EmartOrderPage({ emartOrders, items, onUpload, onDeleteDate, onRegister
         all.push(...kept);
       }
       // 같은 날짜에 이미 이마트 발주가 있으면 확인 (냉동은 그대로). 발주번호와 상관없이 같은 줄이면 겹침으로 셈
-      if ((!channelTag || isTpl) && all.length > 0) {
+      // GS슈퍼는 진짜 발주번호로 저장 → 같은 발주번호는 서버가 한 번만 넣음, 추가발주(새 발주번호)는 묻지 않고 더함
+      if ((!channelTag || isTpl) && !isGss && all.length > 0) {
         const lk = (date, center, vcode, vendor, sku) => `${date}|${center}|${vcode || vendor}|${sku}`;
         const prevKeys = new Set();
         emartOrders.forEach((o) => o.lines.forEach((l) => prevKeys.add(lk(o.createdAt, o.storeCode || o.customer, emartCodeNorm(o.supplierCode), o.supplier, l.sku))));
@@ -17384,11 +17894,19 @@ function EmartOrderPage({ emartOrders, items, onUpload, onDeleteDate, onRegister
         const seen = new Map();
         all.forEach((r) => {
           const sku = r.code || r.name;
-          if (sku && !seen.has(sku)) seen.set(sku, { sku, name: r.name, brand: isBgfFrozen ? "BGFFROZEN" : isBgf ? "BGF" : isSevenFrozen ? "SEVENFROZEN" : isSeven ? "SEVEN" : "EMART", boxQty: r.box || 0 });
+          if (sku && !seen.has(sku)) seen.set(sku, { sku, name: r.name, brand: chCode, boxQty: r.box || 0 });
         });
         await onRegisterItems(Array.from(seen.values()));
       }
       if (channelTag) list2.forEach((o) => (o.channel = channelTag)); // 이마트 냉동·세븐: 채널 표시로 이마트 일반과 구분
+      // GS슈퍼: 발주 하나 = 점포(납품처) 하나. 센터는 storeCode, 점포 이름은 customer에 남김
+      if (isGss) {
+        const storeOf = new Map(all.map((r) => [`${r.orderNo}|${r.date}`, r.store]));
+        list2.forEach((o) => {
+          const st = storeOf.get(`${o.orderNo}|${o.createdAt}`);
+          if (st) o.customer = st;
+        });
+      }
       setUploadMeta({ files: Array.from(list).map((f) => f.name), fileIds: await stashUploadFiles(list), page: channelTag || "EMART", notes: [dupLines ? `이미 있던 줄 ${dupLines}개 건너뜀` : "", batchDup ? `같은 파일 겹친 줄 ${batchDup}개 한 번만` : ""].filter(Boolean).join(" · ") || null });
       const res = await onUpload(list2);
       const dates = Array.from(new Set(list2.map((o) => o.createdAt))).sort();
@@ -17431,7 +17949,13 @@ function EmartOrderPage({ emartOrders, items, onUpload, onDeleteDate, onRegister
       >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
           <div style={{ fontSize: 13, color: T.inkSoft }}>
-            {isBgf ? (
+            {isGss ? (
+              <>
+                GS 협력사 사이트의 <b>주문서(ordview) 파일</b>을 올리면 GS슈퍼 발주가 등록돼요. 공급사마다 파일 하나씩, 여러 개를 한 번에 골라도 돼요. (주문자가 "GS슈퍼"인 파일만 받아요)
+                <br />
+                <b>작업 날짜 = 납품일자 하루 전</b>으로 자동으로 정해져요. 오늘 오후 발주와 내일 오전 추가발주는 같은 작업일로 합쳐지고, 같은 발주번호는 다시 올려도 한 번만 들어가요. 상품은 상품마스터에 GS슈퍼 상품으로 자동 등록돼요.
+              </>
+            ) : isBgf ? (
               <>
                 BGF(CU) 협력사 사이트의 <b>ASN 발주 엑셀</b>을 올리면 {isBgfFrozen ? "BGF 냉동 " : ""}발주가 등록돼요. 공급사마다 파일 하나씩, 여러 개를 한 번에 골라도 돼요.{isBgfFrozen ? " (상품그룹이 냉동인 파일만 받아요)" : " (냉장 파일만 받아요. 냉동은 위 [냉동 발주]에)"}
                 <br />
@@ -17487,7 +18011,7 @@ function EmartOrderPage({ emartOrders, items, onUpload, onDeleteDate, onRegister
                 </div>
                 <div style={{ display: "flex", gap: 8 }}>
                   <button
-                    onClick={() => downloadOrderInfoExcel(g.orders, g.date, `주문정보_${isBgfFrozen ? "BGF냉동" : isBgf ? "BGF" : isSevenFrozen ? "세븐냉동" : isSeven ? "세븐일레븐" : "이마트"}_${g.date}.xlsx`, setDownloading)}
+                    onClick={() => downloadOrderInfoExcel(g.orders, g.date, `주문정보_${isGss ? "GS슈퍼" : isBgfFrozen ? "BGF냉동" : isBgf ? "BGF" : isSevenFrozen ? "세븐냉동" : isSeven ? "세븐일레븐" : "이마트"}_${g.date}.xlsx`, setDownloading)}
                     disabled={downloading}
                     className="primary-btn"
                     style={{ ...primaryBtnStyle, opacity: downloading ? 0.7 : 1 }}
@@ -18235,6 +18759,8 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
   const filterOn = vendorFilter !== "all" || !!searchQuery.trim();
   // 엑셀에 들어갈 시트 수: 발주 있는 상품 시트 + 그 공급사 피벗 (GS처럼 그날 상품만)
   const sheetCountFor = (list) => {
+    // GS슈퍼: 원본 시트 전부 + 새 상품 시트 (2026-12-23)
+    if (pv.keepAllSheets && tplInfo) return tplInfo.sheets.length + new Set(products.filter((p) => !p.tpl).map((p) => p.name)).size;
     const set = new Set();
     list.forEach((p) => {
       if (p.tpl) {
@@ -19346,6 +19872,7 @@ function pvReadProductSheet(rows, qtyCol = 2) {
   // 머리글 줄: A열 "행 레이블" (세븐 냉동은 A열이 피벗 A2를 보는 수식이라 "10/20 납품" → B열 "입수"로 찾음)
   let h = rows.findIndex((r) => r && pvNorm(r[0]) === "행레이블");
   if (h < 0) h = rows.findIndex((r) => r && pvNorm(r[1]) === "입수" && pvNorm(r[3]) === "박스");
+  if (h < 0) h = rows.findIndex((r) => r && pvNorm(r[1]) === "센터명" && pvNorm(r[2]) === "입수"); // GS슈퍼 원본 (2026-12-23)
   if (h < 0) return null;
   const byLabel = {};
   let total = null;
@@ -19369,7 +19896,7 @@ function pvReadPivot(rows) {
   if (!rows) return null;
   // 머리글 줄: A열 "행 레이블" (세븐 냉동 피벗은 A2가 "10/20 납품" → 그 줄에 "총합계" 머리글이 있는 줄)
   let h = rows.findIndex((r) => r && pvNorm(r[0]) === "행레이블");
-  if (h < 0) h = rows.findIndex((r, i) => i < 6 && r && /납품/.test(String(r[0] || "")) && r.slice(1).some((v) => pvNorm(v) === "총합계"));
+  if (h < 0) h = rows.findIndex((r, i) => i < 6 && r && /납품|입고/.test(String(r[0] || "")) && r.slice(1).some((v) => pvNorm(v) === "총합계"));
   if (h < 0) return null;
   const hdr = rows[h].map(pvNorm);
   const data = {};
@@ -20346,7 +20873,7 @@ const UPLOAD_ST_ORDER = ["warn", "new", "none", "ok"];
 // channel: "GS" | "GSFROZEN" | "EMART" | "EMARTFROZEN"
 // newOrders: 이번에 실제로 들어간 발주, prevOrders: 올리기 전에 있던 같은 채널 발주
 async function buildUploadReport({ channel, newOrders, prevOrders, dupLines = 0, skipped = 0, unmatchedSkus }) {
-  const label = { GS: "GS", GSFROZEN: "GS 냉동", EMART: "이마트", EMARTFROZEN: "이마트 냉동", SEVEN: "세븐일레븐", SEVENFROZEN: "세븐 냉동", BGF: "BGF", BGFFROZEN: "BGF 냉동" }[channel] || channel;
+  const label = { GSSUPER: "GS슈퍼", GS: "GS", GSFROZEN: "GS 냉동", EMART: "이마트", EMARTFROZEN: "이마트 냉동", SEVEN: "세븐일레븐", SEVENFROZEN: "세븐 냉동", BGF: "BGF", BGFFROZEN: "BGF 냉동" }[channel] || channel;
   const dates = Array.from(new Set(newOrders.map((o) => o.createdAt).filter(Boolean))).sort();
   const allOrders = [...prevOrders, ...newOrders];
   // 세븐은 공급사별로 파일이 따로 와서, 같은 날 같은 공급사 발주가 이미 있을 때만 경고
@@ -20400,6 +20927,33 @@ async function buildUploadReport({ channel, newOrders, prevOrders, dupLines = 0,
           else push(date, sup, p.name, 0, "none", `${fmtDate(prev)}엔 있었는데 오늘 발주없음 · 시트에서 빠져요`);
         });
       }
+      continue;
+    }
+    if (channel === "GSSUPER") {
+      const info = (await settingNow("product_info_gssuper")) || {};
+      const tpls = {};
+      for (const pt of GSS_PARTS) tpls[pt] = await getGssTemplateInfo(pt).catch(() => null);
+      const agg = new Map();
+      dayNew.forEach((o) => {
+        const pt = gssPartOfOrder(o);
+        o.lines.forEach((l) => {
+          const q = Number(l.changedQty ?? l.qty) || 0;
+          if (q <= 0) return;
+          const k = `${pt}|${l.sku}`;
+          const x = agg.get(k) || { pt, sku: l.sku, name: l.name, sup: gssSupKey(o.supplier), qty: 0 };
+          x.qty += q;
+          agg.set(k, x);
+        });
+      });
+      agg.forEach((x) => {
+        const ov = piLookup(info, x.name, x.sku);
+        const where = GSS_PART_LABEL[x.pt];
+        if (ov && (ov.paused || ov.discontinued)) return push(date, x.sup, x.name, x.qty, "warn", `취급 안 하는 상품(${ov.discontinued ? "삭제" : "일시중지"})인데 발주가 들어왔어요! 상품 정보 관리(GS슈퍼)에서 확인하세요`);
+        const tp = tpls[x.pt] ? matchEmartProduct(tpls[x.pt], x.name, x.sku) : null;
+        if (x.pt === "mds") return push(date, x.sup, x.name, x.qty, "ok", `${where} 발주로 저장했어요 (엠디에스 피킹지는 다음 단계에서 연결)`);
+        if (tp) return push(date, x.sup, x.name, x.qty, "ok", `${where} 피킹지 "${tp.sheet}" 시트로 나가요`);
+        push(date, x.sup, x.name, x.qty, "new", `${where} 피킹지 원본에 없는 상품이라 같은 공급사 시트를 복사해서 새 시트로 나가요 · 입수를 확인해주세요`);
+      });
       continue;
     }
     // 템플릿(실물 피킹지 원본) 방식: 이마트 / GS 냉동 / 이마트 냉동
@@ -21798,14 +22352,14 @@ function SheetColorButton({ kind, suppliers, authToken }) {
   );
 }
 
-function PickingCenter({ channel, onChannel, gsView, gsRenewView, emartOrders, frozenOrders = [], emFrozenOrders = [], sevenOrders = [], sevenFrozenOrders = [], bgfOrders = [], bgfFrozenOrders = [], authToken, onZeroLines }) {
+function PickingCenter({ channel, onChannel, gsView, gsRenewView, emartOrders, frozenOrders = [], emFrozenOrders = [], sevenOrders = [], sevenFrozenOrders = [], bgfOrders = [], bgfFrozenOrders = [], gsSuperOrders = [], authToken, onZeroLines }) {
   return (
     <BrandTabs
       channel={channel}
       onChannel={onChannel}
       title="피킹지시서 출력"
       extraTabs={[{ after: "gs", key: "gsrenew", brand: "GS", label: "GS 피킹지 리뉴얼" }]}
-      renderReady={(c) => (c === "gs" ? gsView : c === "gsrenew" ? gsRenewView : c === "emart" ? <EmartPickingView emartOrders={emartOrders} authToken={authToken} /> : c === "gsfrozen" ? <GsFrozenPickingView key="gsfrozen" frozenOrders={frozenOrders} authToken={authToken} /> : c === "emfrozen" ? <GsFrozenPickingView key="emfrozen" cfg={EM_FROZEN_PICK_CFG} frozenOrders={emFrozenOrders} authToken={authToken} /> : c === "seven" ? <EmartPickingView key="seven" pv={SEVEN_PV_CFG} emartOrders={sevenOrders} authToken={authToken} onZeroLines={onZeroLines} /> : c === "sevenfrozen" ? <EmartPickingView key="sevenfrozen" pv={SEVEN_FROZEN_PV_CFG} emartOrders={sevenFrozenOrders} authToken={authToken} onZeroLines={onZeroLines} /> : c === "bgf" ? <EmartPickingView key="bgf" pv={BGF_PV_CFG} emartOrders={bgfOrders} authToken={authToken} onZeroLines={onZeroLines} /> : c === "bgffrozen" ? <EmartPickingView key="bgffrozen" pv={BGF_FROZEN_PV_CFG} emartOrders={bgfFrozenOrders} authToken={authToken} onZeroLines={onZeroLines} /> : null)}
+      renderReady={(c) => (c === "gs" ? gsView : c === "gsrenew" ? gsRenewView : c === "emart" ? <EmartPickingView emartOrders={emartOrders} authToken={authToken} /> : c === "gsfrozen" ? <GsFrozenPickingView key="gsfrozen" frozenOrders={frozenOrders} authToken={authToken} /> : c === "emfrozen" ? <GsFrozenPickingView key="emfrozen" cfg={EM_FROZEN_PICK_CFG} frozenOrders={emFrozenOrders} authToken={authToken} /> : c === "seven" ? <EmartPickingView key="seven" pv={SEVEN_PV_CFG} emartOrders={sevenOrders} authToken={authToken} onZeroLines={onZeroLines} /> : c === "sevenfrozen" ? <EmartPickingView key="sevenfrozen" pv={SEVEN_FROZEN_PV_CFG} emartOrders={sevenFrozenOrders} authToken={authToken} onZeroLines={onZeroLines} /> : c === "bgf" ? <EmartPickingView key="bgf" pv={BGF_PV_CFG} emartOrders={bgfOrders} authToken={authToken} onZeroLines={onZeroLines} /> : c === "bgffrozen" ? <EmartPickingView key="bgffrozen" pv={BGF_FROZEN_PV_CFG} emartOrders={bgfFrozenOrders} authToken={authToken} onZeroLines={onZeroLines} /> : c === "gssuper" ? <GsSuperPickingView orders={gsSuperOrders} authToken={authToken} onZeroLines={onZeroLines} /> : null)}
       placeholderAction={(ch) => <BrandOrderSettingsButton ch={ch} authToken={authToken} detected={[]} />}
     />
   );
