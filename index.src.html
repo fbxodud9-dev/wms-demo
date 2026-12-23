@@ -2028,7 +2028,7 @@ function canDo(perm) {
 // 화면이 알아서 저장하는 설정(배운 업체코드·상품 연결·확인한 신제품)은 설정 권한 없이도 저장
 //  - 일별 집계 월별 자동 기록(daily_emart_202610 등)도 화면이 알아서 저장
 //  - 일별 집계 손 수정(daily_edits_)은 '수량·상품 수정' 권한
-const QUIET_SETTING_RE = /^(nopack_ack_|known_products_|emart_vendor_codes$|emart_product_alias$|gssuper_new_supplier$|seven_product_alias$|wms_|daily_(gsfrozen|emfrozen|emart|seven|sevenfrozen|bgf|bgffrozen|emdeli)_\d{6}$|emdeli_raw_\d{8}$|emdeli_shift_v1$|sevenfrozen_product_alias$|bgf_product_alias$|bgffrozen_product_alias$|bgf_vendor_codes$)/;
+const QUIET_SETTING_RE = /^(nopack_ack_|known_products_|emart_vendor_codes$|emart_product_alias$|gssuper_new_supplier$|seven_product_alias$|wms_|daily_(gsfrozen|emfrozen|emart|seven|sevenfrozen|bgf|bgffrozen|emdeli|gssuper)_\d{6}$|emdeli_raw_\d{8}$|emdeli_shift_v1$|sevenfrozen_product_alias$|bgf_product_alias$|bgffrozen_product_alias$|bgf_vendor_codes$)/;
 const settingPermOf = (key) => (QUIET_SETTING_RE.test(key) ? null : /^daily_edits_/.test(key) ? "edit" : key === "excluded_items" ? "delete" : "settings");
 const NO_SETTINGS_PERM_MSG = "설정을 바꿀 권한이 없어요. 관리자에게 '설정 변경' 권한을 요청해주세요.";
 const noPermMsgOf = (perm) => (perm === "edit" ? "수정 권한이 없어요. 관리자에게 '수량·상품 수정' 권한을 요청해주세요." : NO_SETTINGS_PERM_MSG);
@@ -4150,6 +4150,14 @@ function WMSApp() {
     const timer = setTimeout(() => syncPackedDaily(sevenOrders, authToken, sevenDailyKey, (d) => computeSevenDailySnapshot(sevenOrders, d, rulesN)).catch((e) => console.warn("세븐 일별 집계 저장 실패:", e.message)), 3400);
     return () => clearTimeout(timer);
   }, [sevenOrders, authToken, svRulesForSnap]);
+  // GS슈퍼 일별 집계 스냅샷 (daily_gssuper_YYYYMM) - 연동 날짜(12/16~)만
+  useEffect(() => {
+    if (!authToken || !gsSuperOrders.length) return;
+    const live = gsSuperOrders.filter((o) => o.createdAt && o.createdAt >= GSS_LIVE_FROM);
+    if (!live.length) return;
+    const timer = setTimeout(() => syncPackedDaily(live, authToken, gssuperDailyKey, (d) => computeGssDailySnapshot(live, d)).catch((e) => console.warn("GS슈퍼 일별 집계 저장 실패:", e.message)), 4300);
+    return () => clearTimeout(timer);
+  }, [gsSuperOrders, authToken]);
   // 세븐 냉동 일별 집계 스냅샷 (daily_sevenfrozen_YYYYMM)
   const sfRulesForSnap = useSetting("sevenfrozen_daily_rules", authToken);
   useEffect(() => {
@@ -5240,7 +5248,7 @@ function WMSApp() {
           />
         )}
         {ORDER_FAMILY_OF[tab] && <OrderFamilySwitch tab={tab} onGo={setTab} />}
-        {tab === "dashboard" && <Dashboard items={itemsView} tx={tx} lowStock={lowStock} totalQty={totalQty} todayTx={todayTx} goTo={setTab} orders={orders} emartOrders={emartOrders} frozenOrders={frozenOrders} emFrozenOrders={emFrozenOrders} sevenOrders={sevenOrders} sevenFrozenOrders={sevenFrozenOrders} bgfOrders={bgfOrders} bgfFrozenOrders={bgfFrozenOrders} authToken={authToken} />}
+        {tab === "dashboard" && <Dashboard items={itemsView} tx={tx} lowStock={lowStock} totalQty={totalQty} todayTx={todayTx} goTo={setTab} orders={orders} gsSuperOrders={gsSuperOrders} emartOrders={emartOrders} frozenOrders={frozenOrders} emFrozenOrders={emFrozenOrders} sevenOrders={sevenOrders} sevenFrozenOrders={sevenFrozenOrders} bgfOrders={bgfOrders} bgfFrozenOrders={bgfFrozenOrders} authToken={authToken} />}
         {tab === "inventory" && <Inventory items={itemsView} />}
         {tab === "3d" && <ThreeDView items={itemsView} />}
         {tab === "inbound" && <Inbound items={itemsView} onSubmit={applyInbound} />}
@@ -5385,7 +5393,7 @@ function WMSApp() {
           <Shipping orders={vOrders} stores={stores} onShip={shipOrder} onCancelShip={cancelShip} onConfirmPms={confirmPms} />
         )}
         {tab === "sales" && <SalesSummaryPage />}
-        {tab === "gsdaily" && <GsDailyPage orders={orders} emartOrders={emartOrders} frozenOrders={frozenOrders} emFrozenOrders={emFrozenOrders} sevenOrders={sevenOrders} sevenFrozenOrders={sevenFrozenOrders} bgfOrders={bgfOrders} bgfFrozenOrders={bgfFrozenOrders} authToken={authToken} productInfo={productInfo} />}
+        {tab === "gsdaily" && <GsDailyPage orders={orders} gsSuperOrders={gsSuperOrders} emartOrders={emartOrders} frozenOrders={frozenOrders} emFrozenOrders={emFrozenOrders} sevenOrders={sevenOrders} sevenFrozenOrders={sevenFrozenOrders} bgfOrders={bgfOrders} bgfFrozenOrders={bgfFrozenOrders} authToken={authToken} productInfo={productInfo} />}
         {tab === "invoice" && (
           <InvoiceCenter
             channel={invChannel}
@@ -5621,7 +5629,8 @@ function computeVolumeDay(auto, saved) {
     // 세븐은 그날 세븐 발주(또는 저장된 집계)가 있을 때만 자동, 없으면 예전처럼 직접 입력값 (세븐 연동 전 날짜 입력값 보존)
     // 세븐·세븐냉동·GS슈퍼는 그날 발주(또는 저장된 집계)가 있을 때만 자동, 없으면 예전처럼 직접 입력값 (연동 전 날짜 입력값 보존)
     const hasOf = { seven_frozen: "sevenFrozenHas", gs_super: "gsSuperHas", cu_1: "bgfHas", cu_2: "bgfHas", cu_dk: "bgfHas", bgf_frozen: "bgfFrozenHas", seven_1: "sevenHas", seven_2: "sevenHas", emart_deli: "deliHas" };
-    const isAuto = VOLUME_AUTO_KEYS.includes(key) && !(hasOf[key] && !auto[hasOf[key]]);
+    // GS슈퍼: GS슈퍼 발주로 연동된 날짜(12/16~ 그날 GS슈퍼 발주·저장 집계가 있을 때)만 자동, 그 전 날짜는 예전처럼 직접 입력값 그대로
+    const isAuto = (VOLUME_AUTO_KEYS.includes(key) || (key === "gs_super" && auto.gssLive)) && !(hasOf[key] && !auto[hasOf[key]]);
     // GS 1편·냉장·2편, 이마트 1편·2편은 항상 "일별 발주 집계" 숫자 그대로 (예전에 손으로 넣어둔 값이 있어도 무시)
     if (isAuto) rows[key] = { value: auto[key], entered: false, fromOrders: true, autoValue: auto[key] };
     else rows[key] = { value: entered ? Number(s) : 0, entered, fromOrders: false, autoValue: null };
@@ -6489,7 +6498,7 @@ function VolumeTrend({ baseDate, dayOf, onMonthsNeed }) {
   );
 }
 
-function VolumeDashboard({ orders, emartOrders = [], frozenOrders = [], emFrozenOrders = [], sevenOrders = [], sevenFrozenOrders = [], bgfOrders = [], bgfFrozenOrders = [], authToken }) {
+function VolumeDashboard({ orders, gsSuperOrders = [], emartOrders = [], frozenOrders = [], emFrozenOrders = [], sevenOrders = [], sevenFrozenOrders = [], bgfOrders = [], bgfFrozenOrders = [], authToken }) {
   const today = localDateStr();
   const [baseDate, setBaseDate] = useState(today);
   const [savedMap, setSavedMap] = useState({});
@@ -6598,6 +6607,10 @@ function VolumeDashboard({ orders, emartOrders = [], frozenOrders = [], emFrozen
   const dlSavedBase = useSetting(emdeliDailyKey(baseDate.slice(0, 7)), authToken);
   const dlSavedPrev = useSetting(emdeliDailyKey(prevDate.slice(0, 7)), authToken);
   const dlSavedOf = (date) => (date.slice(0, 7) === baseDate.slice(0, 7) ? dlSavedBase : date.slice(0, 7) === prevDate.slice(0, 7) ? dlSavedPrev : SETTING_CACHE[emdeliDailyKey(date.slice(0, 7))]);
+  // GS슈퍼 (연동 날짜만 GS슈퍼 발주 기준)
+  const gssSavedBase = useSetting(gssuperDailyKey(baseDate.slice(0, 7)), authToken);
+  const gssSavedPrev = useSetting(gssuperDailyKey(prevDate.slice(0, 7)), authToken);
+  const gssSavedOf = (date) => (date.slice(0, 7) === baseDate.slice(0, 7) ? gssSavedBase : date.slice(0, 7) === prevDate.slice(0, 7) ? gssSavedPrev : SETTING_CACHE[gssuperDailyKey(date.slice(0, 7))]);
   const [bgfTplTick, setBgfTplTick] = useState(0);
   useEffect(() => {
     getBgfTemplateInfo(false).then(() => setBgfTplTick((t) => t + 1)).catch(() => {}); // 1편/2편 구분
@@ -6609,11 +6622,12 @@ function VolumeDashboard({ orders, emartOrders = [], frozenOrders = [], emFrozen
     ...computeSevenFrozenAuto(sevenFrozenOrders, date, sfRules, edits && edits["세븐냉동"], sfSaved),
     ...computeEmFrozenAuto(emFrozenOrders, date, efRules, edits && edits["이마트냉동"], efSaved),
     ...computeGsAuto(orders, date, dailyRules, edits && edits.GS, gsStored[date]),
+    ...(computeGssAuto(gsSuperOrders, date, dailyRules, edits && edits["GS슈퍼"], gssSavedOf(date)) || {}),
     ...computeEmartAuto(emartOrders, date, emRules, edits && edits["이마트"], emSaved),
     ...computeFrozenAuto(frozenOrders, date, frRules, edits && edits["GS냉동"], frSaved),
   });
-  const autoToday = useMemo(() => autoOf(baseDate, editsBase, emSavedBase, frSavedBase, efSavedBase, svSavedBase, sfSavedBase, bgSavedBase, bfSavedBase), [bgfOrders, bgfFrozenOrders, bgRules, bfRules, bgSavedBase, bfSavedBase, bgfTplTick, orders, emartOrders, frozenOrders, emFrozenOrders, sevenOrders, sevenFrozenOrders, baseDate, dailyRules, emRules, frRules, efRules, svRules, sfRules, editsBase, emSavedBase, frSavedBase, efSavedBase, svSavedBase, sfSavedBase, gsStored]);
-  const autoPrev = useMemo(() => autoOf(prevDate, editsPrev, emSavedPrev, frSavedPrev, efSavedPrev, svSavedPrev, sfSavedPrev, bgSavedPrev, bfSavedPrev), [bgfOrders, bgfFrozenOrders, bgRules, bfRules, bgSavedPrev, bfSavedPrev, bgfTplTick, orders, emartOrders, frozenOrders, emFrozenOrders, sevenOrders, sevenFrozenOrders, prevDate, dailyRules, emRules, frRules, efRules, svRules, sfRules, editsPrev, emSavedPrev, frSavedPrev, efSavedPrev, svSavedPrev, sfSavedPrev, gsStored]);
+  const autoToday = useMemo(() => autoOf(baseDate, editsBase, emSavedBase, frSavedBase, efSavedBase, svSavedBase, sfSavedBase, bgSavedBase, bfSavedBase), [bgfOrders, bgfFrozenOrders, bgRules, bfRules, bgSavedBase, bfSavedBase, bgfTplTick, orders, emartOrders, frozenOrders, emFrozenOrders, sevenOrders, sevenFrozenOrders, baseDate, dailyRules, emRules, frRules, efRules, svRules, sfRules, editsBase, emSavedBase, frSavedBase, efSavedBase, svSavedBase, sfSavedBase, gsStored, gsSuperOrders, gssSavedBase, gssSavedPrev]);
+  const autoPrev = useMemo(() => autoOf(prevDate, editsPrev, emSavedPrev, frSavedPrev, efSavedPrev, svSavedPrev, sfSavedPrev, bgSavedPrev, bfSavedPrev), [bgfOrders, bgfFrozenOrders, bgRules, bfRules, bgSavedPrev, bfSavedPrev, bgfTplTick, orders, emartOrders, frozenOrders, emFrozenOrders, sevenOrders, sevenFrozenOrders, prevDate, dailyRules, emRules, frRules, efRules, svRules, sfRules, editsPrev, emSavedPrev, frSavedPrev, efSavedPrev, svSavedPrev, sfSavedPrev, gsStored, gsSuperOrders, gssSavedBase, gssSavedPrev]);
   const dayToday = useMemo(() => computeVolumeDay(autoToday, savedMap[baseDate]), [autoToday, savedMap, baseDate]);
   const dayPrev = useMemo(() => computeVolumeDay(autoPrev, savedMap[prevDate]), [autoPrev, savedMap, prevDate]);
   // 물동량 추이 그래프: 기준일 앞 40일까지의 달별 일별 집계 저장값을 미리 불러옴 (금일·전일과 같은 계산)
@@ -6621,7 +6635,7 @@ function VolumeDashboard({ orders, emartOrders = [], frozenOrders = [], emFrozen
   const [trendTick, setTrendTick] = useState(0);
   const trendKeys = useMemo(() => {
     const keys = [];
-    trendMonths.forEach((m) => keys.push(dailyEditsKey(m), emartDailyKey(m), gsFrozenDailyKey(m), emFrozenDailyKey(m), sevenDailyKey(m), sevenFrozenDailyKey(m), bgfDailyKey(m), bgfFrozenDailyKey(m), emdeliDailyKey(m)));
+    trendMonths.forEach((m) => keys.push(dailyEditsKey(m), gssuperDailyKey(m), emartDailyKey(m), gsFrozenDailyKey(m), emFrozenDailyKey(m), sevenDailyKey(m), sevenFrozenDailyKey(m), bgfDailyKey(m), bgfFrozenDailyKey(m), emdeliDailyKey(m)));
     return keys;
   }, [trendMonths]);
   const trendSettingsTick = useSettingsTick(trendKeys); // 일별 집계 숫자를 고치면 그래프도 같이
@@ -6649,8 +6663,8 @@ function VolumeDashboard({ orders, emartOrders = [], frozenOrders = [], emFrozen
   // 그래프용 빠른 계산 (2026-12-11 월별 렉): 그날 발주가 없는 채널은 빈 목록으로 계산 (결과는 같고, 전체 발주를 날짜마다 다시 훑지 않음)
   const chDates = useMemo(() => {
     const ds = (arr) => new Set(arr.map((o) => o.createdAt));
-    return { gs: ds(orders), em: ds(emartOrders), fr: ds(frozenOrders), ef: ds(emFrozenOrders), sv: ds(sevenOrders), sf: ds(sevenFrozenOrders), bg: ds(bgfOrders), bf: ds(bgfFrozenOrders) };
-  }, [orders, emartOrders, frozenOrders, emFrozenOrders, sevenOrders, sevenFrozenOrders, bgfOrders, bgfFrozenOrders]);
+    return { gs: ds(orders), gss: ds(gsSuperOrders.filter((o) => o.createdAt >= GSS_LIVE_FROM)), em: ds(emartOrders), fr: ds(frozenOrders), ef: ds(emFrozenOrders), sv: ds(sevenOrders), sf: ds(sevenFrozenOrders), bg: ds(bgfOrders), bf: ds(bgfFrozenOrders) };
+  }, [orders, gsSuperOrders, emartOrders, frozenOrders, emFrozenOrders, sevenOrders, sevenFrozenOrders, bgfOrders, bgfFrozenOrders]);
   const NO_ORDERS = useMemo(() => [], []);
   const autoOfFast = (date, edits, emSaved, frSaved, efSaved, svSaved, sfSaved, bgSaved, bfSaved) => {
     const pk = (arr, set) => (set.has(date) ? arr : NO_ORDERS);
@@ -6661,6 +6675,7 @@ function VolumeDashboard({ orders, emartOrders = [], frozenOrders = [], emFrozen
       ...computeSevenFrozenAuto(pk(sevenFrozenOrders, chDates.sf), date, sfRules, edits && edits["세븐냉동"], sfSaved),
       ...computeEmFrozenAuto(pk(emFrozenOrders, chDates.ef), date, efRules, edits && edits["이마트냉동"], efSaved),
       ...computeGsAuto(pk(orders, chDates.gs), date, dailyRules, edits && edits.GS, gsStored[date]),
+      ...(computeGssAuto(pk(gsSuperOrders, chDates.gss), date, dailyRules, edits && edits["GS슈퍼"], SETTING_CACHE[gssuperDailyKey(date.slice(0, 7))]) || {}),
       ...computeEmartAuto(pk(emartOrders, chDates.em), date, emRules, edits && edits["이마트"], emSaved),
       ...computeFrozenAuto(pk(frozenOrders, chDates.fr), date, frRules, edits && edits["GS냉동"], frSaved),
     };
@@ -6681,7 +6696,7 @@ function VolumeDashboard({ orders, emartOrders = [], frozenOrders = [], emFrozen
         !(savedMap[date] && Object.keys(savedMap[date]).length) &&
         !gsStored[date] &&
         !Object.values(ed).some((x) => x && typeof x === "object" && x[date]) &&
-        ![emartDailyKey, gsFrozenDailyKey, emFrozenDailyKey, sevenDailyKey, sevenFrozenDailyKey, bgfDailyKey, bgfFrozenDailyKey, emdeliDailyKey].some((kf) => {
+        ![gssuperDailyKey, emartDailyKey, gsFrozenDailyKey, emFrozenDailyKey, sevenDailyKey, sevenFrozenDailyKey, bgfDailyKey, bgfFrozenDailyKey, emdeliDailyKey].some((kf) => {
           const v = C(kf(m));
           return !!(v && v.days && v.days[date]);
         });
@@ -6749,13 +6764,13 @@ function VolumeDashboard({ orders, emartOrders = [], frozenOrders = [], emFrozen
 }
 
 /* ---------- dashboard ---------- */
-function Dashboard({ items, tx, lowStock, totalQty, todayTx, goTo, orders, emartOrders, frozenOrders, emFrozenOrders, sevenOrders, sevenFrozenOrders, bgfOrders, bgfFrozenOrders, authToken }) {
+function Dashboard({ items, tx, lowStock, totalQty, todayTx, goTo, orders, gsSuperOrders, emartOrders, frozenOrders, emFrozenOrders, sevenOrders, sevenFrozenOrders, bgfOrders, bgfFrozenOrders, authToken }) {
   const inCount = todayTx.filter((t) => t.type === "IN").length;
   const outCount = todayTx.filter((t) => t.type === "OUT").length;
   return (
     <div>
       <PageHeader title="대시보드" sub={`오늘, ${fmtDate(localDateStr())}`} />
-      <VolumeDashboard orders={orders || []} emartOrders={emartOrders || []} frozenOrders={frozenOrders || []} emFrozenOrders={emFrozenOrders || []} sevenOrders={sevenOrders || []} sevenFrozenOrders={sevenFrozenOrders || []} bgfOrders={bgfOrders || []} bgfFrozenOrders={bgfFrozenOrders || []} authToken={authToken} />
+      <VolumeDashboard orders={orders || []} gsSuperOrders={gsSuperOrders || []} emartOrders={emartOrders || []} frozenOrders={frozenOrders || []} emFrozenOrders={emFrozenOrders || []} sevenOrders={sevenOrders || []} sevenFrozenOrders={sevenFrozenOrders || []} bgfOrders={bgfOrders || []} bgfFrozenOrders={bgfFrozenOrders || []} authToken={authToken} />
       {/* 재고 · 입출고 칸은 지움 (2026-11-02 요청) */}
     </div>
   );
@@ -9014,6 +9029,75 @@ function emartVendorPart(vendor) {
 }
 const emartPartOf = (name, vendor) => emartVendorPart(vendor) || (/2편/.test(String(name || "")) ? 2 : 1);
 const sevenDailyKey = (month) => `daily_seven_${month.replace("-", "")}`;
+// ===== GS슈퍼 일별 집계·대시보드 연동 (2026-12-23) =====
+//  - 12/15까지(테스트로 올린 12/15 GS슈퍼 발주 포함)는 예전 그대로: GS 발주 안의 GS슈퍼 상품 숫자
+//  - 12/16부터는 GS슈퍼 발주(주문정보 GS슈퍼)가 있는 날만 GS슈퍼 발주 숫자 (그날 GS 발주 안의 GS슈퍼 상품은 안 셈 → 두 번 세지 않음)
+//  - 스냅샷: 설정 daily_gssuper_YYYYMM (발주 원본이 지워져도 남게)
+const GSS_LIVE_FROM = "2026-12-16";
+const gssuperDailyKey = (month) => `daily_gssuper_${month.replace("-", "")}`;
+function computeGssDailySnapshot(gssOrders, date) {
+  const m = new Map();
+  emartRowsFromOrders(gssOrders.filter((o) => o.createdAt === date)).forEach((r) => {
+    const sup = gssSupKey(r.vendor);
+    const k = dailyProdKey(r.name, sup);
+    const x = m.get(k) || { name: r.name, supplier: sup, qty: 0 };
+    x.qty += r.qty;
+    m.set(k, x);
+  });
+  return { products: sortDailyProducts(Array.from(m.values())) };
+}
+// 그날 GS슈퍼 발주 기준 집계(연동 날짜만): 발주가 남아 있으면 지금 계산, 지워졌으면 저장된 스냅샷
+function gssDayOf(gssOrders, date, savedMonth) {
+  if (!date || date < GSS_LIVE_FROM) return null;
+  if (gssOrders.some((o) => o.createdAt === date)) return computeGssDailySnapshot(gssOrders, date);
+  const st = packEmartMonth(savedMonth)[date];
+  return st && (st.products || []).length ? st : null;
+}
+// 일별 집계 "GS슈퍼" 시트: 연동 전 날짜 = GS 발주 안의 GS슈퍼 상품(직접 고친 값은 GS 쪽 저장), 연동 날짜 = GS슈퍼 발주(직접 고친 값은 "GS슈퍼"에 저장)
+function buildGssDailySheet(month, gsDays, gssDays, rules, ed) {
+  const useGss = (d) => !!gssDays[d];
+  const gsEd = {};
+  Object.entries((ed && ed.GS) || {}).forEach(([d, m]) => {
+    if (useGss(d)) return;
+    const mm = Object.fromEntries(Object.entries(m || {}).filter(([k]) => gsDailySheetOf(dailyColBase(k)) === "GS슈퍼"));
+    if (Object.keys(mm).length) gsEd[d] = mm;
+  });
+  const pre = {};
+  Object.entries(gsDays || {}).forEach(([d, v]) => {
+    if (useGss(d)) return;
+    const ps = ((v && v.products) || []).filter((p) => gsDailySheetOf(p.name) === "GS슈퍼");
+    if (ps.length) pre[d] = { products: ps };
+  });
+  const partMap = new Map();
+  const comb = {};
+  Object.entries(applyDailyEdits(pre, gsEd)).forEach(([d, v]) => {
+    comb[d] = {
+      products: ((v && v.products) || []).filter((p) => {
+        const c = classifyDaily(rules, d, p);
+        if (c.excluded) return false;
+        partMap.set(p.name, c.part);
+        return true;
+      }),
+    };
+  });
+  const gssEd = {};
+  Object.entries((ed && ed["GS슈퍼"]) || {}).forEach(([d, m]) => useGss(d) && (gssEd[d] = m));
+  const post = {};
+  Object.entries(gssDays).forEach(([d, v]) => v && (post[d] = v));
+  Object.entries(applyDailyEdits(post, gssEd)).forEach(([d, v]) => {
+    comb[d] = { products: ((v && v.products) || []).filter((p) => !classifyDaily(rules, d, p).excluded) };
+  });
+  // 편: 연동 전은 예전 규칙 그대로(그날 분류), GS슈퍼 발주는 1편
+  return buildBrandDailyTable(month, comb, (name) => partMap.get(name) || 1, null, null);
+}
+// 대시보드 GS슈퍼 칸: 연동 날짜면 GS슈퍼 발주 기준 (일별 집계 GS슈퍼 시트와 같은 숫자), 아니면 null (예전 계산 그대로)
+function computeGssAuto(gssOrders, date, rules, edits, savedMonth) {
+  const day = gssDayOf(gssOrders || [], date, savedMonth);
+  if (!day) return null;
+  const e = edits && edits[date] ? applyDailyEdits({ [date]: day }, { [date]: edits[date] })[date] : day;
+  const qty = (e.products || []).filter((p) => !classifyDaily(rules, date, p).excluded).reduce((a, p) => a + (Number(p.qty) || 0), 0);
+  return { gs_super: qty, gsSuperHas: true, gssLive: true };
+}
 const sevenFrozenDailyKey = (month) => `daily_sevenfrozen_${month.replace("-", "")}`;
 // 세븐 일별 집계 스냅샷: 상품명별 총수량 (공급사 = 피킹지 원본 피벗 짧은 이름)
 function computeSevenDailySnapshot(sevenOrders, date, rules) {
@@ -9335,7 +9419,7 @@ async function downloadGsDailyExcel(table, setBusy) {
   }
 }
 
-function GsDailyPage({ orders, emartOrders = [], frozenOrders = [], emFrozenOrders = [], sevenOrders = [], sevenFrozenOrders = [], bgfOrders = [], bgfFrozenOrders = [], authToken, productInfo }) {
+function GsDailyPage({ orders, gsSuperOrders = [], emartOrders = [], frozenOrders = [], emFrozenOrders = [], sevenOrders = [], sevenFrozenOrders = [], bgfOrders = [], bgfFrozenOrders = [], authToken, productInfo }) {
   const orderDates = useMemo(() => Array.from(new Set(orders.map((o) => o.createdAt).filter(Boolean))).sort(), [orders]);
   const [months, setMonths] = useState([]);
   const defaultMonth = (orderDates[orderDates.length - 1] || todayStr()).slice(0, 7);
@@ -9446,6 +9530,19 @@ function GsDailyPage({ orders, emartOrders = [], frozenOrders = [], emFrozenOrde
     Array.from(new Set(bgfFrozenOrders.map((o) => o.createdAt))).filter((x) => x && x.startsWith(month)).forEach((x) => (d[x] = computeBgfDailySnapshot(bgfFrozenOrders, x, bfRules)));
     return d;
   }, [bfSaved, bgfFrozenOrders, month, bfRules]);
+  // GS슈퍼: 연동 날짜(12/16~)는 GS슈퍼 발주 기준 (저장된 월 스냅샷 + 지금 남아 있는 GS슈퍼 발주)
+  const gssSaved = useSetting(gssuperDailyKey(month), authToken);
+  const gssDays = useMemo(() => {
+    const d = {};
+    const [yy, mm] = month.split("-").map(Number);
+    const last = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+    for (let i = 1; i <= last; i++) {
+      const ds = `${month}-${String(i).padStart(2, "0")}`;
+      const v = gssDayOf(gsSuperOrders, ds, gssSaved);
+      if (v) d[ds] = v;
+    }
+    return d;
+  }, [gssSaved, gsSuperOrders, month]);
   // 이마트 델리: 발주(주문) 저장 없이 업로드한 날 상품별 수량만 저장해 둔 집계 그대로
   const dlSaved = useSetting(emdeliDailyKey(month), authToken);
   const dlDays = useMemo(() => packEmartMonth(dlSaved), [dlSaved]);
@@ -9457,6 +9554,7 @@ function GsDailyPage({ orders, emartOrders = [], frozenOrders = [], emFrozenOrde
   const table = useMemo(() => {
     const ed = editsSaved || {};
     const t = buildGsDailyTable(month, days, rules, ed.GS);
+    t.sheets["GS슈퍼"] = buildGssDailySheet(month, days, gssDays, rules, ed);
     t.sheets["이마트"] = buildBrandDailyTable(month, emDays, emartPartOf, ed["이마트"], emRules);
     t.sheets["GS냉동"] = buildBrandDailyTable(month, frDays, (name) => detectPartByName(name), ed["GS냉동"], frRules);
     t.sheets["이마트냉동"] = buildBrandDailyTable(month, efDays, (name) => detectPartByName(name), ed["이마트냉동"], efRules);
@@ -9467,7 +9565,7 @@ function GsDailyPage({ orders, emartOrders = [], frozenOrders = [], emFrozenOrde
     t.sheets["BGF냉동"] = buildBrandDailyTable(month, bfDays, (name) => detectPartByName(name), ed["BGF냉동"], bfRules);
     t.sheets["이마트델리"] = buildBrandDailyTable(month, dlDays, () => 1, ed["이마트델리"], dlRules);
     return t;
-  }, [month, days, emDays, frDays, efDays, svDays, sfDays, bgDays, bfDays, dlDays, rules, emRules, frRules, efRules, svRules, sfRules, bgRules, bfRules, dlRules, editsSaved]);
+  }, [month, days, gssDays, emDays, frDays, efDays, svDays, sfDays, bgDays, bfDays, dlDays, rules, emRules, frRules, efRules, svRules, sfRules, bgRules, bfRules, dlRules, editsSaved]);
   const sh = table.sheets[sheet];
   const editable = !isViewer() && (sheet === "GS" || sheet === "GS재고" || sheet === "GS슈퍼" || sheet === "이마트" || sheet === "GS냉동" || sheet === "이마트냉동" || sheet === "세븐일레븐" || sheet === "세븐냉동" || sheet === "BGF" || sheet === "BGF냉동" || sheet === "이마트델리"); // 조회 전용 계정은 칸 고치기 없음
   const editKeyOf = sheet === "이마트" ? "이마트" : sheet === "GS냉동" ? "GS냉동" : sheet === "이마트냉동" ? "이마트냉동" : sheet === "세븐일레븐" ? "세븐일레븐" : sheet === "세븐냉동" ? "세븐냉동" : sheet === "BGF" ? "BGF" : sheet === "BGF냉동" ? "BGF냉동" : sheet === "이마트델리" ? "이마트델리" : "GS";
@@ -9488,13 +9586,15 @@ function GsDailyPage({ orders, emartOrders = [], frozenOrders = [], emFrozenOrde
     if (!revert && n > Math.max((curVal || 0) * 3, (curVal || 0) + 1000) && !confirm(`${dailyColLabel(colName)}\n${date.slice(5).replace("-", "/")} 수량을 ${(curVal || 0).toLocaleString()} → ${n.toLocaleString()}(으)로 바꿀까요?\n(지금보다 많이 커요. 숫자를 다시 확인해주세요)`)) return;
     await updateSetting(dailyEditsKey(month), authToken, (v) => {
       const all = { ...(v || {}) };
-      const bySheet = { ...(all[editKeyOf] || {}) };
+      // GS슈퍼 시트: GS슈퍼 발주로 연동된 날짜는 "GS슈퍼"에, 연동 전 날짜는 예전처럼 "GS"에 저장
+      const ek = sheet === "GS슈퍼" && gssDays[date] ? "GS슈퍼" : editKeyOf;
+      const bySheet = { ...(all[ek] || {}) };
       const day = { ...(bySheet[date] || {}) };
       if (n === null || n === origVal) delete day[colName];
       else day[colName] = n;
       if (Object.keys(day).length) bySheet[date] = day;
       else delete bySheet[date];
-      all[editKeyOf] = bySheet;
+      all[ek] = bySheet;
       return all;
     });
   };
@@ -17184,6 +17284,7 @@ function getGssTemplateInfo(part) {
       .then((b) => loadEmartTemplate(b))
       .then((t) => {
         analyzeEmartTemplate(t, GSS_REGION_RE);
+        if (part === "mds") gssMdsVirtualProducts(t);
         gssApplyCodeSeed(t, part);
         GSS_TPL_SYNC[part] = t;
         return t;
@@ -17193,6 +17294,154 @@ function getGssTemplateInfo(part) {
         throw e;
       });
   return GSS_TPL_CACHE[part];
+}
+// 엠디에스 피킹지 원본은 상품 시트가 없고 "피벗 + 센터 시트" 구조 → 피벗 머리글(2행) 한 칸 = 상품 하나로 읽음 (2026-12-23)
+//  그래야 다른 채널과 같은 피킹지 화면(상품 목록·센터 미리보기·0처리·순서)을 그대로 씀
+function gssMdsVirtualProducts(t) {
+  const prods = [];
+  const used = new Set();
+  t.sheets.forEach((pv) => {
+    if (!/피벗/.test(pv.name)) return;
+    const regions = [];
+    for (let r = 3; r <= (pv.maxRow || 60); r++) {
+      const c = pv.cells.get("A" + r);
+      if (c && typeof c.v === "string" && c.v.trim() && !/합계/.test(c.v)) regions.push(c.v.trim());
+    }
+    for (let k = 2; k <= 400; k++) {
+      const h = pv.cells.get(numToCol(k) + "2");
+      if (!h || typeof h.v !== "string" || !h.v.trim()) continue;
+      const title = h.v.trim();
+      if (title === "총합계") break;
+      const sheet = used.has(title) ? `${title} (${pv.name})` : title;
+      used.add(sheet);
+      prods.push({ sheet, pivot: pv.name, k, col: k, title, keys: [emartNorm(title)], regions, regionRows: regions.map((l) => ({ label: l, short: "" })), pack: 0, sheetTitle: title, virtual: true });
+    }
+  });
+  t.products = prods;
+  return t;
+}
+// 상품 정보 관리(GS슈퍼) 입수: 상품코드·이름으로 찾기 → 피킹지·거래명세서 입수 칸에 그대로 (2026-12-23)
+async function gssPackOfFn() {
+  const info = (await settingNow("product_info_gssuper")) || {};
+  const byCode = {};
+  Object.entries(info).forEach(([k, e]) => !isPiCodeKey(k) && e && e.sku && !byCode[String(e.sku).trim()] && (byCode[String(e.sku).trim()] = e));
+  return ({ name, code }) => {
+    const nm = String(name || "").trim();
+    const cd = String(code || "").trim();
+    const e = (cd && info[piCodeKey(nm, cd)]) || info[nm] || (cd && byCode[cd]) || null;
+    return e && Number(e.packQty) > 0 ? Number(e.packQty) : 0;
+  };
+}
+// 신제품 공급사 선택 팝업을 화면 어디서든 띄우기 (피킹지 화면·명세서 화면 공통)
+function gssAskSupplier(items, options) {
+  return new Promise((resolve) => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = ReactDOM.createRoot(host);
+    const done = (v) => {
+      root.unmount();
+      host.remove();
+      resolve(v);
+    };
+    root.render(<GssSupplierModal items={items} options={options} saving={false} onCancel={() => done(null)} onSave={(pick) => done(pick)} />);
+  });
+}
+// 상품 정보 관리(GS슈퍼) 입수를 원본 입수 칸에: 머리글 "입수" 칸이 있는 시트의 상품 줄 (수식으로 따라가는 아래쪽 복사 블록은 그대로 따라감)
+function gssApplyPackOverride(tpl, packOf, report) {
+  tpl.sheets.forEach((sh) => {
+    if (!sh.cells) readSheetCells(sh, tpl.sst);
+    let hdr = null;
+    for (const [ref, c] of sh.cells) {
+      if (!c.f && typeof c.v === "string" && /^입\s*수$/.test(c.v.trim())) {
+        const p = splitRef(ref);
+        if (!hdr || p.r < hdr.r) hdr = p;
+      }
+    }
+    if (!hdr) return;
+    const hc = {};
+    for (const [ref, c] of sh.cells) {
+      const p = splitRef(ref);
+      if (p.r !== hdr.r || c.f || typeof c.v !== "string") continue;
+      const t = c.v.replace(/\s/g, "");
+      if (/품목|상품명/.test(t) && !hc.name) hc.name = p.c;
+      if (/상품코드/.test(t)) hc.code = p.c;
+    }
+    if (!hc.name && !hc.code) return;
+    let changed = false;
+    for (let r = hdr.r + 1; r <= (sh.maxRow || 200); r++) {
+      const ref = numToCol(hdr.c) + r;
+      const pc = sh.cells.get(ref);
+      if (!pc || pc.f) continue;
+      const nm = hc.name ? sh.cells.get(numToCol(hc.name) + r) : null;
+      const cdc = hc.code ? sh.cells.get(numToCol(hc.code) + r) : null;
+      const name = nm && !nm.f ? String(nm.v == null ? "" : nm.v).trim() : "";
+      if (!name || /합\s*계/.test(name)) continue;
+      const code = cdc && !cdc.f ? String(cdc.v == null ? "" : cdc.v).trim().replace(/\.0+$/, "") : "";
+      const np = packOf({ name, code });
+      if (np > 0 && Number(pc.v) !== np) {
+        setCellXml(sh, ref, np, { s: pc.el.getAttribute("s") });
+        changed = true;
+        (report.packChanged = report.packChanged || []).push({ sheet: sh.name, name, from: pc.v, to: np });
+      }
+    }
+    if (changed) readSheetCells(sh, tpl.sst);
+  });
+}
+// 원본 채우기 + 신제품 공급사 선택(기억 → 없으면 팝업 → 서버에 저장) / 취소하면 null
+async function gssFillWithChoice(buf, rows, date, opts, choiceKind, authToken) {
+  const loadChoices = async () => {
+    let v = null;
+    if (authToken) {
+      try {
+        v = (await apiFetch(`/settings/${GSS_SUP_KEY}`, authToken)).value ?? null;
+      } catch (e) {
+        throw new Error("서버에서 신제품 공급사 선택을 못 읽었어요. 잠시 뒤 다시 눌러주세요.");
+      }
+    }
+    const m = {};
+    Object.entries((v && typeof v === "object" && v) || {}).forEach(([k, pv]) => {
+      const i = k.indexOf("|");
+      if (i > 0 && k.slice(0, i) === choiceKind) m[k.slice(i + 1)] = pv;
+    });
+    return m;
+  };
+  let supChoice = await loadChoices();
+  let r = await buildGssFillWorkbook(buf.slice(0), rows, date, { ...opts, supChoice, askSup: true });
+  if (!r.needChoice) return r;
+  const pick = await gssAskSupplier(r.needChoice, r.supOptions);
+  if (!pick) return null;
+  const items = r.needChoice;
+  const w = await writeSettingSafe(GSS_SUP_KEY, authToken, (cur) => {
+    items.forEach((x) => pick[x.code] && (cur[`${choiceKind}|${x.code}`] = pick[x.code]));
+    return cur;
+  });
+  if (!w.ok) throw new Error(w.error || "신제품 공급사 선택을 저장하지 못했어요");
+  publishSetting(GSS_SUP_KEY, w.value);
+  supChoice = { ...supChoice, ...Object.fromEntries(items.filter((x) => pick[x.code]).map((x) => [x.code, pick[x.code]])) };
+  return await buildGssFillWorkbook(buf.slice(0), rows, date, { ...opts, supChoice });
+}
+// 엠디에스 피킹지 다운로드 (피킹지 화면의 pv.download)
+async function downloadGssMdsPicking(rows, date, customTpl, activeName, opts = {}) {
+  const buf = customTpl ? customTpl.buffer.slice(0) : await fetchGssTemplate("mds");
+  const tpl = await getGssTemplateInfo("mds");
+  // 직원이 [기존 상품에 연결]한 상품코드 → 원본 피벗 열의 상품코드로 바꿔서 채움
+  const rows2 = rows.map((r) => {
+    const p = matchEmartProduct(tpl, r.name, r.code);
+    return p && p.code && p.code !== String(r.code || "").trim() ? { ...r, code: p.code } : r;
+  });
+  const packOf = await gssPackOfFn();
+  const res = await gssFillWithChoice(buf, rows2, date, { seedParts: ["mds"], fixCodes: false, packOf }, "mdspick", opts.authToken);
+  if (!res) return null;
+  const { bytes, report } = res;
+  saveXlsxBuffer(bytes, opts.fileName || `엠디에스-피킹검수-${date.slice(5, 7)}${date.slice(8, 10)}.xlsx`);
+  // 피킹지 결과 창 모양으로
+  const unk = new Map();
+  report.unknown.forEach((u) => {
+    const x = unk.get(u.code + "|" + u.name) || { name: u.name, code: u.code, vendor: "엠디에스", qty: {} };
+    x.qty[u.center] = (x.qty[u.center] || 0) + u.qty;
+    unk.set(u.code + "|" + u.name, x);
+  });
+  return { ...report, unknown: [...unk.values()], added: report.added.map((a) => ({ name: a.name, code: a.code, pivot: a.label || a.pivot, pack: a.pack })), missingRegions: report.missingRegions };
 }
 // 피벗 A1(발주일) = 작업일 - 1, A2(납품일) = 발주파일 납품일자 (가장 많은 것)
 function gssDatesOf(rows, date) {
@@ -17251,7 +17500,7 @@ function makeGssPv(part) {
     knownKey: `known_products_${k}`,
     colorKind: `${k}_picking`,
     fileLabel: `${label} 피킹검수 엑셀`,
-    sub: `GS슈퍼 발주를 실물 ${label} 피킹지 원본 그대로(시트·서식·숨김 시트까지) 만들어요. 피벗 숫자만 그날 발주로 바뀌어요.`,
+    sub: part === "mds" ? "GS슈퍼 엠디에스 발주를 실물 엠디에스 피킹지 원본 그대로(냉동·냉장 피벗, 센터별 시트까지) 만들어요. 피벗 숫자만 그날 발주로 바뀌고, 센터별 시트는 수식으로 따라가요." : `GS슈퍼 발주를 실물 ${label} 피킹지 원본 그대로(시트·서식·숨김 시트까지) 만들어요. 피벗 숫자만 그날 발주로 바뀌어요.`,
     emptyText: `${label} 발주가 없습니다. 먼저 주문정보 (GS슈퍼)에서 발주파일을 업로드해주세요.`,
     pick: { label, intro: "상품마다 ", allowDangchak: false, zeroLabel: "0으로 고정", dailyLabel: "GS슈퍼", brand: "GSSUPER", orderKey: `picking_order_${k}`, pickKey: `${k}_pick_settings`, codeOf: (l) => String(l).trim() },
     stdRegions: GSS_STD_REGIONS[part],
@@ -17259,7 +17508,8 @@ function makeGssPv(part) {
     supKey: (v) => gssSupKey(v),
     rowFilter: () => true,
     keepAllSheets: true,
-    download: (rows, date, customTpl, activeName, opts) => downloadGssPickingFile(part, rows, date, customTpl, activeName, opts),
+    noVerify: part === "mds", // 엠디에스는 상품 시트가 없는 원본이라 2차 검증(상품 시트 대조) 대신 채우기 단계에서 코드·센터별로 맞춤
+    download: (rows, date, customTpl, activeName, opts) => (part === "mds" ? downloadGssMdsPicking(rows, date, customTpl, activeName, opts) : downloadGssPickingFile(part, rows, date, customTpl, activeName, opts)),
   };
 }
 const GSS_PV_CFG = { super: makeGssPv("super"), fresh: makeGssPv("fresh"), mds: makeGssPv("mds") };
@@ -17315,6 +17565,16 @@ function gssShiftRows(tpl, sh, at, n = 1) {
     if (nt !== t) d.el.textContent = nt;
   });
 }
+// 수식의 상대 행 참조만 dr만큼 (시트 이름은 따옴표 또는 괄호·쉼표 없는 이름만 - 기존 shiftFormula는 "VLOOKUP(B34,피벗!"을 통째로 시트 이름으로 봐서 B34를 안 옮김)
+function gssShiftRel(f, dr) {
+  return gssOutsideStrings(f, (seg) =>
+    seg.replace(/('(?:[^']|'')*'!|[A-Za-z0-9_가-힣★.]+!)?(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\d(A-Za-z_])/g, (all, sh, ca, c, ra, r, off, str) => {
+      const prev = off > 0 ? str[off - 1] : "";
+      if (!sh && prev && /[A-Za-z0-9_가-힣$]/.test(prev)) return all;
+      return `${sh || ""}${ca}${c}${ra}${ra ? r : Number(r) + dr}`;
+    })
+  );
+}
 // src행을 복사해서 바로 아래(src+1)에 새 줄 (밀기 먼저 한 뒤) - 수식은 한 줄 아래로, 병합·높이도 같이
 function gssCloneRowBelow(tpl, sh, src) {
   gssShiftRows(tpl, sh, src + 1, 1);
@@ -17338,7 +17598,7 @@ function gssCloneRowBelow(tpl, sh, src) {
         f.removeAttribute("ref");
         f.textContent = txt;
       }
-      f.textContent = shiftFormula(f.textContent, 1, 0);
+      f.textContent = gssShiftRel(f.textContent, 1);
     }
   });
   sheetData.insertBefore(nr, srcRow.nextSibling);
@@ -17371,9 +17631,21 @@ function gssAddItemRows(tpl, pn, k, item) {
     const last = Math.max(...hits.filter((h) => h.c === qCol).map((h) => h.r));
     // 이름 칸 = 수량 칸 왼쪽에서 글자가 있는 첫 칸, 코드 칸 = 13자리 안팎 숫자 칸, 입수 칸 = 그 사이 숫자 칸
     const rowCells = [...sh.cells].filter(([ref]) => splitRef(ref).r === last).map(([ref, c]) => ({ col: splitRef(ref).c, c }));
-    const nameC = rowCells.filter((x) => x.col < qCol && !x.c.f && typeof x.c.v === "string" && x.c.v.trim() && !/^\d{8,14}$/.test(x.c.v.trim())).sort((a, b) => a.col - b.col)[0];
+    // 상품명 칸: 수량 칸 왼쪽 글자 칸 중 (1) 머리글이 "품목/상품명"인 칸 (2) 상품 줄마다 값이 다른 칸 (센터 이름 칸은 줄마다 같음 - 엠디에스 피킹지 B칸)
+    const itemRows = hits.filter((h) => h.c === qCol).map((h) => h.r);
+    const firstItem = Math.min(...itemRows);
+    const strCols = rowCells.filter((x) => x.col < qCol && !x.c.f && typeof x.c.v === "string" && x.c.v.trim() && !/^\d{8,14}$/.test(x.c.v.trim()));
+    const headerOf = (col) => {
+      for (let r = firstItem - 1; r >= Math.max(1, firstItem - 3); r--) {
+        const h = sh.cells.get(numToCol(col) + r);
+        if (h && typeof h.v === "string" && h.v.trim()) return h.v.replace(/\s/g, "");
+      }
+      return "";
+    };
+    const distinct = (col) => new Set(itemRows.map((r) => { const c = sh.cells.get(numToCol(col) + r); return c ? String(c.v) : ""; })).size;
+    const nameC = strCols.find((x) => /품목|상품명/.test(headerOf(x.col))) || strCols.filter((x) => itemRows.length < 2 || distinct(x.col) > 1).sort((a, b) => a.col - b.col)[0] || null;
     const codeC = rowCells.find((x) => x.col < qCol && !x.c.f && /^\d{8,14}$/.test(String(x.c.v == null ? "" : x.c.v).trim().replace(/\.0+$/, "")));
-    const packC = rowCells.filter((x) => x.col < qCol && !x.c.f && typeof x.c.v === "number" && x.c.v < 100000 && (!codeC || x.col !== codeC.col) && x.col > (nameC ? nameC.col : 0)).sort((a, b) => b.col - a.col)[0];
+    const packC = rowCells.find((x) => !x.c.f && /입수/.test(headerOf(x.col))) || rowCells.filter((x) => x.col < qCol && !x.c.f && typeof x.c.v === "number" && x.c.v < 100000 && (!codeC || x.col !== codeC.col) && x.col > (nameC ? nameC.col : 0)).sort((a, b) => b.col - a.col)[0];
     const noC = rowCells.find((x) => x.col === 1 && !x.c.f && (typeof x.c.v === "number" || /^\d+$/.test(String(x.c.v || ""))));
     gssCloneRowBelow(tpl, sh, last);
     const nr = last + 1;
@@ -17573,7 +17845,7 @@ async function buildGssFillWorkbook(templateBuffer, rows, date, opts = {}) {
         return;
       }
       if (nextK[pn] == null) nextK[pn] = totalColOf(pn);
-      it = { pivot: pn, k: nextK[pn]++, name: r.name, code: cd, pack: Number(r.box) > 1 ? Number(r.box) : 0, qty: {}, checkSup };
+      it = { pivot: pn, k: nextK[pn]++, name: r.name, code: cd, pack: (opts.packOf && opts.packOf({ name: r.name, code: cd })) || (Number(r.box) > 1 ? Number(r.box) : 0), qty: {}, checkSup };
       newByCode.set(cd, it);
     }
     it.qty[r.center] = (it.qty[r.center] || 0) + r.qty;
@@ -17582,6 +17854,22 @@ async function buildGssFillWorkbook(templateBuffer, rows, date, opts = {}) {
     .filter((n) => pivUsed.has(n))
     .map((n) => ({ pivot: n, label: pivSupRaw.get(n) ? `${pivSupRaw.get(n)} (${n})` : n }));
   if (opts.askSup && needChoice.size) return { needChoice: [...needChoice.values()], supOptions };
+  // 화면 공급사 표용: 공급사(피벗)별 수량·센터만 계산하고 끝 (파일 안 만듦)
+  if (opts.planOnly) {
+    const pm = new Map();
+    const labelOf = (pn) => (supOptions.find((o) => o.pivot === pn) || {}).label || pn;
+    want.forEach((w) => {
+      const x = pm.get(w.pivot) || { pivot: w.pivot, label: labelOf(w.pivot), supplier: pivSupRaw.get(w.pivot) || String(w.pivot).replace(/피벗.*$/, ""), qty: 0, centers: new Set(), news: [] };
+      Object.entries(w.qty).forEach(([c, q]) => {
+        x.qty += q;
+        if (q) x.centers.add(c);
+      });
+      pm.set(w.pivot, x);
+    });
+    newByCode.forEach((it) => pm.get(it.pivot) && pm.get(it.pivot).news.push(it.name));
+    const order = new Map(pivNames.map((n, i) => [n, i]));
+    return { plan: [...pm.values()].sort((a, b) => (order.get(a.pivot) || 0) - (order.get(b.pivot) || 0)).map((x) => ({ ...x, centers: [...x.centers] })), supOptions, unknown: report.unknown };
+  }
   report.supOptions = supOptions;
   newByCode.forEach((it) => want.set(it.pivot + "|" + it.k, { pivot: it.pivot, k: it.k, header: it.name, qty: it.qty }));
   const dates = gssDatesOf(rows, date);
@@ -17620,8 +17908,10 @@ async function buildGssFillWorkbook(templateBuffer, rows, date, opts = {}) {
   if (newByCode.size) tpl.sheets.forEach((x) => readSheetCells(x, tpl.sst));
   newByCode.forEach((it) => {
     const sheets = gssAddItemRows(tpl, it.pivot, it.k, it);
-    report.added.push({ name: it.name, code: it.code, pivot: it.pivot, label: (supOptions.find((o) => o.pivot === it.pivot) || {}).label || it.pivot, sheets: sheets.length, qty: Object.values(it.qty).reduce((a, b) => a + b, 0), checkSup: it.checkSup, vendor: "" });
+    report.added.push({ name: it.name, code: it.code, pivot: it.pivot, label: (supOptions.find((o) => o.pivot === it.pivot) || {}).label || it.pivot, sheets: sheets.length, qty: Object.values(it.qty).reduce((a, b) => a + b, 0), checkSup: it.checkSup, vendor: "", pack: it.pack });
   });
+  // 상품 정보 관리 입수 → 원본 입수 칸 (기존 상품 줄 포함)
+  if (opts.packOf) gssApplyPackOverride(tpl, opts.packOf, report);
   // 수식 결과값 다시 계산
   tpl.sheets.forEach((s) => readSheetCells(s, tpl.sst));
   const byName = new Map(tpl.sheets.map((s) => [s.name, s]));
@@ -17655,6 +17945,41 @@ async function buildGssFillWorkbook(templateBuffer, rows, date, opts = {}) {
       writeCachedValue(s.doc, cell.el, v);
     })
   );
+  // 고른 공급사만(opts.onlyPivots) / 명세서 발행 안 하는 센터(opts.offCenters, 센터 설정): 그 시트들을 숨김
+  //  - 시트를 지우면 날짜·피벗을 보는 수식이 깨져서 숨기기만 함 (인쇄·화면에는 고른 것만 보임)
+  if (opts.onlyPivots || (opts.offCenters && opts.offCenters.size)) {
+    const pivOfSheet = (sh) => {
+      for (const [, c] of sh.cells) {
+        const m = c.f && /VLOOKUP\([^,]+,\s*('(?:[^']|'')+'|[^!,()]+)!/.exec(c.f);
+        if (m && pivNames.includes(gssUnq(m[1]))) return gssUnq(m[1]);
+      }
+      return null;
+    };
+    const hideSet = new Set();
+    tpl.sheets.forEach((sh) => {
+      const pn = pivNames.includes(sh.name) ? sh.name : pivOfSheet(sh);
+      if (opts.onlyPivots && (!pn || !opts.onlyPivots.has(pn))) hideSet.add(sh.name);
+      const g6 = sh.cells.get("G6");
+      if (opts.offCenters && g6 && typeof g6.v === "string" && opts.offCenters.has(g6.v.trim())) hideSet.add(sh.name);
+    });
+    const wbSheets = Array.from(tpl.wbXml.getElementsByTagName("sheet"));
+    let firstVisible = -1;
+    wbSheets.forEach((el, i) => {
+      const st = el.getAttribute("state");
+      if (hideSet.has(el.getAttribute("name"))) el.setAttribute("state", "hidden");
+      else if (firstVisible < 0 && (!st || st === "visible")) firstVisible = i;
+    });
+    if (firstVisible >= 0) {
+      const bv = tpl.wbXml.getElementsByTagName("workbookView")[0];
+      if (bv) {
+        bv.setAttribute("activeTab", String(firstVisible));
+        bv.setAttribute("firstSheet", String(firstVisible));
+      }
+      const visName = wbSheets[firstVisible].getAttribute("name");
+      tpl.sheets.forEach((sh) => Array.from(sh.doc.getElementsByTagName("sheetView")).forEach((v) => (sh.name === visName ? v.setAttribute("tabSelected", "1") : v.removeAttribute("tabSelected"))));
+    }
+    report.hidden = hideSet.size;
+  }
   const ser = new XMLSerializer();
   const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n';
   const out = (doc) => {
@@ -17731,121 +18056,259 @@ function GssSupplierModal({ items, options, onCancel, onSave, saving }) {
     </div>
   );
 }
-function GsSuperMdsView({ orders = [], kind = "pick", part = "mds", authToken }) {
-  const isInv = kind === "inv";
-  const nm = isInv ? `${GSS_PART_LABEL[part]} 거래명세서` : "엠디에스 피킹검수";
+// GS슈퍼 센터 설정 (거래명세서): 명세서 발행 안 할 센터 끄기 - 설정 gssuper_centers = { centers: { 센터: { removedInv } } }
+const GSS_CENTERS_KEY = "gssuper_centers";
+function GssCenterSettingsModal({ authToken, onClose }) {
+  const saved = useSetting(GSS_CENTERS_KEY, authToken);
+  const [off, setOff] = useState(null);
+  useEffect(() => {
+    if (off === null && saved !== undefined) setOff(new Set(Object.entries((saved && saved.centers) || {}).filter(([, v]) => v && (v.removedInv || v.removed)).map(([k]) => k)));
+  }, [saved]); // eslint-disable-line
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const centers = Array.from(new Set(Object.values(GSS_CENTER_BY_CODE)));
+  const groups = [
+    ["조리센터 (GS슈퍼·엠디에스 명세서)", centers.filter((c) => /조리/.test(c))],
+    ["일배·저온센터 (프레시지 등 명세서)", centers.filter((c) => !/조리/.test(c))],
+  ];
+  async function save() {
+    setBusy(true);
+    setErr("");
+    const r = await writeSettingSafe(GSS_CENTERS_KEY, authToken, (cur) => {
+      const cs = { ...(cur.centers || {}) };
+      centers.forEach((c) => {
+        const o = { ...(cs[c] || {}) };
+        if (off.has(c)) o.removedInv = true;
+        else delete o.removedInv;
+        if (Object.keys(o).length) cs[c] = o;
+        else delete cs[c];
+      });
+      return { ...cur, centers: cs };
+    });
+    setBusy(false);
+    if (!r.ok) return setErr(r.error || "저장하지 못했어요");
+    publishSetting(GSS_CENTERS_KEY, r.value);
+    onClose();
+  }
+  return (
+    <BrandModalFrame title="GS슈퍼 거래명세서 센터 설정" sub="명세서를 발행하지 않을 센터를 끄면, 그 센터 명세서 시트는 숨겨지고 수량도 명세서에 안 들어가요. 피킹지는 바뀌지 않아요." onClose={onClose} maxWidth={620}>
+      <div style={{ overflow: "auto", flex: 1, padding: "6px 22px 10px" }}>
+        {off === null ? (
+          <div style={{ padding: 20, color: T.inkSoft }}>불러오는 중...</div>
+        ) : (
+          groups.map(([title, list]) => (
+            <div key={title} style={{ marginTop: 12 }}>
+              <div style={{ fontWeight: 800, fontSize: 13, marginBottom: 6 }}>{title}</div>
+              {list.map((c) => {
+                const on = !off.has(c);
+                return (
+                  <label key={c} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "9px 12px", border: `1px solid ${T.border}`, borderRadius: 8, marginBottom: 6, cursor: "pointer", background: on ? "#fff" : "#F4F1EA" }}>
+                    <span style={{ fontWeight: 700, color: on ? T.ink : T.inkSoft }}>{c}</span>
+                    <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: on ? T.teal : T.danger, fontWeight: 700 }}>
+                      {on ? "명세서 발행" : "발행 안 함"}
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        onChange={() =>
+                          setOff((prev) => {
+                            const n = new Set(prev);
+                            n.has(c) ? n.delete(c) : n.add(c);
+                            return n;
+                          })
+                        }
+                      />
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          ))
+        )}
+        {err && <div style={{ color: T.danger, fontWeight: 600, marginTop: 8 }}>{err}</div>}
+      </div>
+      <div style={{ padding: "12px 22px 16px", display: "flex", justifyContent: "flex-end", gap: 8, borderTop: `1px solid ${T.border}` }}>
+        <button onClick={onClose} style={smallBtnStyle}>
+          닫기
+        </button>
+        <button className="primary-btn" disabled={busy || off === null} onClick={save} style={{ ...primaryBtnStyle, opacity: busy ? 0.6 : 1 }}>
+          {busy ? "저장하는 중..." : "저장"}
+        </button>
+      </div>
+    </BrandModalFrame>
+  );
+}
+// GS슈퍼 거래명세서 (파트별: GS슈퍼 / 프레시지 등 / 엠디에스) - 다른 채널 거래명세서 화면과 같은 모양 (2026-12-23)
+//  - 피킹지 설정 0처리 반영 (그 파트 피킹지 설정), 센터 설정(발행 안 할 센터), 공급사 표 + [이 공급사만], 상품 정보 관리 입수
+function GssInvoicePartView({ orders = [], part = "super", authToken }) {
+  const nm = `${GSS_PART_LABEL[part]} 거래명세서`;
   const dates = useMemo(() => Array.from(new Set(orders.map((o) => o.createdAt).filter(Boolean))).sort().reverse(), [orders]);
   const [sel, setSel] = useState(null);
   const date = sel && dates.includes(sel) ? sel : dates[0] || null;
-  const rows = useMemo(() => (date ? emartRowsFromOrders(orders.filter((o) => o.createdAt === date)) : []), [orders, date]);
-  const prodCount = new Set(rows.map((r) => r.code || r.name)).size;
+  const allRows = useMemo(() => (date ? emartRowsFromOrders(orders.filter((o) => o.createdAt === date)) : []), [orders, date]);
+  // 피킹지 설정 0처리 (그 파트 피킹지와 같은 설정) + 센터 설정(발행 안 함)
+  const pv = GSS_PV_CFG[part];
+  const pickCfg = useSetting(pv.pick.pickKey, authToken);
+  const aliasCfg = useSetting(pv.aliasKey, authToken);
+  const ccCfg = useSetting(GSS_CENTERS_KEY, authToken);
+  const [ptpl, setPtpl] = useState(null);
+  useEffect(() => {
+    getGssTemplateInfo(part).then(setPtpl).catch(() => {});
+  }, [part]);
+  const { rows, zeroRows, offRows } = useMemo(() => {
+    if (aliasCfg) setEmartAlias(aliasCfg);
+    const prods = (pickCfg && pickCfg.products) || {};
+    const normal = [];
+    const zr = [];
+    const off = [];
+    allRows.forEach((r) => {
+      if (tplCenterOff(ccCfg, r.center, "removedInv")) return off.push(r);
+      const tp = ptpl ? matchEmartProduct(ptpl, r.name, r.code) : null;
+      const c = prods[tp ? tp.sheet : "new:" + r.name];
+      if (c && tplCenterOffSet(c, tp, (l) => String(l).trim(), tplZeroIdOf(r.code, r.name)).has(String(r.center).trim())) return zr.push(r);
+      normal.push(r);
+    });
+    return { rows: normal, zeroRows: zr, offRows: off };
+  }, [allRows, pickCfg, aliasCfg, ccCfg, ptpl]); // eslint-disable-line
+  const offCenters = useMemo(() => new Set(Object.entries((ccCfg && ccCfg.centers) || {}).filter(([, v]) => v && (v.removedInv || v.removed)).map(([k]) => k)), [ccCfg]);
   const total = rows.reduce((a, r) => a + r.qty, 0);
-  const [busy, setBusy] = useState(false);
+  const sum = (list) => list.reduce((a, r) => a + r.qty, 0);
+  const seedParts = ["mds", "super", "fresh"];
+  // 공급사 표 (공급사 = 원본 명세서 피벗)
+  const [plan, setPlan] = useState(null);
+  const [planErr, setPlanErr] = useState("");
+  useEffect(() => {
+    let alive = true;
+    setPlan(null);
+    setPlanErr("");
+    if (!date) return;
+    (async () => {
+      try {
+        const buf = await fetchGssInvTemplate(part);
+        let choice = {};
+        try {
+          const v = authToken ? (await apiFetch(`/settings/${GSS_SUP_KEY}`, authToken)).value : null;
+          Object.entries(v || {}).forEach(([k, pv2]) => k.startsWith(part + "|") && (choice[k.slice(part.length + 1)] = pv2));
+        } catch (e) {}
+        const r = await buildGssFillWorkbook(buf, rows, date, { seedParts, fixCodes: true, supChoice: choice, planOnly: true });
+        if (alive) setPlan(r);
+      } catch (e) {
+        if (alive) setPlanErr(e.message || String(e));
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [date, rows, part]); // eslint-disable-line
+  const [busy, setBusy] = useState("");
   const [res, setRes] = useState(null);
   const [err, setErr] = useState("");
-  const choiceKind = isInv ? part : "mdspick";
-  const [supModal, setSupModal] = useState(null);
-  const [supSaving, setSupSaving] = useState(false);
-  async function loadChoices() {
-    let v = null;
-    if (authToken) {
-      try {
-        v = (await apiFetch(`/settings/${GSS_SUP_KEY}`, authToken)).value ?? null;
-      } catch (e) {
-        throw new Error("서버에서 신제품 공급사 선택을 못 읽었어요. 잠시 뒤 다시 눌러주세요.");
-      }
-    }
-    const m = {};
-    Object.entries((v && typeof v === "object" && v) || {}).forEach(([k, pv]) => {
-      const i = k.indexOf("|");
-      if (i > 0 && k.slice(0, i) === choiceKind) m[k.slice(i + 1)] = pv;
-    });
-    return m;
-  }
-  async function saveChoices(pick, items) {
-    setSupSaving(true);
-    try {
-      const r = await writeSettingSafe(GSS_SUP_KEY, authToken, (cur) => {
-        items.forEach((x) => pick[x.code] && (cur[`${choiceKind}|${x.code}`] = pick[x.code]));
-        return cur;
-      });
-      if (!r.ok) throw new Error(r.error || "저장하지 못했어요");
-      publishSetting(GSS_SUP_KEY, r.value);
-      setSupModal(null);
-      await download();
-    } catch (e) {
-      setErr(e.message || String(e));
-    } finally {
-      setSupSaving(false);
-    }
-  }
-  async function download() {
-    setBusy(true);
+  const [ctrOpen, setCtrOpen] = useState(false);
+  async function run(key, only, label) {
+    setBusy(key);
     setErr("");
     setRes(null);
     try {
-      const buf = isInv ? await fetchGssInvTemplate(part) : await fetchGssTemplate("mds");
-      const supChoice = await loadChoices();
-      const baseOpts = { seedParts: isInv ? ["mds", "super", "fresh"] : ["mds"], fixCodes: isInv, supChoice };
-      const ask = await buildGssFillWorkbook(buf.slice(0), rows, date, { ...baseOpts, askSup: true });
-      if (ask.needChoice) {
-        setSupModal({ items: ask.needChoice, options: ask.supOptions });
-        return;
-      }
-      const { bytes, report } = ask;
-      const got = report.matched.reduce((a, m) => a + m.qty, 0);
+      const buf = await fetchGssInvTemplate(part);
+      const packOf = await gssPackOfFn();
+      const r = await gssFillWithChoice(buf, rows, date, { seedParts, fixCodes: true, packOf, onlyPivots: only ? new Set(only) : null, offCenters }, part, authToken);
+      if (!r) return;
+      const { bytes, report } = r;
+      const got = report.matched.filter((m) => !only || only.includes(m.sheet)).reduce((a, m) => a + m.qty, 0); // matched에 새 상품 줄도 들어 있음
       const lost = report.unknown.reduce((a, u) => a + u.qty, 0) + report.missingRegions.reduce((a, m) => a + (Number(m.qty) || 0), 0);
-      saveXlsxBuffer(bytes, `${nm.replace(/\s/g, "")}-${date.slice(5, 7)}${date.slice(8, 10)}.xlsx`);
-      setRes({ ...report, got, lost });
-      logUi(isInv ? "download_invoice" : "download_picking", `GS슈퍼 ${nm} ${date}`, { channel: "GSSUPER", date, products: report.matched.length, unknown: report.unknown.length, missing: report.missingRegions.length });
+      const tag = label ? `_${String(label).replace(/[\\/:*?"<>|]/g, "")}` : "";
+      saveXlsxBuffer(bytes, `${nm.replace(/\s/g, "")}${tag}-${date.slice(5, 7)}${date.slice(8, 10)}.xlsx`);
+      setRes({ ...report, got, lost, only: label || "" });
+      logUi("download_invoice", `GS슈퍼 ${nm} ${date}${label ? " " + label : ""}`, { channel: "GSSUPER", date, suppliers: label || "전체", products: report.matched.length, unknown: report.unknown.length });
     } catch (e) {
       setErr(e.message || String(e));
     } finally {
-      setBusy(false);
+      setBusy("");
     }
   }
+  const head = (
+    <PageHeader
+      title="거래명세서"
+      sub={`${part === "super" ? "GS슈퍼" : `GS슈퍼 ${GSS_PART_LABEL[part]}`} 발주를 실물 거래명세서 원본 그대로(시트·공급자 정보·숨김 시트까지) 만들어요. 피벗 숫자와 명세서 날짜만 그날 발주로 바뀌어요. 상품은 상품코드로 찾고, 입수는 상품 정보 관리 값을 써요.`}
+      action={
+        <div style={{ display: "flex", gap: 8, flexShrink: 0, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          <button className="no-print" onClick={() => setCtrOpen(true)} style={{ ...settingBtnStyle, whiteSpace: "nowrap", borderColor: T.teal, color: T.teal, fontWeight: 700 }} title="명세서를 발행하지 않을 센터 끄기 (피킹지는 바뀌지 않아요)">
+            <SettingsGear size={15} /> 센터 설정
+          </button>
+          <button onClick={() => run("all", null)} disabled={!!busy || !date || !rows.length} className="primary-btn" style={{ ...primaryBtnStyle, whiteSpace: "nowrap", opacity: busy || !rows.length ? 0.55 : 1 }}>
+            <Download size={15} /> {busy === "all" ? "만드는 중..." : "전체 엑셀 다운로드"}
+          </button>
+        </div>
+      }
+    />
+  );
   if (!dates.length)
-    return <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, padding: "28px 24px", color: T.inkSoft, fontSize: 13.5 }}>{GSS_PART_LABEL[part]} 발주가 없습니다. 먼저 주문정보 (GS슈퍼)에서 발주파일을 업로드해주세요.</div>;
+    return (
+      <div>
+        {head}
+        <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, padding: "28px 24px", color: T.inkSoft, fontSize: 13.5 }}>{GSS_PART_LABEL[part]} 발주가 없습니다. 먼저 주문정보 (GS슈퍼)에서 발주파일을 업로드해주세요.</div>
+        {ctrOpen && <GssCenterSettingsModal authToken={authToken} onClose={() => setCtrOpen(false)} />}
+      </div>
+    );
+  const list = plan && plan.plan ? plan.plan : [];
   return (
     <div>
-      <PageHeader title={isInv ? "거래명세서" : "피킹지시서 출력"} sub={isInv ? `GS슈퍼 ${GSS_PART_LABEL[part]} 발주를 실물 거래명세서 원본 그대로(시트·공급자 정보·숨김 시트까지) 만들어요. 피벗 숫자와 명세서 날짜만 그날 발주로 바뀌어요. 상품은 상품코드로 찾아요.` : "GS슈퍼 엠디에스 발주를 실물 엠디에스 피킹지 원본 그대로(냉동·냉장 피벗, 센터별 시트까지) 만들어요. 피벗 숫자만 그날 발주로 바뀌고, 센터별 시트는 수식으로 따라가요."} />
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14, flexWrap: "wrap" }}>
-        <span style={{ fontSize: 13, fontWeight: 700 }}>피킹 날짜</span>
-        <select value={date || ""} onChange={(e) => setSel(e.target.value)} style={{ ...inputStyle, width: 200 }}>
+      {head}
+      {ctrOpen && <GssCenterSettingsModal authToken={authToken} onClose={() => setCtrOpen(false)} />}
+      <div style={{ ...cardStyle, padding: 14, marginBottom: 12, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <select style={inputStyle} value={date || ""} onChange={(e) => setSel(e.target.value)}>
           {dates.map((d) => (
             <option key={d} value={d}>
-              {d.replace(/-/g, ".")}
+              {d} ({gsWeekday(d)})
             </option>
           ))}
         </select>
-        <span style={{ fontSize: 12, color: T.inkSoft }}>※ 선택한 날짜의 {GSS_PART_LABEL[part]} 발주만 · 상품 {prodCount}개 · 발주 {total.toLocaleString()}개</span>
+        <span style={{ fontSize: 12.5, color: T.inkSoft }}>
+          {plan ? `명세서 나갈 공급사 ${list.filter((x) => x.qty > 0).length}곳 · 상품 ${new Set(rows.map((r) => r.code || r.name)).size}개 · ${total.toLocaleString()}개` : planErr || "원본 불러오는 중..."}
+        </span>
       </div>
-      <button className="primary-btn" onClick={download} disabled={busy} style={{ ...primaryBtnStyle, width: "100%", maxWidth: 460, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, opacity: busy ? 0.7 : 1 }}>
-        <Download size={15} />
-        {busy ? "만드는 중..." : `${nm} 엑셀 (원본 그대로)`}
-      </button>
-      {err && <div style={{ marginTop: 12, color: T.danger, fontSize: 13, fontWeight: 600 }}>{isInv ? "명세서" : "피킹지"}를 만들지 못했어요: {err}</div>}
-      {supModal && <GssSupplierModal items={supModal.items} options={supModal.options} saving={supSaving} onCancel={() => setSupModal(null)} onSave={(pick) => saveChoices(pick, supModal.items)} />}
-      {res && (
-        <div style={{ marginTop: 14, background: T.surface, border: `1px solid ${res.lost ? T.danger : T.border}`, borderRadius: 10, padding: "16px 18px", fontSize: 13, lineHeight: 1.7 }}>
-          <b>{isInv ? "명세서" : "피킹지"}에 들어간 수량 {res.got.toLocaleString()}개</b> / 발주 {total.toLocaleString()}개 · 상품 {res.matched.length}개
-          {res.codeFixed && res.codeFixed.length > 0 && (
-            <div style={{ marginTop: 6, color: T.inkSoft, fontSize: 12.5 }}>
-              원본 명세서에 잘못 적혀 있던 상품코드 {res.codeFixed.length}개는 발주파일 코드로 바로잡았어요: {res.codeFixed.map((x) => x.name).join(", ")}
+      {(zeroRows.length > 0 || offRows.length > 0) && (
+        <div style={{ ...cardStyle, padding: 12, marginBottom: 12, background: "#FDF7EA", borderColor: T.amber, fontSize: 12.5, lineHeight: 1.7 }}>
+          {zeroRows.length > 0 && (
+            <div>
+              피킹지 설정에서 0처리한 센터 {zeroRows.length}줄 ({sum(zeroRows).toLocaleString()}개)은 명세서에서도 0이에요: {Array.from(new Set(zeroRows.map((r) => `${r.name} ${r.center}`))).slice(0, 8).join(", ")}
+              {zeroRows.length > 8 ? " …" : ""}
             </div>
           )}
+          {offRows.length > 0 && (
+            <div>
+              센터 설정에서 발행 안 함으로 정한 센터({Array.from(new Set(offRows.map((r) => r.center))).join(", ")}) {sum(offRows).toLocaleString()}개는 명세서에 안 들어가고 그 센터 시트는 숨겨요.
+            </div>
+          )}
+        </div>
+      )}
+      {err && <div style={{ ...cardStyle, padding: 12, marginBottom: 12, color: T.danger, fontWeight: 600 }}>명세서를 만들지 못했어요: {err}</div>}
+      {res && (
+        <div style={{ ...cardStyle, padding: "14px 16px", marginBottom: 12, borderColor: res.lost ? T.danger : T.border, fontSize: 13, lineHeight: 1.7 }}>
+          <b>
+            다운로드했어요{res.only ? ` (${res.only}만)` : ""} · 명세서에 들어간 수량 {res.got.toLocaleString()}개
+          </b>
+          {!res.only && ` / 발주 ${total.toLocaleString()}개`}
+          {res.codeFixed && res.codeFixed.length > 0 && <div style={{ color: T.inkSoft, fontSize: 12.5 }}>원본 명세서에 잘못 적혀 있던 상품코드 {res.codeFixed.length}개는 발주파일 코드로 바로잡았어요: {res.codeFixed.map((x) => x.name).join(", ")}</div>}
+          {res.packChanged && res.packChanged.length > 0 && <div style={{ color: T.inkSoft, fontSize: 12.5 }}>상품 정보 관리 입수로 바꾼 칸 {res.packChanged.length}곳: {Array.from(new Set(res.packChanged.map((x) => `${x.name} ${x.from}→${x.to}`))).slice(0, 8).join(", ")}</div>}
           {res.added && res.added.length > 0 && (
-            <div style={{ marginTop: 6, color: T.amberDeep, fontSize: 12.5 }}>
-              원본에 없던 새 상품 {res.added.length}개는 고른 공급사 {isInv ? "명세서" : "피벗·센터별 시트"}에 줄을 추가해서 넣었어요 (입수를 확인해 주세요):
+            <div style={{ color: T.amberDeep, fontSize: 12.5 }}>
+              원본에 없던 새 상품 {res.added.length}개는 고른 공급사 명세서에 줄을 추가해서 넣었어요 (입수를 확인해 주세요):
               {res.added.map((x) => (
                 <div key={x.code}>
-                  · {x.name} ({x.qty.toLocaleString()}개) → {x.label}
+                  · {x.name} ({x.qty.toLocaleString()}개) → {x.label} · 입수 {x.pack || "빈칸"}
                 </div>
               ))}
               <button
                 onClick={async () => {
-                  const opts = res.supOptions || [];
-                  setSupModal({ items: res.added.map((x) => ({ code: x.code, name: x.name, vendor: "", qty: x.qty, guess: x.pivot, sure: true })), options: opts });
+                  const pick = await gssAskSupplier(res.added.map((x) => ({ code: x.code, name: x.name, vendor: "", qty: x.qty, guess: x.pivot, sure: true })), res.supOptions || []);
+                  if (!pick) return;
+                  const w = await writeSettingSafe(GSS_SUP_KEY, authToken, (cur) => {
+                    res.added.forEach((x) => pick[x.code] && (cur[`${part}|${x.code}`] = pick[x.code]));
+                    return cur;
+                  });
+                  if (!w.ok) return setErr(w.error || "저장하지 못했어요");
+                  publishSetting(GSS_SUP_KEY, w.value);
+                  run("all", null);
                 }}
                 style={{ ...smallBtnStyle, marginTop: 6, padding: "4px 10px", fontSize: 12 }}
               >
@@ -17854,18 +18317,73 @@ function GsSuperMdsView({ orders = [], kind = "pick", part = "mds", authToken })
             </div>
           )}
           {res.lost > 0 && (
-            <div style={{ marginTop: 8, color: T.danger }}>
-              <b>⚠ {isInv ? "명세서" : "피킹지"}에 못 들어간 수량 {res.lost.toLocaleString()}개가 있어요. 직접 추가해 주세요.</b>
+            <div style={{ marginTop: 6, color: T.danger }}>
+              <b>⚠ 명세서에 못 들어간 수량 {res.lost.toLocaleString()}개가 있어요. 직접 추가해 주세요.</b>
               {res.unknown.map((u, i) => (
-                <div key={"u" + i}>· {u.why || "원본에 없는 상품"}: {u.name} ({u.code}) {u.center} {u.qty}개</div>
+                <div key={"u" + i}>
+                  · {u.why || "원본에 없는 상품"}: {u.name} ({u.code}) {u.center} {u.qty}개
+                </div>
               ))}
               {res.missingRegions.map((m, i) => (
-                <div key={"m" + i}>· 원본 피벗에 없는 센터: {m.name} {m.region} {m.qty}개</div>
+                <div key={"m" + i}>
+                  · 원본 피벗에 없는 센터: {m.name} {m.region} {m.qty}개
+                </div>
               ))}
             </div>
           )}
         </div>
       )}
+      <div style={{ ...cardStyle, padding: 0, overflow: "auto" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+          <thead>
+            <tr style={{ background: "#F7F6F2" }}>
+              {["공급사", "총수량", "발행 센터", "", ""].map((h, i) => (
+                <th key={i} style={{ padding: "9px 12px", textAlign: i === 1 ? "right" : "left", borderBottom: `1px solid ${T.border}` }}>
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {list.map((x) => {
+              const on = x.qty > 0;
+              const many = list.filter((y) => y.supplier === x.supplier).length > 1;
+              return (
+                <tr key={x.pivot} style={{ opacity: on ? 1 : 0.45, borderBottom: `1px solid ${T.border}` }}>
+                  <td style={{ padding: "8px 12px", fontWeight: 700, whiteSpace: "nowrap" }}>
+                    {x.supplier}
+                    {many && <span style={{ fontWeight: 500, color: T.inkSoft, fontSize: 12 }}> {x.pivot}</span>}
+                  </td>
+                  <td style={{ padding: "8px 12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{x.qty.toLocaleString()}</td>
+                  <td style={{ padding: "8px 12px", fontSize: 12, color: T.inkSoft }}>{on ? `${x.centers.length}곳 · ${x.centers.map((c) => c.replace(/센터$/, "")).join(", ")}` : "발주 없음"}</td>
+                  <td style={{ padding: "8px 12px", fontSize: 11.5, color: T.amberDeep, fontWeight: 700 }}>{x.news.length ? `신제품 ${x.news.length}개` : ""}</td>
+                  <td style={{ padding: "6px 12px", textAlign: "right" }}>
+                    {on && (
+                      <button disabled={!!busy} onClick={() => run(x.pivot, [x.pivot], x.supplier)} style={{ ...smallBtnStyle, padding: "5px 10px", fontSize: 12, whiteSpace: "nowrap", marginLeft: "auto" }}>
+                        <Download size={13} /> {busy === x.pivot ? "만드는 중..." : "이 공급사만"}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+            {!plan && (
+              <tr>
+                <td colSpan={5} style={{ padding: 24, textAlign: "center", color: planErr ? T.danger : T.inkSoft }}>
+                  {planErr || "원본 불러오는 중..."}
+                </td>
+              </tr>
+            )}
+            {plan && plan.unknown && plan.unknown.length > 0 && (
+              <tr>
+                <td colSpan={5} style={{ padding: "8px 12px", color: T.danger, fontSize: 12.5 }}>
+                  원본에 없는 공급사 상품 {plan.unknown.length}줄은 엑셀 만들 때 넣을 공급사를 물어봐요.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -17889,7 +18407,7 @@ function GsSuperInvoiceView({ orders = [], authToken }) {
           );
         })}
       </div>
-      <GsSuperMdsView key={"gssinv" + part} kind="inv" part={part} orders={byPart[part]} authToken={authToken} />
+      <GssInvoicePartView key={"gssinv" + part} part={part} orders={byPart[part]} authToken={authToken} />
     </div>
   );
 }
@@ -17917,11 +18435,7 @@ function GsSuperPickingView({ orders = [], authToken, onZeroLines }) {
           );
         })}
       </div>
-      {part === "mds" ? (
-        <GsSuperMdsView key="gssmds" orders={byPart.mds} authToken={authToken} />
-      ) : (
-        <EmartPickingView key={`gss${part}`} pv={GSS_PV_CFG[part]} emartOrders={byPart[part]} authToken={authToken} onZeroLines={onZeroLines} />
-      )}
+      <EmartPickingView key={`gss${part}`} pv={GSS_PV_CFG[part]} emartOrders={byPart[part]} authToken={authToken} onZeroLines={onZeroLines} />
     </div>
   );
 }
@@ -19577,7 +20091,8 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
       const productRank = sheetRank ? new Map(products.map((p, i) => [p.name, i])) : null;
       const fileName = mode ? `${pv.label}_${mode.vendor}_${mode.customer ? "고객사배포" : "수정용"}_${activeDate}.xlsx`.replace(/[\\/:*?"<>|]/g, "") : undefined;
       if (mode && !outRows.length) throw new Error("이 공급사 발주가 없어요.");
-      const rep = await pv.download(outRows, activeDate, customTpl, activeName, { dnInfo: freshInfo, packOverride, sheetRank, productRank, formMap, centerOrder: pv.centerOrderKey ? centerOrderCfg : null, productFormMap, verify: mode ? null : verifyFn, hideRegionRows, fillRegionRows, regionCodeOf: (l) => String(l).trim(), dangchakSheets, customerCopy: !!(mode && mode.customer), fileName });
+      const rep = await pv.download(outRows, activeDate, customTpl, activeName, { dnInfo: freshInfo, packOverride, sheetRank, productRank, formMap, centerOrder: pv.centerOrderKey ? centerOrderCfg : null, productFormMap, verify: mode || pv.noVerify ? null : verifyFn, hideRegionRows, fillRegionRows, regionCodeOf: (l) => String(l).trim(), dangchakSheets, customerCopy: !!(mode && mode.customer), fileName, authToken });
+      if (!rep) return; // GS슈퍼 신제품 공급사 선택 팝업에서 취소
       if (mode) {
         logUi(mode.customer ? "download_customer_picking" : "download_edit_picking", `${pv.label} ${mode.vendor} ${activeDate}`, { channel: pv.brand, date: activeDate, vendor: mode.vendor });
         return;
