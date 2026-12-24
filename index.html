@@ -22211,10 +22211,12 @@ function gssShiftPivotColumns(tpl, pv, at, n) {
         if (mx === at - 1 || mn <= at - 1 && mx >= at - 1) prevW = col;
         return;
       }
+      var XL_MAX_COL = 16384;
       if (mn >= at) {
+        if (mn + n > XL_MAX_COL) return col.parentNode.removeChild(col);
         col.setAttribute("min", String(mn + n));
-        col.setAttribute("max", String(mx + n));
-      } else col.setAttribute("max", String(mx + n));
+        col.setAttribute("max", String(Math.min(XL_MAX_COL, mx + n)));
+      } else col.setAttribute("max", String(Math.min(XL_MAX_COL, mx + n)));
     });
     if (prevW && Number(prevW.getAttribute("max")) < at) {
       var nc = prevW.cloneNode(true);
@@ -22994,6 +22996,10 @@ function _buildEmartPickingWorkbook() {
       activeIdx,
       pAct,
       firstProd,
+      visByName,
+      isVisIdx,
+      visProd,
+      firstVisIdx,
       wv,
       sheetByName,
       vendorOfSheet,
@@ -24665,10 +24671,29 @@ function _buildEmartPickingWorkbook() {
             });
             activeIdx = Math.max(0, firstProd);
           }
+          visByName = new Map(tpl.sheets.map(function (x) {
+            return [x.name, !/^(hidden|veryHidden)$/.test(x.el.getAttribute("state") || "")];
+          }));
+          isVisIdx = function isVisIdx(i) {
+            return visByName.get(finalOrder[i]) !== false;
+          };
+          if (!isVisIdx(activeIdx)) {
+            visProd = finalOrder.findIndex(function (nm, i) {
+              return isVisIdx(i) && tpl.products.some(function (x) {
+                return x.sheet === nm;
+              });
+            });
+            activeIdx = visProd >= 0 ? visProd : Math.max(0, finalOrder.findIndex(function (nm, i) {
+              return isVisIdx(i);
+            }));
+          }
+          firstVisIdx = Math.max(0, finalOrder.findIndex(function (nm, i) {
+            return isVisIdx(i);
+          }));
           wv = tpl.wbXml.getElementsByTagName("workbookView")[0];
           if (wv) {
             wv.setAttribute("activeTab", String(activeIdx));
-            wv.setAttribute("firstSheet", "0");
+            wv.setAttribute("firstSheet", String(firstVisIdx));
           }
           sheetByName = new Map(tpl.sheets.map(function (x) {
             return [x.name, x];
@@ -24732,7 +24757,7 @@ function _buildEmartPickingWorkbook() {
             });
           }
           if (!(opts.displayNames !== false)) {
-            _context170.next = 179;
+            _context170.next = 183;
             break;
           }
           nm = function nm(x) {
@@ -24895,12 +24920,12 @@ function _buildEmartPickingWorkbook() {
             });
           }
           if (!fitCells.length) {
-            _context170.next = 179;
+            _context170.next = 183;
             break;
           }
-          _context170.next = 175;
+          _context170.next = 179;
           return xlStylesCtx(tpl.zip);
-        case 175:
+        case 179:
           sctx = _context170.sent;
           fitCells.forEach(function (_ref524) {
             var _ref525 = _slicedToArray(_ref524, 3),
@@ -24911,7 +24936,7 @@ function _buildEmartPickingWorkbook() {
           });
           xlStylesSave(tpl.zip, sctx);
           report.fittedCells = fitCells.length;
-        case 179:
+        case 183:
           ser = new XMLSerializer();
           XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n';
           out = function out(doc) {
@@ -24930,49 +24955,49 @@ function _buildEmartPickingWorkbook() {
           tpl.zip.file("xl/workbook.xml", out(tpl.wbXml));
           tpl.zip.file("xl/_rels/workbook.xml.rels", out(tpl.relsXml));
           if (!tpl.newParts.length) {
-            _context170.next = 196;
+            _context170.next = 200;
             break;
           }
-          _context170.next = 192;
+          _context170.next = 196;
           return tpl.zip.file("[Content_Types].xml").async("string");
-        case 192:
+        case 196:
           _ct = _context170.sent;
           add = tpl.newParts.map(function (p) {
             return "<Override PartName=\"".concat(p.part, "\" ContentType=\"").concat(p.type, "\"/>");
           }).join("");
           _ct = _ct.replace("</Types>", add + "</Types>");
           tpl.zip.file("[Content_Types].xml", _ct);
-        case 196:
+        case 200:
           if (!tpl.zip.file("xl/calcChain.xml")) {
-            _context170.next = 208;
+            _context170.next = 212;
             break;
           }
           tpl.zip.remove("xl/calcChain.xml");
-          _context170.next = 200;
+          _context170.next = 204;
           return tpl.zip.file("[Content_Types].xml").async("string");
-        case 200:
+        case 204:
           ct2 = _context170.sent;
           ct2 = ct2.replace(/<Override PartName="\/xl\/calcChain\.xml"[^>]*\/>/, "");
           tpl.zip.file("[Content_Types].xml", ct2);
-          _context170.next = 205;
+          _context170.next = 209;
           return tpl.zip.file("xl/_rels/workbook.xml.rels").async("string");
-        case 205:
+        case 209:
           wr = _context170.sent;
           wr = wr.replace(/<Relationship [^>]*Target="calcChain\.xml"[^>]*\/>/, "");
           tpl.zip.file("xl/_rels/workbook.xml.rels", wr);
-        case 208:
-          _context170.next = 210;
+        case 212:
+          _context170.next = 214;
           return tpl.zip.generateAsync({
             type: "uint8array",
             compression: "DEFLATE"
           });
-        case 210:
+        case 214:
           blob = _context170.sent;
           return _context170.abrupt("return", {
             bytes: blob,
             report: report
           });
-        case 212:
+        case 216:
         case "end":
           return _context170.stop();
       }

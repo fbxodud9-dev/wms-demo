@@ -11433,10 +11433,13 @@ function gssShiftPivotColumns(tpl, pv, at, n) {
         if (mx === at - 1 || (mn <= at - 1 && mx >= at - 1)) prevW = col;
         return;
       }
+      // 엑셀 열은 16384(XFD)까지: "끝까지" 너비 설정(max=16384)을 밀 때 넘지 않게 (넘으면 엑셀이 "열 정보" 복구창을 띄움 - 2026-12-24)
+      const XL_MAX_COL = 16384;
       if (mn >= at) {
+        if (mn + n > XL_MAX_COL) return col.parentNode.removeChild(col);
         col.setAttribute("min", String(mn + n));
-        col.setAttribute("max", String(mx + n));
-      } else col.setAttribute("max", String(mx + n));
+        col.setAttribute("max", String(Math.min(XL_MAX_COL, mx + n)));
+      } else col.setAttribute("max", String(Math.min(XL_MAX_COL, mx + n)));
     });
     if (prevW && Number(prevW.getAttribute("max")) < at) {
       const nc = prevW.cloneNode(true);
@@ -12880,10 +12883,19 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
     const firstProd = finalOrder.findIndex((n) => tpl.products.some((x) => x.sheet === n));
     activeIdx = Math.max(0, firstProd);
   }
+  // 숨김 시트가 앞에 있는 원본(GS슈퍼 등): 처음 열릴 시트·탭 줄 시작을 "보이는 시트"로 (2026-12-24)
+  //  - 탭 줄 시작(firstSheet)이 숨김 시트면 엑셀에서 시트 넘기는 화살표가 안 눌림, 숨김 시트가 열린 채로 시작하면 안 됨
+  const visByName = new Map(tpl.sheets.map((x) => [x.name, !/^(hidden|veryHidden)$/.test(x.el.getAttribute("state") || "")]));
+  const isVisIdx = (i) => visByName.get(finalOrder[i]) !== false;
+  if (!isVisIdx(activeIdx)) {
+    const visProd = finalOrder.findIndex((nm, i) => isVisIdx(i) && tpl.products.some((x) => x.sheet === nm));
+    activeIdx = visProd >= 0 ? visProd : Math.max(0, finalOrder.findIndex((nm, i) => isVisIdx(i)));
+  }
+  const firstVisIdx = Math.max(0, finalOrder.findIndex((nm, i) => isVisIdx(i)));
   const wv = tpl.wbXml.getElementsByTagName("workbookView")[0];
   if (wv) {
     wv.setAttribute("activeTab", String(activeIdx));
-    wv.setAttribute("firstSheet", "0");
+    wv.setAttribute("firstSheet", String(firstVisIdx));
   }
   const sheetByName = new Map(tpl.sheets.map((x) => [x.name, x]));
   finalOrder.forEach((n, i) => {
