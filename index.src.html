@@ -4150,6 +4150,12 @@ function WMSApp() {
     const timer = setTimeout(() => syncPackedDaily(sevenOrders, authToken, sevenDailyKey, (d) => computeSevenDailySnapshot(sevenOrders, d, rulesN)).catch((e) => console.warn("세븐 일별 집계 저장 실패:", e.message)), 3400);
     return () => clearTimeout(timer);
   }, [sevenOrders, authToken, svRulesForSnap]);
+  // GS슈퍼 상품 정보 관리 정리: 상품코드 붙이기·새 상품 등록·(한 번만) 올스톱 (2026-12-24)
+  useEffect(() => {
+    if (!authToken || !gsSuperOrders.length) return;
+    const timer = setTimeout(() => gssSyncProductInfo(authToken, gsSuperOrders).catch((e) => console.warn("GS슈퍼 상품 정보 정리 실패:", e.message)), 3500);
+    return () => clearTimeout(timer);
+  }, [gsSuperOrders, authToken]);
   // GS슈퍼 일별 집계 스냅샷 (daily_gssuper_YYYYMM) - 연동 날짜(12/16~)만
   useEffect(() => {
     if (!authToken || !gsSuperOrders.length) return;
@@ -5418,7 +5424,7 @@ function WMSApp() {
         {tab === "security" && sd && sd.canManage && <SecurityCenterPage authToken={authToken} me={authUser} status={sd} onStatusRefresh={() => refreshSd(authToken)} />}
         {tab === "auditlog" && canDo("logs") && <AuditLogPage authToken={authToken} />}
         {tab === "myaccount" && <MyAccountPage authToken={authToken} user={authUser} onPwChanged={() => doLogout(PW_CHANGED_NOTICE)} />}
-        {tab === "productinfo" && <ProductInfoCenter orders={piOrders} items={itemsView} emartOrders={piEmartOrders} sevenOrders={piSevenOrders} sevenFrozenOrders={piSevenFrozenOrders} bgfOrders={piBgfOrders} bgfFrozenOrders={piBgfFrozenOrders} authToken={authToken} productInfo={productInfo} onSaved={applyProductInfo} />}
+        {tab === "productinfo" && <ProductInfoCenter orders={piOrders} gsSuperOrders={gsSuperOrders} items={itemsView} emartOrders={piEmartOrders} sevenOrders={piSevenOrders} sevenFrozenOrders={piSevenFrozenOrders} bgfOrders={piBgfOrders} bgfFrozenOrders={piBgfFrozenOrders} authToken={authToken} productInfo={productInfo} onSaved={applyProductInfo} />}
         {tab === "cell" && <WarehouseCell cells={cells} onAdd={addCell} onDelete={deleteCell} />}
         {tab === "course" && (
           <DeliveryCourse courses={courses} vehicles={vehicles} onAdd={addCourse} onDelete={deleteCourse} />
@@ -17184,8 +17190,19 @@ function gssSupKey(v) {
     .trim() || "미지정";
 }
 // 이 발주가 어느 원본으로 가는지: 엠디에스 → 엠디에스 / 조리센터 → GS슈퍼 / 일배·저온센터 → 프레시지 등
+// 센터만으로 못 나누는 공급사 (원본 피킹지 기준, 2026-12-24)
+//  - 영진베이커리·엠즈베이커스: 프레시지 원본 피벗에 부산조리·양산조리센터까지 들어 있음 (GS슈퍼 원본엔 이 업체 없음) → 조리센터 발주도 프레시지
+//  - 청조푸드: GS슈퍼 원본 피벗(남사·화성·화성2 신선센터) → 센터와 상관없이 GS슈퍼
+const GSS_VENDOR_PART = [
+  [/영진베이커리/, "fresh"],
+  [/엠즈베이커스/, "fresh"],
+  [/청조푸드/, "super"],
+];
 function gssPartOfOrder(o) {
-  if (/엠디에스/.test(String(o.supplier || ""))) return "mds";
+  const sup = String(o.supplier || "");
+  if (/엠디에스/.test(sup)) return "mds";
+  const v = GSS_VENDOR_PART.find(([re]) => re.test(sup));
+  if (v) return v[1];
   return /조리센터/.test(String(o.storeCode || o.customer || "")) ? "super" : "fresh";
 }
 // 파일 → 표 (HTML .xls는 EUC-KR로 읽음)
@@ -17265,7 +17282,7 @@ function parseGsSuperRows(rows) {
 }
 // GS슈퍼 원본 시트 ↔ 상품코드 (2026-12-23): 발주파일(12/14·11/05) 코드 우선, 없으면 거래명세서 원본 L열 코드(한 상품에 코드 하나·겹치지 않는 것만)
 //  명세서 원본 코드가 발주파일과 다른 상품(발)족발편육·발)마늘편육 서로 바뀜, 소고기전주비빔, 바삭)날치알참치마요1편, 착한리코타·텐더·토핑샐러드키트 중복)은 발주파일 코드로
-const GSS_CODE_SEED = {"super":{"발)마늘편육(흥선_500g)":"2345001938616","발)족발편육":"2345001876833","냉동)깐쇼새우1kg*4ea_MDS":"2345001920628","냉동)지파이1.7kg*6팩)_MDS":"2345001922097","발)간장새우(10g*20ea) *10팩_MDS":"2345001925340","발)갑오징어초밥용네타20p*10팩(120g)":"2345001915457","발)계란초밥용네타8팩(500g)_MDS":"2345001915464","발)백미새우 160g(8g 20ea)  10팩_MDS":"2345001925333","발)새우튀김30g*20개(MDS)":"2345001912708","발)장어초밥용네타20p*10팩(120g)_MDS":"2345001915426","발)초문어초밥용네타20p*10팩_MDS":"2345001915419","발)초새우초밥용네타20pcs*10팩(145g)":"2345001915440","발)광어초밥용네타20pcs*1팩(200g)_MD":"2345001893496","발)미니간장(3g*200)_MDS":"2345001916812","발)연어초밥용네타20pcs*1팩(240g)_MD":"2345001893472","발)일회용와사비(3g*200)_MDS":"2345001916799","발)채소샐러드(600g/팩)":"2345001940879","착한닭가슴살샐러드":"2700038866880","착한리코타샐러드":"2700038866873","착한텐더치킨샐러드":"2700038866835","토핑샐러드키트(냉장/6팩소분)":"2345001872446","듬뿍)스모크치킨샐러드150g":"2700038882774","듬뿍)케이준치킨샐러드155g":"2700038882217","스노우잠봉누들샐러드190g":"2700038886642","저스트그린)트리플무스샐러드195g":"2700038881142","사전예약)베리감사샐러드1편":"2700038879354","사전예약)스모크치킨샐러드1편":"2700038879279","사전예약)에너지샐러드1편":"2700038879361","사전예약)케이준치킨샐러드1편":"2700038879262","빅불고기&머쉬룸샐러드1편(사전예약)":"2700038879378","빅쉬림프&꽃맛살샐러드1편(사전예약)":"2700038878852","빅치킨텐더샐러드1편(사전예약)":"2700038877909","여주고구마)닭가슴살샐러드268g":"2700038886666","친환경)가득채움샐러드180g":"2700038888431","친환경)데일리채소샐러드170g":"2700038888417","소고기전주비빔":"8809015470998","전주비빔참치마요":"8809015471162","토핑듬뿍베이컨참치마요":"8809015471001","토핑듬뿍비빔참치마요":"8809015471018","토핑듬뿍직화제육볶음":"8809015471063","토핑듬뿍참치김치":"8809015471025","불고기버거":"8809565382253","빅더블불고기치즈버거":"2700038878807","스테이크버거200g":"8809565382888","아이러브)딸기잼 감자&에그듬뿍샌드위":"2700038878777","착한에그마요샌드위치":"2700038878104","착한햄치즈샌드위치":"2700038878081","치즈버거":"8809565382284","NEW풀드포크타코샐러드1편":"2700038875035","순살치킨유린기1편":"2700038872485","바삭)날치알참치마요1편":"2700038869867","바삭)크랩명란마요1편":"2700038869164","발)유부초밥벌크(20입)":"2345001937978","착한39)유부초밥6P":"8809909951206","굿데이)NEW신라명과햄듬뿍샌드165g":"8809722901938","굿데이)신라명과콘&햄듬뿍샌드165g":"8809722901877","저스트)불고기롱버거140g":"8809282665080","저스트)올더더블햄버거230g":"8809282665165","저스트)치킨롱버거160g":"8809282665103","캐치티니핑)딸기생크림빵130G":"8809725052965","캐치티니핑)메론생크림빵130G":"8809725052958","캐치티니핑)애플망고생크림빵130G":"8809725052972","캐치티니핑)우리우유생크림빵120G":"8809725052989","프레시오늘)감자사라다빵":"8809725053016","프레시오늘)오리지널버거":"8809725053023","프레시오늘)케요네즈사라다빵":"8809725053009","복심이)딸기샌드위치123g":"2700038888349","홍만당)쫀득크림모찌말차72g":"8800287960149","홍만당)모찌바치케블루베리120g":"8800287960187","홍만당)모찌바치케초코120g":"8800287960170"},"fresh":{"[THEEASY]얼얼한마라샹궈_345G":"8809948603494","프레시지)매콤오돌뼈볶음600g":"8809948603616","프레시지)소고기야끼소바407.7g":"8809810165105","프레시지 북촌소고기순두부찌개605G":"8809948606020","자이언트부대찌개698G":"8809558841095","매콤칼칼부대찌개_350G":"8809948602978","프레시지)어반다이닝보일링씨푸드1512g":"8809948607232","리얼)쫄깃한모짜렐라치즈75G":"8809117022330","서울우유)초코크림빵130g":"8809494071822","태극당)미니맘모스빵180g":"8809494072300","태극당)버터크림빵100g":"8809494072287","태극당)오란다빵90g":"8809494072294","서울우유)우유크림빵130g":"8809414523646","서울우유)우유크림카스테라":"8809494071730","달빛한상)매콤순대곱창200g":"8809243177065","달빛한상)매콤실껍데기180g":"8809243177089","달빛한상)매콤실막창140g":"8809243177072","달빛한상)탱글탱글통편육200g":"8809243177133","대광)순살불족발슬라이스200g":"8809243177478","대광)순살불족발슬라이스":"8809243177478","매일우유)깨찰빵(솔티밀크)70g":"8809844305218","매일우유)깨찰빵(커스타드)70g":"8809844305225","본죽)초코케이크90g":"8809844305300","자개케이크(우유크림)110g":"8809844304716","자개케이크(인절미맛크림)110g":"8809844304723","짤랑이)단짠황치즈케이크130g":"8809844305249","호빵맨)달콤고구마케이크130g":"8809844305232","엠즈)허쉬모어딥쇼콜라케이크600g":"8809844302972","온작)이영자곱창전골400g":"8800396520067","이영자의쫀듯한입벌집껍데기(250g)":"8809435020759","흥선)가마솥 미니족발350g":"8809829920344","프레시오늘)바삭고소우리쌀저당바게트":"8809725052408","프레시오늘)우리감자유크림버터감자빵":"8809725052132","프레시오늘)유크림100%우리야채모닝빵":"8809725052101","프레시오늘)유크림버터왕고구마빵375G":"8809725052149","프레시오늘)저당소프트올리브치아바타":"8809725053047","프레시오늘)저당소프트치즈치아바타15":"8809725052286","프레시오늘)저당소프트플레인치아바타":"8809725053030"},"mds":{"냉동)깐쇼새우1kg*4ea_MDS":"2345001920628","냉동)지파이1.7kg*6팩)_MDS":"2345001922097","발)간장계란볶음밥200g*40팩_MDS":"2345001930238","발)간장새우(10g*20ea) *10팩_MDS":"2345001925340","발)갑오징어초밥용네타20p*10팩(120g)":"2345001915457","발)게맛살초밥용네타30pcs*10팩(270g)":"2345001931532","발)게살볶음밥300g*25팩_MDS":"2345001930245","발)계란초밥용네타8팩(500g)_MDS":"2345001915464","발)구운연어초밥네타20p*10팩_MDS":"2345001930795","발)냉동그린빈스1kg*10팩(MDS)":"2345001929348","발)냉동단호박다이스1kg*10팩(팩)(MDS":"2345001929355","발)냉동로스트양파500g*20(팩)(MDS)":"2345001929515","발)냉동버섯4종500g*10(팩)(MDS)":"2345001929508","발)냉동브로콜리1kg*10팩(MDS)":"2345001929362","발)냉동스파게티면170g*5ea*8팩(MDS)":"2345001929416","발)냉동연근_면세1kg*10팩(팩)(MDS)":"2345001929379","발)냉동컬리플라워_면세1kg*10팩(MDS)":"2345001929386","발)냉동튀김고구마1kg*10팩(팩)(MDS)":"2345001929393","발)맥케인테이터펍스2kg*6(팩)(MDS)":"2345001929409","발)사누끼우동면230g*5ea*8팩(MDS)":"2345001929430","발)새우튀김30g*20개(MDS)":"2345001912708","발)에쓰푸드페퍼로니1kg*10팩)(MDS)":"2345001929454","발)엔젤헤어모짜1kg*6(팩)(MDS)":"2345001929461","발)장어초밥용네타20p*10팩(120g)_MDS":"2345001915426","발)초문어초밥용네타20p*10팩_MDS":"2345001915419","발)초새우초밥용네타20pcs*10팩(145g)":"2345001915440","발)칵테일새우(PDTO)900g*10팩(MDS)":"2345001929478","발)백미새우/160g(8g*20ea) *10팩_MDS":"2345001925333","발)조미가리비네타20pcs*10팩(140g)_M":"2345001931549","발)콘립1kg*10(팩)(MDS)":"2345001929485","발)갈릭칩200g/팩_MDS":"2345001931686","발)광어초밥용네타20pcs*1팩(200g)_MD":"2345001893496","발)구운리얼베이컨칩500g/팩_MDS":"2345001929577","발)미니간장(3g*200)_MDS":"2345001916812","발)사포코에그누들500g*10팩(MDS)":"2345001929447","발)연어초밥용네타20pcs*1팩(240g)_MD":"2345001893472","발)일회용와사비(3g*200)_MDS":"2345001916799","발)크러쉬드레드페퍼340g*12(팩)(MDS)":"2345001929492","발)구운리얼베이컨칩500g*12팩_MDS":"2345001929577"}};
+const GSS_CODE_SEED = {"super":{"발)마늘편육(흥선_500g)":"2345001938616","발)족발편육":"2345001876833","냉동)깐쇼새우1kg*4ea_MDS":"2345001920628","냉동)지파이1.7kg*6팩)_MDS":"2345001922097","발)간장새우(10g*20ea) *10팩_MDS":"2345001925340","발)갑오징어초밥용네타20p*10팩(120g)":"2345001915457","발)계란초밥용네타8팩(500g)_MDS":"2345001915464","발)백미새우 160g(8g 20ea)  10팩_MDS":"2345001925333","발)새우튀김30g*20개(MDS)":"2345001912708","발)장어초밥용네타20p*10팩(120g)_MDS":"2345001915426","발)초문어초밥용네타20p*10팩_MDS":"2345001915419","발)초새우초밥용네타20pcs*10팩(145g)":"2345001915440","발)광어초밥용네타20pcs*1팩(200g)_MD":"2345001893496","발)미니간장(3g*200)_MDS":"2345001916812","발)연어초밥용네타20pcs*1팩(240g)_MD":"2345001893472","발)일회용와사비(3g*200)_MDS":"2345001916799","발)채소샐러드(600g/팩)":"2345001940879","착한닭가슴살샐러드":"2700038866880","착한리코타샐러드":"2700038866873","착한텐더치킨샐러드":"2700038866835","토핑샐러드키트(냉장/6팩소분)":"2345001872446","듬뿍)스모크치킨샐러드150g":"2700038882774","듬뿍)케이준치킨샐러드155g":"2700038882217","스노우잠봉누들샐러드190g":"2700038886642","저스트그린)트리플무스샐러드195g":"2700038881142","사전예약)베리감사샐러드1편":"2700038879354","사전예약)스모크치킨샐러드1편":"2700038879279","사전예약)에너지샐러드1편":"2700038879361","사전예약)케이준치킨샐러드1편":"2700038879262","빅불고기&머쉬룸샐러드1편(사전예약)":"2700038879378","빅쉬림프&꽃맛살샐러드1편(사전예약)":"2700038878852","빅치킨텐더샐러드1편(사전예약)":"2700038877909","여주고구마)닭가슴살샐러드268g":"2700038886666","친환경)가득채움샐러드180g":"2700038888431","친환경)데일리채소샐러드170g":"2700038888417","소고기전주비빔":"8809015470998","전주비빔참치마요":"8809015471162","토핑듬뿍베이컨참치마요":"8809015471001","토핑듬뿍비빔참치마요":"8809015471018","토핑듬뿍직화제육볶음":"8809015471063","토핑듬뿍참치김치":"8809015471025","불고기버거":"8809565382253","빅더블불고기치즈버거":"2700038878807","스테이크버거200g":"8809565382888","아이러브)딸기잼 감자&에그듬뿍샌드위":"2700038878777","착한에그마요샌드위치":"2700038878104","착한햄치즈샌드위치":"2700038878081","치즈버거":"8809565382284","NEW풀드포크타코샐러드1편":"2700038875035","순살치킨유린기1편":"2700038872485","바삭)날치알참치마요1편":"2700038869867","바삭)크랩명란마요1편":"2700038869164","발)유부초밥벌크(20입)":"2345001937978","착한39)유부초밥6P":"8809909951206","굿데이)NEW신라명과햄듬뿍샌드165g":"8809722901938","굿데이)신라명과콘&햄듬뿍샌드165g":"8809722901877","저스트)불고기롱버거140g":"8809282665080","저스트)올더더블햄버거230g":"8809282665165","저스트)치킨롱버거160g":"8809282665103","캐치티니핑)딸기생크림빵130G":"8809725052965","캐치티니핑)메론생크림빵130G":"8809725052958","캐치티니핑)애플망고생크림빵130G":"8809725052972","캐치티니핑)우리우유생크림빵120G":"8809725052989","프레시오늘)감자사라다빵":"8809725053016","프레시오늘)오리지널버거":"8809725053023","프레시오늘)케요네즈사라다빵":"8809725053009","복심이)딸기샌드위치123g":"2700038888349","홍만당)쫀득크림모찌말차72g":"8800287960149","홍만당)모찌바치케블루베리120g":"8800287960187","홍만당)모찌바치케초코120g":"8800287960170"},"fresh":{"[THEEASY]얼얼한마라샹궈_345G":"8809948603494","프레시지)매콤오돌뼈볶음600g":"8809948603616","프레시지)소고기야끼소바407.7g":"8809810165105","프레시지 북촌소고기순두부찌개605G":"8809948606020","자이언트부대찌개698G":"8809558841095","매콤칼칼부대찌개_350G":"8809948602978","프레시지)어반다이닝보일링씨푸드1512g":"8809948607232","리얼)쫄깃한모짜렐라치즈75G":"8809117022330","서울우유)초코크림빵130g":"8809494071822","태극당)미니맘모스빵180g":"8809494072300","태극당)버터크림빵100g":"8809494072287","태극당)오란다빵90g":"8809494072294","서울우유)우유크림빵130g":"8809494071723","서울우유)우유크림카스테라":"8809494071730","달빛한상)매콤순대곱창200g":"8809243177065","달빛한상)매콤실껍데기180g":"8809243177089","달빛한상)매콤실막창140g":"8809243177072","달빛한상)탱글탱글통편육200g":"8809243177133","대광)순살불족발슬라이스200g":"8809243177478","대광)순살불족발슬라이스":"8809243177478","매일우유)깨찰빵(솔티밀크)70g":"8809844305218","매일우유)깨찰빵(커스타드)70g":"8809844305225","본죽)초코케이크90g":"8809844305300","자개케이크(우유크림)110g":"8809844304716","자개케이크(인절미맛크림)110g":"8809844304723","짤랑이)단짠황치즈케이크130g":"8809844305249","호빵맨)달콤고구마케이크130g":"8809844305232","엠즈)허쉬모어딥쇼콜라케이크600g":"8809844302972","온작)이영자곱창전골400g":"8800396520067","이영자의쫀듯한입벌집껍데기(250g)":"8809435020759","흥선)가마솥 미니족발350g":"8809829920344","프레시오늘)바삭고소우리쌀저당바게트":"8809725052408","프레시오늘)우리감자유크림버터감자빵":"8809725052132","프레시오늘)유크림100%우리야채모닝빵":"8809725052101","프레시오늘)유크림버터왕고구마빵375G":"8809725052149","프레시오늘)저당소프트올리브치아바타":"8809725053047","프레시오늘)저당소프트치즈치아바타15":"8809725052286","프레시오늘)저당소프트플레인치아바타":"8809725053030"},"mds":{"냉동)깐쇼새우1kg*4ea_MDS":"2345001920628","냉동)지파이1.7kg*6팩)_MDS":"2345001922097","발)간장계란볶음밥200g*40팩_MDS":"2345001930238","발)간장새우(10g*20ea) *10팩_MDS":"2345001925340","발)갑오징어초밥용네타20p*10팩(120g)":"2345001915457","발)게맛살초밥용네타30pcs*10팩(270g)":"2345001931532","발)게살볶음밥300g*25팩_MDS":"2345001930245","발)계란초밥용네타8팩(500g)_MDS":"2345001915464","발)구운연어초밥네타20p*10팩_MDS":"2345001930795","발)냉동그린빈스1kg*10팩(MDS)":"2345001929348","발)냉동단호박다이스1kg*10팩(팩)(MDS":"2345001929355","발)냉동로스트양파500g*20(팩)(MDS)":"2345001929515","발)냉동버섯4종500g*10(팩)(MDS)":"2345001929508","발)냉동브로콜리1kg*10팩(MDS)":"2345001929362","발)냉동스파게티면170g*5ea*8팩(MDS)":"2345001929416","발)냉동연근_면세1kg*10팩(팩)(MDS)":"2345001929379","발)냉동컬리플라워_면세1kg*10팩(MDS)":"2345001929386","발)냉동튀김고구마1kg*10팩(팩)(MDS)":"2345001929393","발)맥케인테이터펍스2kg*6(팩)(MDS)":"2345001929409","발)사누끼우동면230g*5ea*8팩(MDS)":"2345001929430","발)새우튀김30g*20개(MDS)":"2345001912708","발)에쓰푸드페퍼로니1kg*10팩)(MDS)":"2345001929454","발)엔젤헤어모짜1kg*6(팩)(MDS)":"2345001929461","발)장어초밥용네타20p*10팩(120g)_MDS":"2345001915426","발)초문어초밥용네타20p*10팩_MDS":"2345001915419","발)초새우초밥용네타20pcs*10팩(145g)":"2345001915440","발)칵테일새우(PDTO)900g*10팩(MDS)":"2345001929478","발)백미새우/160g(8g*20ea) *10팩_MDS":"2345001925333","발)조미가리비네타20pcs*10팩(140g)_M":"2345001931549","발)콘립1kg*10(팩)(MDS)":"2345001929485","발)갈릭칩200g/팩_MDS":"2345001931686","발)광어초밥용네타20pcs*1팩(200g)_MD":"2345001893496","발)구운리얼베이컨칩500g/팩_MDS":"2345001929577","발)미니간장(3g*200)_MDS":"2345001916812","발)사포코에그누들500g*10팩(MDS)":"2345001929447","발)연어초밥용네타20pcs*1팩(240g)_MD":"2345001893472","발)일회용와사비(3g*200)_MDS":"2345001916799","발)크러쉬드레드페퍼340g*12(팩)(MDS)":"2345001929492","발)구운리얼베이컨칩500g*12팩_MDS":"2345001929577"}};
 // 상품코드로만 찾기 (2026-12-23 요청: 이름이 같아도 코드가 다르면 절대 같은 시트에 안 넣음) - 화면용 원본 정보와 피킹지 만들 때 둘 다
 function gssApplyCodeSeed(t, part) {
   t.codeOnly = true;
@@ -17332,15 +17349,114 @@ function gssMdsVirtualProducts(t) {
   t.products = prods;
   return t;
 }
+// ===== GS슈퍼 상품 정보 관리 정리 (2026-12-24) =====
+//  예전(GS 발주에 섞여 오던 시절) GS슈퍼 상품은 상품코드 없이 이름으로만 저장돼 있음 → GS슈퍼 발주(상품코드)와 연결이 안 됨
+//  (예: 삭제한 "흥선)맛있는마늘편육365G"(코드 없음) ≠ 발주 "흥선)맛있는마늘편육365g"(8809648940103) → 삭제했는데 피킹지에 나옴)
+//  1) 상품코드 붙이기: 상품코드가 같은 항목 → 이름이 같은 항목(코드 없음) → 띄어쓰기·대소문자만 다른 항목(코드 없음) 순서. 삭제·일시중지 상태는 그대로
+//  2) 처음 보는 상품코드 → 새로 등록 (취급 중)
+//  3) 한 번만: 예전 GS슈퍼 상품 중 보내준 자료(12/14 전 품목)·원본 피킹지·GS슈퍼 발주 어디에도 없는 상품 → 일시중지 (올스톱, pausedBy로 표시)
+//  자료: 12/14 GS슈퍼 발주파일 전 품목 [상품코드, 상품명, 공급사]
+const GSS_SENT_LIST = [["2345001876833","발)족발편육","(주)흥선트레이딩"],["2345001938616","발)마늘편육(흥선_500g)","(주)흥선트레이딩"],["2700038888349","복심이)딸기샌드위치123g","(주)한국데리카후레쉬"],["8809282665080","저스트)불고기롱버거140g","(주)대광푸드"],["8809282665103","저스트)치킨롱버거160g","(주)대광푸드"],["8809282665165","저스트)올더더블햄버거230g","(주)대광푸드"],["8809722901877","굿데이)신라명과콘&햄듬뿍샌드165g","(주)대광푸드"],["8809722901938","굿데이)NEW신라명과햄듬뿍샌드165g","(주)대광푸드"],["2345001845839","발)바삭어포튀김(1Kg*10봉)","(주)대광푸드"],["2345001892277","고피자)핫소스증정용100입_대광","(주)대광푸드"],["2345001892291","고피자)파마산치즈증정용100입_대광","(주)대광푸드"],["8809243176440","오븐에구운도너츠(5입)200g","(주)대광푸드"],["8809243176457","오븐에구운아몬드도너츠(5입)200g","(주)대광푸드"],["8809725053009","프레시오늘)케요네즈사라다빵","주식회사 프레시오늘"],["8809725053016","프레시오늘)감자사라다빵","주식회사 프레시오늘"],["8809725053023","프레시오늘)오리지널버거","주식회사 프레시오늘"],["2700038882217","듬뿍)케이준치킨샐러드155g","농업회사법인주식회사저스트그린"],["2700038882774","듬뿍)스모크치킨샐러드150g","농업회사법인주식회사저스트그린"],["2700038881142","저스트그린)트리플무스샐러드195g","농업회사법인주식회사저스트그린"],["2700038886642","스노우잠봉누들샐러드190g","농업회사법인주식회사저스트그린"],["2700038878081","착한햄치즈샌드위치","유한회사 태항"],["2700038878104","착한에그마요샌드위치","유한회사 태항"],["2700038878777","아이러브)딸기잼 감자&에그듬뿍샌드위","유한회사 태항"],["2700038878807","빅더블불고기치즈버거","유한회사 태항"],["2700038886666","여주고구마)닭가슴살샐러드268g","유한회사 태항"],["8809015470998","소고기전주비빔","유한회사 태항"],["8809015471001","토핑듬뿍베이컨참치마요","유한회사 태항"],["8809015471018","토핑듬뿍비빔참치마요","유한회사 태항"],["8809015471025","토핑듬뿍참치김치","유한회사 태항"],["8809015471063","토핑듬뿍직화제육볶음","유한회사 태항"],["8809015471162","전주비빔참치마요","유한회사 태항"],["8809565382253","불고기버거","유한회사 태항"],["8809565382284","치즈버거","유한회사 태항"],["8809565382888","스테이크버거200g","유한회사 태항"],["2345001937978","발)유부초밥벌크(20입)","탭스인터내셔널"],["2700038869164","바삭)크랩명란마요1편","탭스인터내셔널"],["8809909951206","착한39)유부초밥6P","탭스인터내셔널"],["2700038869867","바삭)날치알참치마요1편","탭스인터내셔널"],["2700038866835","착한텐더치킨샐러드","주식회사 채다원"],["2700038866873","착한리코타샐러드","주식회사 채다원"],["2700038866880","착한닭가슴살샐러드","주식회사 채다원"],["2345001872446","토핑샐러드키트(냉장/6팩소분)","주식회사 채다원"],["8809648940103","흥선)맛있는마늘편육365g","(주)흥선트레이딩"],["8809829920016","흥선)족발편육365g","(주)흥선트레이딩"],["8809829920344","흥선)가마솥 미니족발350g","(주)흥선트레이딩"],["8809243173227","대광푸드)옛날맛순대500g","(주)대광푸드"],["8809243177065","달빛한상)매콤순대곱창200g","(주)대광푸드"],["8809243177072","달빛한상)매콤실막창140g","(주)대광푸드"],["8809243177089","달빛한상)매콤실껍데기180g","(주)대광푸드"],["8809243177478","대광)순살불족발슬라이스200g","(주)대광푸드"],["8809243173883","리얼)무뼈국물닭발400g","(주)대광푸드"],["2345001912708","발)새우튀김30g*20개(MDS)","(주)엠디에스"],["2345001929416","발)냉동스파게티면170g*5ea*8팩(MDS)","(주)엠디에스"],["2345001929430","발)사누끼우동면230g*5ea*8팩(MDS)","(주)엠디에스"],["2345001929461","발)엔젤헤어모짜1kg*6(팩)(MDS)","(주)엠디에스"],["2345001929409","발)맥케인테이터펍스2kg*6(팩)(MDS)","(주)엠디에스"],["2345001920628","냉동)깐쇼새우1kg*4ea_MDS","(주)엠디에스"],["2345001929355","발)냉동단호박다이스1kg*10팩(팩)(MDS","(주)엠디에스"],["2345001929492","발)크러쉬드레드페퍼340g*12(팩)(MDS)","(주)엠디에스"],["2345001922097","냉동)지파이1.7kg*6팩)_MDS","(주)엠디에스"],["2345001929478","발)칵테일새우(PDTO)900g*10팩(MDS)","(주)엠디에스"]];
+const GSS_PI_KEY = "product_info_gssuper";
+const GSS_PI_MIG_KEY = "gssuper_pi_migration";
+const gssNormName = (s) => String(s || "").replace(/\s+/g, "").toLowerCase();
+// 상품 정보(GS슈퍼) 찾기: 이름·이름⟦코드⟧ → 상품코드 → (코드 없는 항목 중) 띄어쓰기·대소문자만 다른 이름
+function gssInfoOf(info, name, code) {
+  if (!info) return null;
+  const hit = piLookup(info, name, code);
+  if (hit) return hit;
+  const c = String(code == null ? "" : code).trim();
+  const ents = Object.entries(info);
+  if (c && c !== String(name || "").trim()) {
+    const e = ents.find(([, v]) => v && String(v.sku || "").trim() === c);
+    if (e) return e[1];
+  }
+  const n = gssNormName(name);
+  const e2 = ents.find(([k, v]) => v && !v.sku && !isPiCodeKey(k) && gssNormName(k) === n);
+  return e2 ? e2[1] : null;
+}
+// 그 상품의 상품 정보 항목 열쇠 (상품 정보 관리 화면에서 같은 줄로 보이게)
+function gssInfoKeyOf(info, name, code) {
+  const e = gssInfoOf(info, name, code);
+  if (!e) return null;
+  const k = Object.keys(info).find((kk) => info[kk] === e);
+  return k || null;
+}
+async function gssSyncProductInfo(authToken, gssOrders) {
+  if (!authToken || !gssOrders || !gssOrders.length) return null; // 발주를 다 불러오기 전엔 안 함 (올스톱이 지금 발주 상품을 멈추지 않게)
+  const cands = new Map(); // 상품코드 -> { name, supplier }
+  const add = (code, name, sup, override) => {
+    const c = String(code == null ? "" : code).trim();
+    const n = String(name || "").trim();
+    if (!c || !n || c === n) return;
+    if (!cands.has(c) || override) cands.set(c, { name: n, supplier: sup || (cands.get(c) || {}).supplier || "" });
+  };
+  Object.values(GSS_CODE_SEED).forEach((m) => Object.entries(m).forEach(([n, c]) => add(c, n, "")));
+  GSS_SENT_LIST.forEach(([c, n, v]) => add(c, n, gssSupKey(v), true));
+  [...gssOrders].sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1)).forEach((o) => (o.lines || []).forEach((l) => add(l.sku, l.name, gssSupKey(o.supplier), true)));
+  let mig = null;
+  try {
+    mig = (await apiFetch(`/settings/${GSS_PI_MIG_KEY}`, authToken)).value;
+  } catch (e) {
+    return null; // 못 읽으면 올스톱 판단을 못 하니 이번엔 건너뜀
+  }
+  const doMig = !(mig && mig.doneAt);
+  const stat = { bound: 0, created: 0, paused: 0 };
+  const r = await updateSetting(GSS_PI_KEY, authToken, (v) => {
+    const out = { ...(v || {}) };
+    const bySku = new Map();
+    Object.entries(out).forEach(([k, e]) => e && e.sku && !bySku.has(String(e.sku).trim()) && bySku.set(String(e.sku).trim(), k));
+    const touched = new Set();
+    cands.forEach((x, code) => {
+      let k = bySku.get(code);
+      if (!k) {
+        if (out[x.name] && !out[x.name].sku) k = x.name;
+        else if (!out[x.name]) {
+          const nn = gssNormName(x.name);
+          k = Object.keys(out).find((kk) => out[kk] && !out[kk].sku && !isPiCodeKey(kk) && !touched.has(kk) && gssNormName(kk) === nn) || null;
+        }
+      }
+      if (k) {
+        touched.add(k);
+        const e = out[k];
+        if (!e.sku) {
+          out[k] = { ...e, sku: code, ...(!e.supplier && x.supplier ? { supplier: x.supplier } : {}) };
+          bySku.set(code, k);
+          stat.bound++;
+        }
+        return;
+      }
+      const key = out[x.name] ? piCodeKey(x.name, code) : x.name;
+      if (out[key]) return touched.add(key);
+      out[key] = { sku: code, ...(x.supplier ? { supplier: x.supplier } : {}), registeredFrom: "GS슈퍼 발주", registeredAt: localDateStr() };
+      bySku.set(code, key);
+      touched.add(key);
+      stat.created++;
+    });
+    if (doMig)
+      Object.keys(out).forEach((k) => {
+        const e = out[k];
+        if (!e || touched.has(k) || e.paused || e.discontinued) return;
+        out[k] = openInactiveRange({ ...e, paused: true, pausedBy: "GS슈퍼 정리 올스톱(2026-12-24)" }, false);
+        stat.paused++;
+      });
+    return out;
+  });
+  if (!r.ok) return null;
+  publishSetting(GSS_PI_KEY, r.value);
+  if (doMig) {
+    const w = await writeSettingSafe(GSS_PI_MIG_KEY, authToken, () => ({ doneAt: new Date().toISOString(), ...stat }));
+    if (w.ok) publishSetting(GSS_PI_MIG_KEY, w.value);
+  }
+  return stat;
+}
 // 상품 정보 관리(GS슈퍼) 입수: 상품코드·이름으로 찾기 → 피킹지·거래명세서 입수 칸에 그대로 (2026-12-23)
 async function gssPackOfFn() {
   const info = (await settingNow("product_info_gssuper")) || {};
   const byCode = {};
   Object.entries(info).forEach(([k, e]) => !isPiCodeKey(k) && e && e.sku && !byCode[String(e.sku).trim()] && (byCode[String(e.sku).trim()] = e));
   return ({ name, code }) => {
-    const nm = String(name || "").trim();
-    const cd = String(code || "").trim();
-    const e = (cd && info[piCodeKey(nm, cd)]) || info[nm] || (cd && byCode[cd]) || null;
+    const e = gssInfoOf(info, name, code);
     return e && Number(e.packQty) > 0 ? Number(e.packQty) : 0;
   };
 }
@@ -17879,8 +17995,10 @@ async function buildGssFillWorkbook(templateBuffer, rows, date, opts = {}) {
       pm.set(w.pivot, x);
     });
     newByCode.forEach((it) => pm.get(it.pivot) && pm.get(it.pivot).news.push(it.name));
+    // 발주 없는 공급사도 표에 (흐리게 "발주 없음") - 어느 업체 발주가 안 올라왔는지 바로 보이게 (2026-12-24)
+    supOptions.forEach((o) => !pm.has(o.pivot) && pm.set(o.pivot, { pivot: o.pivot, label: o.label, supplier: pivSupRaw.get(o.pivot) || String(o.pivot).replace(/피벗.*$/, ""), qty: 0, centers: new Set(), news: [] }));
     const order = new Map(pivNames.map((n, i) => [n, i]));
-    return { plan: [...pm.values()].sort((a, b) => (order.get(a.pivot) || 0) - (order.get(b.pivot) || 0)).map((x) => ({ ...x, centers: [...x.centers] })), supOptions, unknown: report.unknown };
+    return { plan: [...pm.values()].sort((a, b) => (b.qty > 0) - (a.qty > 0) || (order.get(a.pivot) || 0) - (order.get(b.pivot) || 0)).map((x) => ({ ...x, centers: [...x.centers] })), supOptions, unknown: report.unknown };
   }
   report.supOptions = supOptions;
   newByCode.forEach((it) => want.set(it.pivot + "|" + it.k, { pivot: it.pivot, k: it.k, header: it.name, qty: it.qty }));
@@ -18162,25 +18280,30 @@ function GssInvoicePartView({ orders = [], part = "super", authToken }) {
   const pickCfg = useSetting(pv.pick.pickKey, authToken);
   const aliasCfg = useSetting(pv.aliasKey, authToken);
   const ccCfg = useSetting(GSS_CENTERS_KEY, authToken);
+  const piInfo = useSetting(GSS_PI_KEY, authToken);
   const [ptpl, setPtpl] = useState(null);
   useEffect(() => {
     getGssTemplateInfo(part).then(setPtpl).catch(() => {});
   }, [part]);
-  const { rows, zeroRows, offRows } = useMemo(() => {
+  const { rows, zeroRows, offRows, inactiveRows } = useMemo(() => {
     if (aliasCfg) setEmartAlias(aliasCfg);
     const prods = (pickCfg && pickCfg.products) || {};
     const normal = [];
     const zr = [];
     const off = [];
+    const ina = [];
     allRows.forEach((r) => {
+      // 상품 정보 관리(GS슈퍼)에서 삭제·일시중지한 상품: 피킹지처럼 명세서에서도 뺌 (2026-12-24)
+      const ov = gssInfoOf(piInfo, r.name, r.code);
+      if (ov && (ov.paused || ov.discontinued)) return ina.push({ ...r, why: ov.discontinued ? "삭제" : "일시중지" });
       if (tplCenterOff(ccCfg, r.center, "removedInv")) return off.push(r);
       const tp = ptpl ? matchEmartProduct(ptpl, r.name, r.code) : null;
       const c = prods[tp ? tp.sheet : "new:" + r.name];
       if (c && tplCenterOffSet(c, tp, (l) => String(l).trim(), tplZeroIdOf(r.code, r.name)).has(String(r.center).trim())) return zr.push(r);
       normal.push(r);
     });
-    return { rows: normal, zeroRows: zr, offRows: off };
-  }, [allRows, pickCfg, aliasCfg, ccCfg, ptpl]); // eslint-disable-line
+    return { rows: normal, zeroRows: zr, offRows: off, inactiveRows: ina };
+  }, [allRows, pickCfg, aliasCfg, ccCfg, ptpl, piInfo]); // eslint-disable-line
   const offCenters = useMemo(() => new Set(Object.entries((ccCfg && ccCfg.centers) || {}).filter(([, v]) => v && (v.removedInv || v.removed)).map(([k]) => k)), [ccCfg]);
   const total = rows.reduce((a, r) => a + r.qty, 0);
   const sum = (list) => list.reduce((a, r) => a + r.qty, 0);
@@ -18278,6 +18401,15 @@ function GssInvoicePartView({ orders = [], part = "super", authToken }) {
           {plan ? `명세서 나갈 공급사 ${list.filter((x) => x.qty > 0).length}곳 · 상품 ${new Set(rows.map((r) => r.code || r.name)).size}개 · ${total.toLocaleString()}개` : planErr || "원본 불러오는 중..."}
         </span>
       </div>
+      {inactiveRows.length > 0 && (
+        <div style={{ ...cardStyle, padding: 12, marginBottom: 12, background: "#FDECEA", borderColor: T.danger, fontSize: 12.5, lineHeight: 1.7, color: T.danger }}>
+          <b>취급 안 하는 상품(상품 정보 관리에서 삭제·일시중지)인데 발주가 들어왔어요. 명세서에서 뺐어요 (미납):</b>{" "}
+          {Array.from(new Map(inactiveRows.map((r) => [r.code + r.name, r])).values())
+            .map((r) => `${r.name}(${r.why}, ${inactiveRows.filter((x) => x.code === r.code && x.name === r.name).reduce((a, x) => a + x.qty, 0).toLocaleString()}개)`)
+            .join(", ")}
+          <div style={{ color: T.inkSoft, fontWeight: 500 }}>발행해야 하는 상품이면 상품 정보 관리(GS슈퍼)에서 복구하거나, 피킹지 화면의 경고창에서 [발행하기]를 누르세요.</div>
+        </div>
+      )}
       {(zeroRows.length > 0 || offRows.length > 0) && (
         <div style={{ ...cardStyle, padding: 12, marginBottom: 12, background: "#FDF7EA", borderColor: T.amber, fontSize: 12.5, lineHeight: 1.7 }}>
           {zeroRows.length > 0 && (
@@ -22103,11 +22235,11 @@ async function buildUploadReport({ channel, newOrders, prevOrders, dupLines = 0,
         });
       });
       agg.forEach((x) => {
-        const ov = piLookup(info, x.name, x.sku);
+        const ov = gssInfoOf(info, x.name, x.sku);
         const where = GSS_PART_LABEL[x.pt];
-        if (ov && (ov.paused || ov.discontinued)) return push(date, x.sup, x.name, x.qty, "warn", `취급 안 하는 상품(${ov.discontinued ? "삭제" : "일시중지"})인데 발주가 들어왔어요! 상품 정보 관리(GS슈퍼)에서 확인하세요`);
+        if (ov && (ov.paused || ov.discontinued)) return push(date, x.sup, x.name, x.qty, "warn", `취급 안 하는 상품(${ov.discontinued ? "삭제" : "일시중지"})인데 발주가 들어왔어요! 피킹지·거래명세서에 안 나가서 미납돼요. 발행해야 하면 상품 정보 관리(GS슈퍼)에서 복구하세요`);
         const tp = tpls[x.pt] ? matchEmartProduct(tpls[x.pt], x.name, x.sku) : null;
-        if (x.pt === "mds") return push(date, x.sup, x.name, x.qty, "ok", `${where} 발주로 저장했어요 (엠디에스 피킹지는 다음 단계에서 연결)`);
+        if (x.pt === "mds") return push(date, x.sup, x.name, x.qty, tp ? "ok" : "new", tp ? `${where} 피킹지 피벗 "${tp.title}" 칸으로 나가요` : `${where} 피킹지 원본에 없는 상품이라 엑셀 만들 때 공급사(냉동/냉장)를 골라서 줄을 추가해요`);
         if (tp) return push(date, x.sup, x.name, x.qty, "ok", `${where} 피킹지 "${tp.sheet}" 시트로 나가요`);
         push(date, x.sup, x.name, x.qty, "new", `${where} 피킹지 원본에 없는 상품이라 같은 공급사 시트를 복사해서 새 시트로 나가요 · 입수를 확인해주세요`);
       });
@@ -23540,9 +23672,10 @@ function InvoiceCenter({ channel, onChannel, gsView, emartOrders, frozenOrders =
 }
 
 /* ----- XIII. 상품 정보 관리: 브랜드 필터 ----- */
-function ProductInfoCenter({ orders, items, emartOrders, sevenOrders = [], sevenFrozenOrders = [], bgfOrders = [], bgfFrozenOrders = [], authToken, productInfo, onSaved }) {
+function ProductInfoCenter({ orders, gsSuperOrders = [], items, emartOrders, sevenOrders = [], sevenFrozenOrders = [], bgfOrders = [], bgfFrozenOrders = [], authToken, productInfo, onSaved }) {
   const [channel, setChannel] = useState("gs");
   const exMapPI = excludedMapOf(useSetting(EXCLUDED_ITEMS_KEY, authToken)); // 상품마스터에서 삭제(취급 안 함)한 상품은 여기서도 숨김
+  const gssPi = useSetting(GSS_PI_KEY, authToken) || {};
   const tplInfo = useEmartTplInfo();
   const [sevenTplC, setSevenTpl] = useState(SEVEN_TPL_SYNC);
   const [sevenFrzTpl, setSevenFrzTpl] = useState(SEVEN_FROZEN_TPL_SYNC);
@@ -23615,12 +23748,41 @@ function ProductInfoCenter({ orders, items, emartOrders, sevenOrders = [], seven
           map.set(name, { name, sku: "", supplier: sup, basePack: tp.pack || 0, lastDate: "", tplTitle: emartNorm(tp.title) });
         });
     }
+    // GS슈퍼: 같은 상품코드(또는 띄어쓰기·대소문자만 다른 이름)의 줄이 이미 있으면 따로 안 만듦
+    const gssSameAsListed = (name, sku) => {
+      const c = String(sku || "").trim();
+      if (c && c !== name && Array.from(map.values()).some((x) => String(x.sku || "").trim() === c)) return true;
+      const k = gssInfoKeyOf(gssPi, name, c);
+      return !!(k && piNameOfKey(k) !== name && hasName(piNameOfKey(k)));
+    };
+    // GS슈퍼: GS슈퍼 발주(상품코드)에 나온 상품 + 상품코드로 등록된 상품 (2026-12-24)
+    //  예전 이름으로 저장된 항목과 같은 상품코드면 그 항목 이름 줄로 (삭제·일시중지 상태가 그 줄에 보이게)
+    if (brand === "GSSUPER") {
+      [...gsSuperOrders]
+        .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1))
+        .forEach((o) =>
+          (o.lines || []).forEach((l) => {
+            const name = String(l.name || "").trim();
+            if (!name) return;
+            const k = gssInfoKeyOf(gssPi, name, l.sku);
+            const nm = k ? piNameOfKey(k) : name;
+            map.set(nm, { name: nm, sku: l.sku !== name ? l.sku : "", supplier: gssSupKey(o.supplier), basePack: Number(l.packQty) || 0, lastDate: o.createdAt });
+          })
+        );
+      Object.entries(gssPi).forEach(([k, e]) => {
+        if (!e || !e.sku) return;
+        const nm = piNameOfKey(k);
+        if (hasName(nm)) return;
+        map.set(nm, { name: nm, sku: e.sku, supplier: e.supplier || "-", basePack: Number(e.packQty) || 0, lastDate: "" });
+      });
+    }
     // GS 발주파일 상품 중 브랜드 설정에서 이 브랜드로 정한 상품
     if (brand !== "GS") {
       const gsRows = buildProductInfoRows(orders);
       const have = new Set(gsRows.map((r) => r.name));
       Object.keys(DEFAULT_PRODUCT_BRAND).forEach((n) => !have.has(n) && gsRows.push({ name: n, sku: "", supplier: "(발주 기록 없음)", basePack: 0, lastDate: "" }));
       gsRows.forEach((r) => {
+        if (brand === "GSSUPER" && gssSameAsListed(r.name, r.sku)) return;
         if (productBrandOf(r.name) === brand && !hasName(r.name)) map.set(r.name, { ...r, basePack: packQtyOverrideOf(r.name) || r.basePack, fromGs: true });
       });
     }
@@ -23639,6 +23801,7 @@ function ProductInfoCenter({ orders, items, emartOrders, sevenOrders = [], seven
       .forEach((i) => {
         const name = String(i.name || "").trim();
         if (!name || hasName(name)) return;
+        if (brand === "GSSUPER" && gssSameAsListed(name, i.sku)) return; // 상품코드가 같은 상품이 이미 다른 이름 줄로 있음 (예: 365g ↔ 예전 365G)
         if (brand !== "GS" && (gsNames.has(name) || gsSkus.has(String(i.sku || ""))) && productBrandOf(name) !== brand) return;
         map.set(name, { name, sku: i.sku, supplier: "-", basePack: Number(i.boxQty) > 1 ? Number(i.boxQty) : 0, lastDate: "" });
       });
