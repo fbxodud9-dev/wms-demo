@@ -18919,7 +18919,9 @@ function EmartOrderPage({ emartOrders, items, onUpload, onDeleteDate, onRegister
       const all = [];
       let otherChannel = 0; // 파일에 섞여 와서 뺀 GS 줄 수
       // 이번에 고른 파일들끼리 겹치는 줄 (발주일·주문번호·납품처·공급사·상품이 같으면 같은 줄)
-      const batchKey = (r) => `${r.date}|${r.center}|${r.vendorCode || r.vendor}|${r.code || r.name}`;
+      // GS슈퍼: 발주파일이 점포(납품처)마다 한 줄 + 진짜 발주번호 → 같은 센터·상품이 여러 줄인 게 정상 (2026-12-24 케이제이 1·2페이지 오탐)
+      //  발주번호+점포+상품이 같을 때만 같은 줄 (같은 파일 두 번 고름) → 한 번만, 발주번호가 다르면 다른 발주라 묻지 않고 다 넣음
+      const batchKey = (r) => (isGss ? `${r.date}|${r.orderNo}|${r.center}|${r.store}|${r.code || r.name}` : `${r.date}|${r.center}|${r.vendorCode || r.vendor}|${r.code || r.name}`);
       const batchSeen = new Map(); // 줄 -> { file, orderNo }
       const batchDupFiles = new Set();
       const batchAsk = []; // 주문번호가 다른데 같은 줄 (물어보고 결정)

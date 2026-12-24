@@ -36987,7 +36987,7 @@ function EmartOrderPage(_ref283) {
             all = [];
             otherChannel = 0;
             batchKey = function batchKey(r) {
-              return "".concat(r.date, "|").concat(r.center, "|").concat(r.vendorCode || r.vendor, "|").concat(r.code || r.name);
+              return isGss ? "".concat(r.date, "|").concat(r.orderNo, "|").concat(r.center, "|").concat(r.store, "|").concat(r.code || r.name) : "".concat(r.date, "|").concat(r.center, "|").concat(r.vendorCode || r.vendor, "|").concat(r.code || r.name);
             };
             batchSeen = new Map();
             batchDupFiles = new Set();
