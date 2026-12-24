@@ -4592,6 +4592,26 @@ function WMSApp() {
     migrateEmdeliShiftOnce(authToken).catch((e) => console.warn("이마트 델리 날짜 옮기기 실패:", e.message));
   }, [authToken]);
 
+  // 여러 발주 줄 수량을 한 번에 고치고 한 번만 다시 불러오기 (GS슈퍼 추가발주·감량, 2026-12-24)
+  const patchOrderLinesBulk = useCallback(
+    async (changes) => {
+      let ok = 0;
+      let failed = 0;
+      let error = "";
+      for (const c of changes) {
+        try {
+          await apiFetch(`/orders/${c.orderId}/lines/${encodeURIComponent(c.sku)}`, authToken, { method: "PATCH", body: { changedQty: c.qty } });
+          ok++;
+        } catch (e) {
+          failed++;
+          error = e.message;
+        }
+      }
+      await loadCoreData();
+      return { ok, failed, error };
+    },
+    [authToken, loadCoreData]
+  );
   const updateChangedQty = useCallback(
     async (orderId, sku, value) => {
       try {
@@ -5298,6 +5318,7 @@ function WMSApp() {
             emartOrders={vGsSuperOrders}
             authToken={authToken}
             onUpload={addOrdersBulk}
+            onPatchLines={patchOrderLinesBulk}
             onRegisterItems={registerItemsBulk}
             onDeleteDate={(d) => deleteOrdersByDate(d, "GSSUPER")}
           />
@@ -18860,7 +18881,7 @@ function EmartDeliPage({ authToken }) {
 }
 
 /* ---------- 주문정보 (E.MART): GS 주문정보와 같은 화면 ---------- */
-function EmartOrderPage({ emartOrders, items, onUpload, onDeleteDate, onRegisterItems, authToken, channelTag, title, sub, kind }) {
+function EmartOrderPage({ emartOrders, items, onUpload, onDeleteDate, onRegisterItems, onPatchLines, authToken, channelTag, title, sub, kind }) {
   // kind "SEVEN": 세븐일레븐 발주파일(점포상품별 주문정보). 화면·중복 막기·저장은 이마트와 같고, 읽는 법·날짜·상품코드만 다름
   // kind "SEVENFROZEN": 세븐 냉동 (같은 발주파일 형식, 센터가 "…냉동")
   // kind "BGF" / "BGFFROZEN": BGF(CU) ASN 발주파일 (공급사는 피킹지 원본 상품으로 찾음)
@@ -19162,6 +19183,53 @@ function EmartOrderPage({ emartOrders, items, onUpload, onDeleteDate, onRegister
           }
         }
       }
+      // GS슈퍼 추가발주·감량 잡기 (2026-12-24): GS는 추가발주를 따로 표시하지 않고(발주타입 ALL) 전체 발주파일을 다시 주면서
+      //  같은 발주번호의 수량을 바꾸기도 함 → 서버는 같은 발주번호를 통째로 건너뛰니까, 여기서 이미 올린 수량과 비교해서 바뀐 줄을 찾음
+      //  - 수량이 다르면: 업로드 뒤 물어보고 그 수량으로 고침 (피킹지 수정과 같은 방식, 원래 수량은 기록에 남음)
+      //  - 같은 발주번호에 새 상품이 붙었으면: "발주번호#상품코드"로 따로 넣음 (다음에 같은 파일을 올리면 그것과 비교)
+      const qtyChanges = [];
+      if (isGss) {
+        const exist = new Map(emartOrders.map((o) => [`${o.orderNo}|${o.createdAt}`, o]));
+        const inc = new Map();
+        all.forEach((r) => {
+          if (!r.orderNo || !exist.has(`${r.orderNo}|${r.date}`)) return;
+          const sku = r.code || r.name;
+          const k = `${r.orderNo}|${r.date}|${sku}`;
+          const x = inc.get(k) || { r, sku, qty: 0 };
+          x.qty += r.qty;
+          inc.set(k, x);
+        });
+        const extra = new Set();
+        inc.forEach(({ r, sku, qty }) => {
+          const o = exist.get(`${r.orderNo}|${r.date}`);
+          let l = (o.lines || []).find((x) => x.sku === sku);
+          let oo = o;
+          if (!l) {
+            oo = exist.get(`${r.orderNo}#${sku}|${r.date}`);
+            l = oo && (oo.lines || []).find((x) => x.sku === sku);
+            if (!l) return extra.add(`${r.orderNo}|${r.date}|${sku}`);
+          }
+          const cur = Number(l.changedQty ?? l.qty) || 0;
+          if (cur !== qty) qtyChanges.push({ orderId: oo.id, sku, name: l.name || r.name, store: oo.customer || r.store || "", center: r.center, from: cur, to: qty, date: r.date, orderNo: r.orderNo });
+        });
+        if (extra.size)
+          all.forEach((r) => {
+            const sku = r.code || r.name;
+            if (extra.has(`${r.orderNo}|${r.date}|${sku}`)) r.orderNo = `${r.orderNo}#${sku}`;
+          });
+      }
+      const applyQtyChanges = async () => {
+        if (!qtyChanges.length) return "";
+        const sumUp = qtyChanges.reduce((a, c) => a + (c.to - c.from), 0);
+        const lines = qtyChanges.slice(0, 12).map((c) => `· ${c.name} / ${c.store || c.center}: ${c.from} → ${c.to}`);
+        const ok = window.confirm(
+          `이미 올린 GS슈퍼 발주 중 수량이 바뀐 줄이 ${qtyChanges.length}개 있어요 (추가발주·감량으로 보여요, 합계 ${sumUp > 0 ? "+" : ""}${sumUp}개)\n\n${lines.join("\n")}${qtyChanges.length > 12 ? `\n… 외 ${qtyChanges.length - 12}줄` : ""}\n\n[확인] 새 파일 수량으로 고치기 (권장)\n[취소] 그대로 두기`
+        );
+        if (!ok) return ` · 수량이 바뀐 줄 ${qtyChanges.length}개는 그대로 뒀어요`;
+        if (!onPatchLines) return ` · 수량이 바뀐 줄 ${qtyChanges.length}개를 고치지 못했어요 (피킹지 수정에서 직접 고쳐주세요)`;
+        const r = await onPatchLines(qtyChanges.map((c) => ({ orderId: c.orderId, sku: c.sku, qty: c.to })));
+        return r && r.failed ? ` · 수량 고치기 ${r.ok}줄 완료, ${r.failed}줄 실패 (${r.error || "권한 확인"})` : ` · 추가발주·감량 ${qtyChanges.length}줄 수량을 새 파일대로 고쳤어요 (${sumUp > 0 ? "+" : ""}${sumUp}개)`;
+      };
       if (all.length === 0) {
         setMsg(`새로 추가할 줄이 없어요. 상품 줄 ${dupLines}개가 이미 올라와 있어서 모두 건너뛰었어요.`);
         await showReport([], dupLines, 0);
@@ -19199,9 +19267,11 @@ function EmartOrderPage({ emartOrders, items, onUpload, onDeleteDate, onRegister
       }
       setUploadMeta({ files: Array.from(list).map((f) => f.name), fileIds: await stashUploadFiles(list), page: channelTag || "EMART", notes: [dupLines ? `이미 있던 줄 ${dupLines}개 건너뜀` : "", batchDup ? `같은 파일 겹친 줄 ${batchDup}개 한 번만` : ""].filter(Boolean).join(" · ") || null });
       const res = await onUpload(list2);
+      const qtyNote = await applyQtyChanges();
       const dates = Array.from(new Set(list2.map((o) => o.createdAt))).sort();
       setMsg(
         `${dates.map(fmtDate).join(", ")} 발주 ${res.createdCount ?? 0}건 등록` +
+          qtyNote +
           (res.skippedCount ? ` · 이미 올라와 있던 ${res.skippedCount}건은 건너뜀` : "") +
           (dupLines ? ` · 이미 올라와 있던 상품 줄 ${dupLines}개는 건너뜀` : "") +
           (batchDup ? ` · 같은 내용 파일이 또 있어서 겹친 상품 줄 ${batchDup.toLocaleString()}개는 한 번만 넣음` : "") +
