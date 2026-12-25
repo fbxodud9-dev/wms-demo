@@ -12108,6 +12108,34 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
       const m0 = () => {};
       m0.pivot = pvName;
       await cloneEmartSheet(tpl, srcPv, pvName, m0);
+      // GS슈퍼: 복사해 온 피벗(예: 흥선)의 상품 머리글·숫자·아래쪽 메모 수식을 지우고 1행 공급사 이름을 이 공급사로 (2026-12-25)
+      if (opts.titleRow) {
+        const nv = tpl.sheets.find((x) => x.name === pvName);
+        if (nv) {
+          readSheetCells(nv, tpl.sst);
+          let tc = 0, tr = 0;
+          for (let c = 2; c <= 300 && !tc; c++) {
+            const h = nv.cells.get(numToCol(c) + "2");
+            if (h && typeof h.v === "string" && h.v.trim() === "총합계") tc = c;
+          }
+          for (let r = 3; r <= nv.maxRow && !tr; r++) {
+            const a = nv.cells.get("A" + r);
+            if (a && typeof a.v === "string" && a.v.trim() === "총합계") tr = r;
+          }
+          [...nv.cells.keys()].forEach((ref) => {
+            const pr = splitRef(ref);
+            const cell = nv.cells.get(ref);
+            if (!pr) return;
+            if (tr && pr.r > tr) return setCellXml(nv, ref, null);
+            if (tc && pr.c >= 2 && pr.c < tc && pr.r >= 2 && (!tr || pr.r <= tr) && !cell.f) setCellXml(nv, ref, null);
+          });
+          const b1 = nv.cells.get("B1");
+          if (b1 && !b1.f) setCellXml(nv, "B1", (opts.supKey || emartVendorKey)(item.vendor));
+          readSheetCells(nv, tpl.sst);
+          report.newVendorPivot = report.newVendorPivot || [];
+          report.newVendorPivot.push({ vendor: item.vendor, pivot: pvName, from: srcPv });
+        }
+      }
       vendorPivot[item.vendor] = pvName;
       if (!frozenMode) emartVendorKeysOf(item.vendor).forEach((k) => (vendorPivot[k] = pvName)); // 같은 공급사 다음 상품도 이 피벗으로
       pivot = pvName;
@@ -12117,7 +12145,23 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
       continue;
     }
     const sameP = tpl.products.filter((p) => p.pivot === pivot);
-    const k = sameP.length ? Math.max(...sameP.map((p) => p.k)) + 1 : 2;
+    let k = sameP.length ? Math.max(...sameP.map((p) => p.k)) + 1 : 2;
+    // GS슈퍼: 숨김 시트가 옛 열 번호(피벗에 없는 열)를 보고 있어도 새 상품은 피벗 "총합계" 바로 앞에 (2026-12-25 케이제이: 빈 열 5개가 끼던 문제)
+    if (opts.titleRow) {
+      const pvS = tpl.sheets.find((x) => x.name === pivot);
+      if (pvS) {
+        if (!pvS.cells) readSheetCells(pvS, tpl.sst);
+        let tc = 0;
+        for (let c = 2; c <= 300 && !tc; c++) {
+          const h = pvS.cells.get(numToCol(c) + "2");
+          if (h && typeof h.v === "string" && h.v.trim() === "총합계") tc = c;
+        }
+        if (tc) {
+          const real = sameP.filter((p) => p.isNew || p.k < tc).map((p) => p.k);
+          k = real.length ? Math.max(...real) + 1 : 2;
+        }
+      }
+    }
     const lastD = (x) => (/(\d)\s*$/.exec(String(x || "").replace(/\s*\n\s*/g, "")) || [])[1] || "";
     const srcProd = (item.formSheet && tpl.products.find((p) => p.sheet === item.formSheet)) || (item.likeProd && item.likeProd.pivot === pivot && item.likeProd) || (lastD(item.name) && sameP.find((p) => lastD(p.title) === lastD(item.name))) || sameP[0] || (item.formSrc && ((lastD(item.name) && tpl.products.find((p) => p.pivot === item.formSrc && lastD(p.title) === lastD(item.name))) || tpl.products.find((p) => p.pivot === item.formSrc))) || (opts.newVendorSrc && tpl.products.find((p) => p.pivot === opts.newVendorSrc)) || tpl.products[0]; // 1편/2편 상품은 같은 편 시트 모양으로
     const escRe = (x) => x.replace(/[.*+?^$()|[\]\\{}]/g, "\\$&");
@@ -12162,9 +12206,25 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
       // 상품명(머리글)과 입수
       const tmp = { doc: sheet.doc };
       // 다른 공급사 시트를 복사했으면 시트 위쪽 공급사 이름 글자도 이 공급사로
-      if ((pvRe || item.formSheet) && srcProd.sheetTitle) {
+      if ((pvRe || item.formSheet) && srcProd.sheetTitle && !opts.titleRow) {
         readSheetCells(tmp, tpl.sst);
         tmp.cells.forEach((c, ref) => !c.f && typeof c.v === "string" && c.v.trim() === srcProd.sheetTitle && setCellXml(tmp, ref, newTitleOf()));
+      }
+      // GS슈퍼(머리글 2행): 1행 공급사 글자만 이 공급사로 ("흥선(GS슈퍼)" → "케이제이컴퍼니(GS슈퍼)"). 2행 "입수"·"센터명"은 그대로 (2026-12-25)
+      if (pvRe && opts.titleRow) {
+        readSheetCells(tmp, tpl.sst);
+        const key = (opts.supKey || emartVendorKey)(item.vendor);
+        const words = gssWordsOfPivot(tpl, srcProd.pivot);
+        tmp.cells.forEach((c, ref) => {
+          const pr = splitRef(ref);
+          if (!pr || pr.r >= opts.titleRow || c.f || typeof c.v !== "string" || !c.v.trim()) return;
+          let t = c.v;
+          let hit = false;
+          words.forEach((w) => {
+            for (let L = w.length; L >= 2 && !hit; L--) if (t.includes(w.slice(0, L))) { t = t.replace(w.slice(0, L), key); hit = true; }
+          });
+          if (hit) setCellXml(tmp, ref, t);
+        });
       }
       // 상품명 머리글 줄: 보통 3행. GS슈퍼 원본은 2행 (opts.titleRow, 2026-12-23)
       setCellXml(tmp, numToCol(srcProd.col || 3) + String(opts.titleRow || 3), showName);
@@ -17219,6 +17279,41 @@ const GSS_VENDOR_PART = [
   [/엠즈베이커스/, "fresh"],
   [/청조푸드/, "super"],
 ];
+// 발주파일 공급사 → 원본 피킹지 공급사 피벗 (2026-12-25 케이제이)
+//  발주파일 "농업회사법인케이제이컴퍼니주식" ↔ 원본 피벗 "케이제이"·머리글 "케이제이_GS 슈퍼" 처럼 원본이 짧은 이름이라
+//  피벗 이름·피벗 B1 글자에서 공급사 낱말을 뽑아 발주 공급사 이름에 들어 있으면 같은 공급사 (가장 긴 낱말 우선)
+function gssWordsOfPivot(tpl, pn) {
+  const out = new Set();
+  const clean = (t) =>
+    String(t || "")
+      .replace(/\([^)]*\)/g, " ")
+      .replace(/피벗|사전예약|더프레시|gsthefresh|GS\s*슈퍼|GS슈퍼|슈퍼|GS|화요일발주|\d+/gi, " ")
+      .split(/[\s_\-]+/)
+      .map((x) => x.replace(/[^가-힣A-Za-z]/g, ""))
+      .filter((x) => x.length >= 2);
+  clean(pn).forEach((w) => out.add(w));
+  const pv = tpl.sheets.find((x) => x.name === pn);
+  if (pv) {
+    if (!pv.cells) readSheetCells(pv, tpl.sst);
+    const b1 = pv.cells.get("B1");
+    if (b1 && !b1.f && typeof b1.v === "string") clean(b1.v).forEach((w) => out.add(w));
+  }
+  return [...out];
+}
+function gssPivotForVendor(tpl, vendor) {
+  const key = gssSupKey(vendor).replace(/[^가-힣A-Za-z0-9]/g, "");
+  if (!key || key === "미지정") return null;
+  let best = null;
+  Array.from(new Set(tpl.products.map((p) => p.pivot))).forEach((pn) => {
+    gssWordsOfPivot(tpl, pn).forEach((w) => {
+      if (!key.includes(w) && !w.includes(key)) return;
+      // 같은 길이면 보이는 피벗·상품이 많은 피벗 우선
+      const vis = tpl.products.filter((p) => p.pivot === pn).length;
+      if (!best || w.length > best.w.length || (w.length === best.w.length && vis > best.vis)) best = { pn, w, vis };
+    });
+  });
+  return best ? best.pn : null;
+}
 function gssPartOfOrder(o) {
   const sup = String(o.supplier || "");
   if (/엠디에스/.test(sup)) return "mds";
@@ -17608,6 +17703,7 @@ async function downloadGssPickingFile(part, rows, date, customTpl, activeName, o
     regionOrder: GSS_STD_REGIONS[part],
     wideLookup: true,
     supKey: gssSupKey,
+    pivotForVendor: gssPivotForVendor, // 원본 공급사 피벗 찾기 (케이제이컴퍼니 → "케이제이" 피벗, 2026-12-25)
     cloneNewVendor: true,
     keepAll: true, // 원본 시트 전부 그대로 (숨김 시트 포함)
     pivotFillInPlace: true, // 피벗 칸에 숫자만
@@ -17796,6 +17892,9 @@ function gssAddItemRows(tpl, pn, k, item) {
     const codeC = rowCells.find((x) => x.col < qCol && !x.c.f && /^\d{8,14}$/.test(String(x.c.v == null ? "" : x.c.v).trim().replace(/\.0+$/, "")));
     const packC = rowCells.find((x) => !x.c.f && /입수/.test(headerOf(x.col))) || rowCells.filter((x) => x.col < qCol && !x.c.f && typeof x.c.v === "number" && x.c.v < 100000 && (!codeC || x.col !== codeC.col) && x.col > (nameC ? nameC.col : 0)).sort((a, b) => b.col - a.col)[0];
     const noC = rowCells.find((x) => x.col === 1 && !x.c.f && (typeof x.c.v === "number" || /^\d+$/.test(String(x.c.v || ""))));
+    // 품목이 피벗 머리글을 보는 수식인 원본 (케이제이 "='케이제이 피벗'!B2", 2026-12-25)
+    const hdrRe = new RegExp(`^('${esc.replace(/'/g, "''")}'|${esc})!\\$?[A-Z]{1,3}\\$?2$`);
+    const nameF = !nameC ? rowCells.find((x) => x.col < qCol && x.c.f && hdrRe.test(x.c.f.trim())) : null;
     gssCloneRowBelow(tpl, sh, last);
     const nr = last + 1;
     const L = (c) => numToCol(c) + nr;
@@ -17804,6 +17903,11 @@ function gssAddItemRows(tpl, pn, k, item) {
       return c ? c.el.getAttribute("s") : null;
     };
     if (nameC) setCellXml(sh, L(nameC.col), item.name, { s: styleOf(L(nameC.col)) });
+    if (nameF) {
+      const nc = sh.cells.get(L(nameF.col));
+      const fEl = nc && nc.el.getElementsByTagName("f")[0];
+      if (fEl) fEl.textContent = nameF.c.f.trim().replace(/!\$?[A-Z]{1,3}\$?2$/, `!${numToCol(k)}2`);
+    }
     if (codeC) setCellXml(sh, L(codeC.col), typeof codeC.c.v === "number" ? Number(item.code) : String(item.code), { s: styleOf(L(codeC.col)) });
     if (packC) setCellXml(sh, L(packC.col), item.pack > 0 ? item.pack : null, { s: styleOf(L(packC.col)) });
     if (noC) setCellXml(sh, L(1), (Number(noC.c.v) || 0) + 1, { s: styleOf(L(1)) });
@@ -17826,8 +17930,8 @@ function gssAddItemRows(tpl, pn, k, item) {
     }
     readSheetCells(sh, tpl.sst);
     // 아래쪽 따라가는 줄: 이름 칸이 "=E{last}"인 줄
-    if (nameC) {
-      const followRef = `${numToCol(nameC.col)}${last}`;
+    if (nameC || nameF) {
+      const followRef = `${numToCol((nameC || nameF).col)}${last}`;
       const fr = [...sh.cells].find(([, c]) => c.f && c.f.replace(/\$/g, "") === followRef);
       if (fr) {
         const r2 = splitRef(fr[0]).r;
@@ -17912,7 +18016,7 @@ async function buildGssFillWorkbook(templateBuffer, rows, date, opts = {}) {
     if (!hit) hit = cols.find((x) => !x.code && emartNorm(x.header) === emartNorm(r.name));
     if (!hit) return unknownRows.push(r);
     const key = hit.pivot + "|" + hit.k;
-    const w = want.get(key) || { pivot: hit.pivot, k: hit.k, header: hit.header, qty: {} };
+    const w = want.get(key) || { pivot: hit.pivot, k: hit.k, header: hit.header, qty: {}, code: hit.code || cd, box: Number(r.box) || 0 };
     w.qty[r.center] = (w.qty[r.center] || 0) + r.qty;
     want.set(key, w);
     const vk = gssSupKey(r.vendor);
@@ -18061,6 +18165,90 @@ async function buildGssFillWorkbook(templateBuffer, rows, date, opts = {}) {
     const sheets = gssAddItemRows(tpl, it.pivot, it.k, it);
     report.added.push({ name: it.name, code: it.code, pivot: it.pivot, label: (supOptions.find((o) => o.pivot === it.pivot) || {}).label || it.pivot, sheets: sheets.length, qty: Object.values(it.qty).reduce((a, b) => a + b, 0), checkSup: it.checkSup, vendor: "", pack: it.pack });
   });
+  // 피벗에만 있고 명세서(센터 시트)에 상품 줄이 없는 상품 (2026-12-25 케이제이: 원본 피벗엔 통삼겹김치찜 열이 있는데
+  //  센터 명세서엔 동지팥죽 한 줄만 있어서, 직원이 매번 손으로 고쳐 쓰던 것)
+  //  - 그 공급사 명세서에 오늘 발주 없는 상품 줄이 있으면 그 줄을 이 상품으로 바꿔 씀 (품목·상품코드·입수·수량 열)
+  //  - 빈 줄이 없으면 새 상품처럼 줄을 추가
+  if (opts.fixOrphans !== false) {
+    tpl.sheets.forEach((x) => readSheetCells(x, tpl.sst));
+    const lookOf = (f) => {
+      const m = f && /VLOOKUP\([^,]+,\s*('(?:[^']|'')+'|[^!,()]+)!\$?[A-Z]+\$?\d*:\$?[A-Z]+\$?\d*\s*,\s*(\d+)\s*,/.exec(f);
+      return m ? { pn: gssUnq(m[1]), k: Number(m[2]) } : null;
+    };
+    const refK = new Map(); // 피벗 -> Set(센터 시트가 보는 열 번호)
+    tpl.sheets.forEach((sh) => {
+      if (pivNames.includes(sh.name)) return;
+      sh.cells.forEach((c) => {
+        const l = lookOf(c.f);
+        if (l) (refK.get(l.pn) || refK.set(l.pn, new Set()).get(l.pn)).add(l.k);
+      });
+    });
+    const qtyOfK = (pn, k) => {
+      const w = want.get(pn + "|" + k);
+      return w ? Object.values(w.qty).reduce((a, b) => a + (Number(b) || 0), 0) : 0;
+    };
+    report.orphanFixed = [];
+    [...want.values()]
+      .filter((w) => refK.has(w.pivot) && !refK.get(w.pivot).has(w.k) && qtyOfK(w.pivot, w.k) > 0 && !newByCode.has(String(w.code || "")))
+      .sort((a, b) => a.k - b.k)
+      .forEach((w) => {
+        const pack = (opts.packOf && opts.packOf({ name: w.header, code: w.code })) || (w.box > 1 ? w.box : 0);
+        const used = refK.get(w.pivot);
+        const slot = [...used].filter((k) => qtyOfK(w.pivot, k) === 0).sort((a, b) => a - b)[0];
+        if (slot != null) {
+          used.delete(slot);
+          used.add(w.k);
+          const pvCol = numToCol(w.k);
+          const esc = w.pivot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const hdrRe = new RegExp(`^('${esc.replace(/'/g, "''")}'|${esc})!\\$?[A-Z]{1,3}\\$?2$`);
+          let n = 0;
+          tpl.sheets.forEach((sh) => {
+            if (pivNames.includes(sh.name)) return;
+            const rowsHit = [];
+            sh.cells.forEach((c, ref) => {
+              const l = lookOf(c.f);
+              if (!l || l.pn !== w.pivot || l.k !== slot) return;
+              const fEl = c.el.getElementsByTagName("f")[0];
+              fEl.textContent = fEl.textContent.replace(/(VLOOKUP\([^,]+,[^,]+,)\s*\d+\s*(,)/, `$1${w.k}$2`);
+              rowsHit.push(splitRef(ref));
+            });
+            rowsHit.forEach(({ r, c: qc }) => {
+              const styleOf = (ref) => (sh.cells.get(ref) ? sh.cells.get(ref).el.getAttribute("s") : null);
+              for (let col = 2; col < qc; col++) {
+                const ref = numToCol(col) + r;
+                const cell = sh.cells.get(ref);
+                if (!cell) continue;
+                if (cell.f && hdrRe.test(cell.f.trim())) {
+                  // 품목 = 피벗 머리글을 보는 수식 (케이제이 원본 "='케이제이 피벗'!B2") → 이 상품 열 머리글
+                  const fEl = cell.el.getElementsByTagName("f")[0];
+                  fEl.textContent = cell.f.trim().replace(/!\$?[A-Z]{1,3}\$?2$/, `!${pvCol}2`);
+                } else if (!cell.f && typeof cell.v === "string" && cell.v.trim() && !/^\d{8,14}$/.test(cell.v.trim()) && emartNorm(cell.v) !== emartNorm(w.header) && cols.some((x) => x.pivot === w.pivot && x.k === slot && emartNorm(x.header) === emartNorm(cell.v))) {
+                  setCellXml(sh, ref, w.header, { s: styleOf(ref) });
+                } else if (!cell.f && /^\d{8,14}$/.test(String(cell.v == null ? "" : cell.v).trim().replace(/\.0+$/, ""))) {
+                  if (w.code) setCellXml(sh, ref, typeof cell.v === "number" ? Number(w.code) : String(w.code), { s: styleOf(ref) });
+                } else if (!cell.f && typeof cell.v === "number" && cell.v < 100000) {
+                  // 입수 (머리글 "입수")
+                  let isPack = false;
+                  for (let rr = r - 1; rr >= Math.max(1, r - 25) && !isPack; rr--) {
+                    const h = sh.cells.get(numToCol(col) + rr);
+                    if (h && typeof h.v === "string" && h.v.trim()) { isPack = /입수/.test(h.v); break; }
+                  }
+                  if (isPack) setCellXml(sh, ref, pack > 0 ? pack : null, { s: styleOf(ref) });
+                }
+              }
+            });
+            if (rowsHit.length) n++;
+            readSheetCells(sh, tpl.sst);
+          });
+          const from = (cols.find((x) => x.pivot === w.pivot && x.k === slot) || {}).header || "";
+          report.orphanFixed.push({ name: w.header, code: w.code, pivot: w.pivot, how: "replace", from, sheets: n, pack });
+        } else {
+          const sheets = gssAddItemRows(tpl, w.pivot, w.k, { name: w.header, code: w.code, pack });
+          used.add(w.k);
+          report.orphanFixed.push({ name: w.header, code: w.code, pivot: w.pivot, how: "add", sheets: sheets.length, pack });
+        }
+      });
+  }
   // 상품 정보 관리 입수 → 원본 입수 칸 (기존 상품 줄 포함)
   if (opts.packOf) gssApplyPackOverride(tpl, opts.packOf, report);
   // 수식 결과값 다시 계산
@@ -21298,7 +21486,8 @@ function pvSourceChecks(dayOrders, supKeyOf, include, res) {
       x.n++;
       x.qty += q;
       inOrder.set(code, x);
-      const ck = `${o.storeCode || o.customer}|${supKeyOf(o)}|${code}`;
+      // GS슈퍼: 센터(storeCode) 안에 점포(customer)가 여러 개고 점포마다 발주번호가 따로라, 점포까지 같아야 중복 의심 (2026-12-25: 다른 점포 발주가 "중복 의심" 수십 건으로 뜨던 문제)
+      const ck = /GSSUPER/i.test(String(o.channel || "")) ? `${o.storeCode}|${o.customer}|${supKeyOf(o)}|${code}` : `${o.storeCode || o.customer}|${supKeyOf(o)}|${code}`;
       const c = cross.get(ck) || { name: nm, code, center: o.customer || o.storeCode, sup: supKeyOf(o), orders: new Map() };
       c.orders.set(o.orderNo, (c.orders.get(o.orderNo) || 0) + q);
       cross.set(ck, c);

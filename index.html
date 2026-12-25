@@ -23404,7 +23404,7 @@ function _buildEmartPickingWorkbook() {
             return s.name.toLowerCase();
           }));
           _loop20 = _regeneratorRuntime().mark(function _loop20() {
-            var item, frozenMode, pvName, m0, pivot, srcPv, _pvName, _m2, sameP, k, lastD, srcProd, escRe, pvRe, showName, wantName, newName, newTitleOf, mutate, boxQ0, np, plain, sim;
+            var item, frozenMode, pvName, m0, pivot, srcPv, _pvName, _m2, nv, tc, tr, c, h, r, a, b1, sameP, k, pvS, _tc, _c16, _h, real, lastD, srcProd, escRe, pvRe, showName, wantName, newName, newTitleOf, mutate, boxQ0, np, plain, sim;
             return _regeneratorRuntime().wrap(function _loop20$(_context169) {
               while (1) switch (_context169.prev = _context169.next) {
                 case 0:
@@ -23427,7 +23427,7 @@ function _buildEmartPickingWorkbook() {
                     return vendorPivot[k];
                   }).find(Boolean) || (opts.pivotForVendor ? opts.pivotForVendor(tpl, item.vendor, item.name) : emartPivotByVendorName(tpl, item.vendor)));
                   if (!(!pivot && (opts.cloneUnknownVendor || opts.cloneNewVendor) && tpl.products.length)) {
-                    _context169.next = 22;
+                    _context169.next = 23;
                     break;
                   }
                   srcPv = (opts.newVendorSrc && tpl.products.find(function (p) {
@@ -23440,25 +23440,79 @@ function _buildEmartPickingWorkbook() {
                   _context169.next = 19;
                   return cloneEmartSheet(tpl, srcPv, _pvName, _m2);
                 case 19:
+                  if (opts.titleRow) {
+                    nv = tpl.sheets.find(function (x) {
+                      return x.name === _pvName;
+                    });
+                    if (nv) {
+                      readSheetCells(nv, tpl.sst);
+                      tc = 0, tr = 0;
+                      for (c = 2; c <= 300 && !tc; c++) {
+                        h = nv.cells.get(numToCol(c) + "2");
+                        if (h && typeof h.v === "string" && h.v.trim() === "총합계") tc = c;
+                      }
+                      for (r = 3; r <= nv.maxRow && !tr; r++) {
+                        a = nv.cells.get("A" + r);
+                        if (a && typeof a.v === "string" && a.v.trim() === "총합계") tr = r;
+                      }
+                      _toConsumableArray(nv.cells.keys()).forEach(function (ref) {
+                        var pr = splitRef(ref);
+                        var cell = nv.cells.get(ref);
+                        if (!pr) return;
+                        if (tr && pr.r > tr) return setCellXml(nv, ref, null);
+                        if (tc && pr.c >= 2 && pr.c < tc && pr.r >= 2 && (!tr || pr.r <= tr) && !cell.f) setCellXml(nv, ref, null);
+                      });
+                      b1 = nv.cells.get("B1");
+                      if (b1 && !b1.f) setCellXml(nv, "B1", (opts.supKey || emartVendorKey)(item.vendor));
+                      readSheetCells(nv, tpl.sst);
+                      report.newVendorPivot = report.newVendorPivot || [];
+                      report.newVendorPivot.push({
+                        vendor: item.vendor,
+                        pivot: _pvName,
+                        from: srcPv
+                      });
+                    }
+                  }
                   vendorPivot[item.vendor] = _pvName;
                   if (!frozenMode) emartVendorKeysOf(item.vendor).forEach(function (k) {
                     return vendorPivot[k] = _pvName;
                   });
                   pivot = _pvName;
-                case 22:
+                case 23:
                   if (pivot) {
-                    _context169.next = 25;
+                    _context169.next = 26;
                     break;
                   }
                   report.unknown.push(item);
                   return _context169.abrupt("return", 1);
-                case 25:
+                case 26:
                   sameP = tpl.products.filter(function (p) {
                     return p.pivot === pivot;
                   });
                   k = sameP.length ? Math.max.apply(Math, _toConsumableArray(sameP.map(function (p) {
                     return p.k;
                   }))) + 1 : 2;
+                  if (opts.titleRow) {
+                    pvS = tpl.sheets.find(function (x) {
+                      return x.name === pivot;
+                    });
+                    if (pvS) {
+                      if (!pvS.cells) readSheetCells(pvS, tpl.sst);
+                      _tc = 0;
+                      for (_c16 = 2; _c16 <= 300 && !_tc; _c16++) {
+                        _h = pvS.cells.get(numToCol(_c16) + "2");
+                        if (_h && typeof _h.v === "string" && _h.v.trim() === "총합계") _tc = _c16;
+                      }
+                      if (_tc) {
+                        real = sameP.filter(function (p) {
+                          return p.isNew || p.k < _tc;
+                        }).map(function (p) {
+                          return p.k;
+                        });
+                        k = real.length ? Math.max.apply(Math, _toConsumableArray(real)) + 1 : 2;
+                      }
+                    }
+                  }
                   lastD = function lastD(x) {
                     return (/(\d)\s*$/.exec(String(x || "").replace(/\s*\n\s*/g, "")) || [])[1] || "";
                   };
@@ -23511,10 +23565,28 @@ function _buildEmartPickingWorkbook() {
                     var tmp = {
                       doc: sheet.doc
                     };
-                    if ((pvRe || item.formSheet) && srcProd.sheetTitle) {
+                    if ((pvRe || item.formSheet) && srcProd.sheetTitle && !opts.titleRow) {
                       readSheetCells(tmp, tpl.sst);
                       tmp.cells.forEach(function (c, ref) {
                         return !c.f && typeof c.v === "string" && c.v.trim() === srcProd.sheetTitle && setCellXml(tmp, ref, newTitleOf());
+                      });
+                    }
+                    if (pvRe && opts.titleRow) {
+                      readSheetCells(tmp, tpl.sst);
+                      var key = (opts.supKey || emartVendorKey)(item.vendor);
+                      var words = gssWordsOfPivot(tpl, srcProd.pivot);
+                      tmp.cells.forEach(function (c, ref) {
+                        var pr = splitRef(ref);
+                        if (!pr || pr.r >= opts.titleRow || c.f || typeof c.v !== "string" || !c.v.trim()) return;
+                        var t = c.v;
+                        var hit = false;
+                        words.forEach(function (w) {
+                          for (var L = w.length; L >= 2 && !hit; L--) if (t.includes(w.slice(0, L))) {
+                            t = t.replace(w.slice(0, L), key);
+                            hit = true;
+                          }
+                        });
+                        if (hit) setCellXml(tmp, ref, t);
                       });
                     }
                     setCellXml(tmp, numToCol(srcProd.col || 3) + String(opts.titleRow || 3), showName);
@@ -23541,8 +23613,8 @@ function _buildEmartPickingWorkbook() {
                         var b4 = !opts.titleRow && ref === "B4";
                         if (!pr || pr.c !== pc0 || c.f || pr.r < (opts.titleRow ? opts.titleRow + 1 : 4)) return;
                         if (b4 || srcProd.pack && Number(c.v) === Number(srcProd.pack)) {
-                          var a = tmp.cells.get("A" + pr.r);
-                          if (b4 || a && typeof a.v === "string" && (tpl.regionRe.test(a.v) || /합계/.test(a.v))) setCellXml(tmp, ref, null);
+                          var _a4 = tmp.cells.get("A" + pr.r);
+                          if (b4 || _a4 && typeof _a4.v === "string" && (tpl.regionRe.test(_a4.v) || /합계/.test(_a4.v))) setCellXml(tmp, ref, null);
                         }
                       });
                       report.noPack = report.noPack || [];
@@ -23556,9 +23628,9 @@ function _buildEmartPickingWorkbook() {
                     }
                   };
                   mutate.pivot = pivot;
-                  _context169.next = 39;
+                  _context169.next = 41;
                   return cloneEmartSheet(tpl, srcProd.sheet, newName, mutate);
-                case 39:
+                case 41:
                   boxQ0 = packOvOf(item) || (item.formSrc || item.formSheet) && !(item.box > 1) && item.formOwnPack || item.box;
                   np = {
                     sheet: newName,
@@ -23613,7 +23685,7 @@ function _buildEmartPickingWorkbook() {
                     fromSheet: srcProd.title || srcProd.sheet,
                     fromPack: srcProd.pack || 0
                   });
-                case 46:
+                case 48:
                 case "end":
                   return _context169.stop();
               }
@@ -24398,12 +24470,12 @@ function _buildEmartPickingWorkbook() {
             var okRows = [];
             var blankRows = [];
             for (var _r12 = 1; _r12 <= ws.maxRow; _r12++) {
-              var _a4 = ws.cells.get("A" + _r12);
-              if (!isRegion(_a4)) continue;
+              var _a5 = ws.cells.get("A" + _r12);
+              if (!isRegion(_a5)) continue;
               var _q2 = ws.cells.get(qc + _r12);
-              if (_q2 && _q2.f && /VLOOKUP/i.test(_q2.f)) okRows.push(_r12);else if ((!_q2 || !_q2.f) && pristine.has(_a4.v.trim())) blankRows.push({
+              if (_q2 && _q2.f && /VLOOKUP/i.test(_q2.f)) okRows.push(_r12);else if ((!_q2 || !_q2.f) && pristine.has(_a5.v.trim())) blankRows.push({
                 r: _r12,
-                label: _a4.v.trim()
+                label: _a5.v.trim()
               });
             }
             if (!okRows.length || !blankRows.length) return;
@@ -29570,10 +29642,10 @@ function _buildEmartInvoiceWorkbook() {
                     });
                     var qf = qtyF.get(t);
                     if (qf) {
-                      var _c16 = ws.cells.get(lay.qty + t);
-                      var fEl = _c16 && _c16.el.getElementsByTagName("f")[0];
-                      if (fEl) _c16.el.removeChild(fEl);
-                      emInvSetFormula(ws, lay.qty + t, qf.replace(/(VLOOKUP\([^,]+,[^,]+,)\d+(,)/, "$1".concat(row.k, "$2")), _c16 ? _c16.el.getAttribute("s") : null);
+                      var _c17 = ws.cells.get(lay.qty + t);
+                      var fEl = _c17 && _c17.el.getElementsByTagName("f")[0];
+                      if (fEl) _c17.el.removeChild(fEl);
+                      emInvSetFormula(ws, lay.qty + t, qf.replace(/(VLOOKUP\([^,]+,[^,]+,)\d+(,)/, "$1".concat(row.k, "$2")), _c17 ? _c17.el.getAttribute("s") : null);
                     }
                     row.r = t;
                     if (o.AA) row.aa = o.AA;
@@ -29618,8 +29690,8 @@ function _buildEmartInvoiceWorkbook() {
                 var c = ws.cells.get(ref);
                 if (typeof ov === "string" && /\./.test(ov)) {
                   if (c) {
-                    var _fEl = c.el.getElementsByTagName("f")[0];
-                    if (_fEl) c.el.removeChild(_fEl);
+                    var _fEl2 = c.el.getElementsByTagName("f")[0];
+                    if (_fEl2) c.el.removeChild(_fEl2);
                   }
                   setCellXml(ws, ref, ov);
                   return;
@@ -29687,8 +29759,8 @@ function _buildEmartInvoiceWorkbook() {
               });
               if (info.agent) {
                 for (var _r13 = 18; _r13 <= 40; _r13++) {
-                  var _c17 = ws.cells.get("B" + _r13);
-                  if (_c17 && !_c17.f && typeof _c17.v === "string" && /3자물류|담당자/.test(_c17.v)) {
+                  var _c18 = ws.cells.get("B" + _r13);
+                  if (_c18 && !_c18.f && typeof _c18.v === "string" && /3자물류|담당자/.test(_c18.v)) {
                     setCellXml(ws, "B" + _r13, info.agent);
                     break;
                   }
@@ -33102,6 +33174,51 @@ function gssSupKey(v) {
   return String(v || "").replace(/^\d+\s*/, "").replace(/\(주\)|㈜|주식회사|유한회사|농업회사법인/g, "").replace(/\s+/g, "").trim() || "미지정";
 }
 var GSS_VENDOR_PART = [[/영진베이커리/, "fresh"], [/엠즈베이커스/, "fresh"], [/청조푸드/, "super"]];
+function gssWordsOfPivot(tpl, pn) {
+  var out = new Set();
+  var clean = function clean(t) {
+    return String(t || "").replace(/\([^)]*\)/g, " ").replace(/피벗|사전예약|더프레시|gsthefresh|GS\s*슈퍼|GS슈퍼|슈퍼|GS|화요일발주|\d+/gi, " ").split(/[\s_\-]+/).map(function (x) {
+      return x.replace(/[^가-힣A-Za-z]/g, "");
+    }).filter(function (x) {
+      return x.length >= 2;
+    });
+  };
+  clean(pn).forEach(function (w) {
+    return out.add(w);
+  });
+  var pv = tpl.sheets.find(function (x) {
+    return x.name === pn;
+  });
+  if (pv) {
+    if (!pv.cells) readSheetCells(pv, tpl.sst);
+    var b1 = pv.cells.get("B1");
+    if (b1 && !b1.f && typeof b1.v === "string") clean(b1.v).forEach(function (w) {
+      return out.add(w);
+    });
+  }
+  return _toConsumableArray(out);
+}
+function gssPivotForVendor(tpl, vendor) {
+  var key = gssSupKey(vendor).replace(/[^가-힣A-Za-z0-9]/g, "");
+  if (!key || key === "미지정") return null;
+  var best = null;
+  Array.from(new Set(tpl.products.map(function (p) {
+    return p.pivot;
+  }))).forEach(function (pn) {
+    gssWordsOfPivot(tpl, pn).forEach(function (w) {
+      if (!key.includes(w) && !w.includes(key)) return;
+      var vis = tpl.products.filter(function (p) {
+        return p.pivot === pn;
+      }).length;
+      if (!best || w.length > best.w.length || w.length === best.w.length && vis > best.vis) best = {
+        pn: pn,
+        w: w,
+        vis: vis
+      };
+    });
+  });
+  return best ? best.pn : null;
+}
 function gssPartOfOrder(o) {
   var sup = String(o.supplier || "");
   if (/엠디에스/.test(sup)) return "mds";
@@ -34099,6 +34216,7 @@ function _downloadGssPickingFile() {
             regionOrder: GSS_STD_REGIONS[part],
             wideLookup: true,
             supKey: gssSupKey,
+            pivotForVendor: gssPivotForVendor,
             cloneNewVendor: true,
             keepAll: true,
             pivotFillInPlace: true,
@@ -34391,6 +34509,10 @@ function gssAddItemRows(tpl, pn, k, item) {
     var noC = rowCells.find(function (x) {
       return x.col === 1 && !x.c.f && (typeof x.c.v === "number" || /^\d+$/.test(String(x.c.v || "")));
     });
+    var hdrRe = new RegExp("^('".concat(esc.replace(/'/g, "''"), "'|").concat(esc, ")!\\$?[A-Z]{1,3}\\$?2$"));
+    var nameF = !nameC ? rowCells.find(function (x) {
+      return x.col < qCol && x.c.f && hdrRe.test(x.c.f.trim());
+    }) : null;
     gssCloneRowBelow(tpl, sh, last);
     var nr = last + 1;
     var L = function L(c) {
@@ -34403,6 +34525,11 @@ function gssAddItemRows(tpl, pn, k, item) {
     if (nameC) setCellXml(sh, L(nameC.col), item.name, {
       s: styleOf(L(nameC.col))
     });
+    if (nameF) {
+      var nc = sh.cells.get(L(nameF.col));
+      var fEl = nc && nc.el.getElementsByTagName("f")[0];
+      if (fEl) fEl.textContent = nameF.c.f.trim().replace(/!\$?[A-Z]{1,3}\$?2$/, "!".concat(numToCol(k), "2"));
+    }
     if (codeC) setCellXml(sh, L(codeC.col), typeof codeC.c.v === "number" ? Number(item.code) : String(item.code), {
       s: styleOf(L(codeC.col))
     });
@@ -34414,8 +34541,8 @@ function gssAddItemRows(tpl, pn, k, item) {
     });
     var qc = sh.cells.get(L(qCol));
     if (qc && qc.f) {
-      var fEl = qc.el.getElementsByTagName("f")[0];
-      fEl.textContent = fEl.textContent.replace(/(VLOOKUP\([^,]+,[^,]+,)\s*\d+\s*(,)/, "$1".concat(k, "$2"));
+      var _fEl = qc.el.getElementsByTagName("f")[0];
+      _fEl.textContent = _fEl.textContent.replace(/(VLOOKUP\([^,]+,[^,]+,)\s*\d+\s*(,)/, "$1".concat(k, "$2"));
     }
     readSheetCells(sh, tpl.sst);
     var _loop13 = function _loop13(r) {
@@ -34434,8 +34561,8 @@ function gssAddItemRows(tpl, pn, k, item) {
       _loop13(r);
     }
     readSheetCells(sh, tpl.sst);
-    if (nameC) {
-      var followRef = "".concat(numToCol(nameC.col)).concat(last);
+    if (nameC || nameF) {
+      var followRef = "".concat(numToCol((nameC || nameF).col)).concat(last);
       var fr = _toConsumableArray(sh.cells).find(function (_ref251) {
         var _ref252 = _slicedToArray(_ref251, 2),
           c = _ref252[1];
@@ -34484,6 +34611,9 @@ function _buildGssFillWorkbook() {
       labelOf,
       order,
       dates,
+      lookOf,
+      refK,
+      qtyOfK,
       byName,
       _date$split$map9,
       _date$split$map10,
@@ -34594,14 +34724,14 @@ function _buildGssFillWorkbook() {
             var pv = tpl.sheets.find(function (s) {
               return s.name === pn;
             });
-            for (var _c18 = 2; _c18 <= 300; _c18++) {
-              var h = pv.cells.get(numToCol(_c18) + "2");
+            for (var _c19 = 2; _c19 <= 300; _c19++) {
+              var h = pv.cells.get(numToCol(_c19) + "2");
               var t = h && typeof h.v === "string" ? h.v.trim() : "";
               if (!t) continue;
               if (t === "총합계") break;
               cols.push({
                 pivot: pn,
-                k: _c18,
+                k: _c19,
                 header: t,
                 code: seed[emartNorm(t)] || ""
               });
@@ -34624,7 +34754,9 @@ function _buildGssFillWorkbook() {
               pivot: hit.pivot,
               k: hit.k,
               header: hit.header,
-              qty: {}
+              qty: {},
+              code: hit.code || cd,
+              box: Number(r.box) || 0
             };
             w.qty[r.center] = (w.qty[r.center] || 0) + r.qty;
             want.set(key, w);
@@ -34637,9 +34769,9 @@ function _buildGssFillWorkbook() {
             var pv = tpl.sheets.find(function (x) {
               return x.name === pn;
             });
-            for (var _c19 = 2; _c19 <= 300; _c19++) {
-              var h = pv.cells.get(numToCol(_c19) + "2");
-              if (h && typeof h.v === "string" && h.v.trim() === "총합계") return _c19;
+            for (var _c20 = 2; _c20 <= 300; _c20++) {
+              var h = pv.cells.get(numToCol(_c20) + "2");
+              if (h && typeof h.v === "string" && h.v.trim() === "총합계") return _c20;
             }
             return Math.max.apply(Math, [2].concat(_toConsumableArray(cols.filter(function (x) {
               return x.pivot === pn;
@@ -34664,8 +34796,8 @@ function _buildGssFillWorkbook() {
             try {
               for (_iterator45.s(); !(_step45 = _iterator45.n()).done;) {
                 var _step45$value = _slicedToArray(_step45.value, 2),
-                  _c20 = _step45$value[1];
-                var m = _c20.f && /VLOOKUP\([^,]+,\s*('(?:[^']|'')+'|[^!,()]+)!/.exec(_c20.f);
+                  _c21 = _step45$value[1];
+                var m = _c21.f && /VLOOKUP\([^,]+,\s*('(?:[^']|'')+'|[^!,()]+)!/.exec(_c21.f);
                 if (m) {
                   var pn = gssUnq(m[1]);
                   pivUsed.add(pn);
@@ -34932,6 +35064,138 @@ function _buildGssFillWorkbook() {
               pack: it.pack
             });
           });
+          if (opts.fixOrphans !== false) {
+            tpl.sheets.forEach(function (x) {
+              return readSheetCells(x, tpl.sst);
+            });
+            lookOf = function lookOf(f) {
+              var m = f && /VLOOKUP\([^,]+,\s*('(?:[^']|'')+'|[^!,()]+)!\$?[A-Z]+\$?\d*:\$?[A-Z]+\$?\d*\s*,\s*(\d+)\s*,/.exec(f);
+              return m ? {
+                pn: gssUnq(m[1]),
+                k: Number(m[2])
+              } : null;
+            };
+            refK = new Map();
+            tpl.sheets.forEach(function (sh) {
+              if (pivNames.includes(sh.name)) return;
+              sh.cells.forEach(function (c) {
+                var l = lookOf(c.f);
+                if (l) (refK.get(l.pn) || refK.set(l.pn, new Set()).get(l.pn)).add(l.k);
+              });
+            });
+            qtyOfK = function qtyOfK(pn, k) {
+              var w = want.get(pn + "|" + k);
+              return w ? Object.values(w.qty).reduce(function (a, b) {
+                return a + (Number(b) || 0);
+              }, 0) : 0;
+            };
+            report.orphanFixed = [];
+            _toConsumableArray(want.values()).filter(function (w) {
+              return refK.has(w.pivot) && !refK.get(w.pivot).has(w.k) && qtyOfK(w.pivot, w.k) > 0 && !newByCode.has(String(w.code || ""));
+            }).sort(function (a, b) {
+              return a.k - b.k;
+            }).forEach(function (w) {
+              var pack = opts.packOf && opts.packOf({
+                name: w.header,
+                code: w.code
+              }) || (w.box > 1 ? w.box : 0);
+              var used = refK.get(w.pivot);
+              var slot = _toConsumableArray(used).filter(function (k) {
+                return qtyOfK(w.pivot, k) === 0;
+              }).sort(function (a, b) {
+                return a - b;
+              })[0];
+              if (slot != null) {
+                used["delete"](slot);
+                used.add(w.k);
+                var pvCol = numToCol(w.k);
+                var esc = w.pivot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                var hdrRe = new RegExp("^('".concat(esc.replace(/'/g, "''"), "'|").concat(esc, ")!\\$?[A-Z]{1,3}\\$?2$"));
+                var n = 0;
+                tpl.sheets.forEach(function (sh) {
+                  if (pivNames.includes(sh.name)) return;
+                  var rowsHit = [];
+                  sh.cells.forEach(function (c, ref) {
+                    var l = lookOf(c.f);
+                    if (!l || l.pn !== w.pivot || l.k !== slot) return;
+                    var fEl = c.el.getElementsByTagName("f")[0];
+                    fEl.textContent = fEl.textContent.replace(/(VLOOKUP\([^,]+,[^,]+,)\s*\d+\s*(,)/, "$1".concat(w.k, "$2"));
+                    rowsHit.push(splitRef(ref));
+                  });
+                  rowsHit.forEach(function (_ref569) {
+                    var r = _ref569.r,
+                      qc = _ref569.c;
+                    var styleOf = function styleOf(ref) {
+                      return sh.cells.get(ref) ? sh.cells.get(ref).el.getAttribute("s") : null;
+                    };
+                    var _loop34 = function _loop34() {
+                      var ref = numToCol(_col4) + r;
+                      var cell = sh.cells.get(ref);
+                      if (!cell) return 1;
+                      if (cell.f && hdrRe.test(cell.f.trim())) {
+                        var fEl = cell.el.getElementsByTagName("f")[0];
+                        fEl.textContent = cell.f.trim().replace(/!\$?[A-Z]{1,3}\$?2$/, "!".concat(pvCol, "2"));
+                      } else if (!cell.f && typeof cell.v === "string" && cell.v.trim() && !/^\d{8,14}$/.test(cell.v.trim()) && emartNorm(cell.v) !== emartNorm(w.header) && cols.some(function (x) {
+                        return x.pivot === w.pivot && x.k === slot && emartNorm(x.header) === emartNorm(cell.v);
+                      })) {
+                        setCellXml(sh, ref, w.header, {
+                          s: styleOf(ref)
+                        });
+                      } else if (!cell.f && /^\d{8,14}$/.test(String(cell.v == null ? "" : cell.v).trim().replace(/\.0+$/, ""))) {
+                        if (w.code) setCellXml(sh, ref, typeof cell.v === "number" ? Number(w.code) : String(w.code), {
+                          s: styleOf(ref)
+                        });
+                      } else if (!cell.f && typeof cell.v === "number" && cell.v < 100000) {
+                        var isPack = false;
+                        for (var rr = r - 1; rr >= Math.max(1, r - 25) && !isPack; rr--) {
+                          var h = sh.cells.get(numToCol(_col4) + rr);
+                          if (h && typeof h.v === "string" && h.v.trim()) {
+                            isPack = /입수/.test(h.v);
+                            break;
+                          }
+                        }
+                        if (isPack) setCellXml(sh, ref, pack > 0 ? pack : null, {
+                          s: styleOf(ref)
+                        });
+                      }
+                    };
+                    for (var _col4 = 2; _col4 < qc; _col4++) {
+                      if (_loop34()) continue;
+                    }
+                  });
+                  if (rowsHit.length) n++;
+                  readSheetCells(sh, tpl.sst);
+                });
+                var _from = (cols.find(function (x) {
+                  return x.pivot === w.pivot && x.k === slot;
+                }) || {}).header || "";
+                report.orphanFixed.push({
+                  name: w.header,
+                  code: w.code,
+                  pivot: w.pivot,
+                  how: "replace",
+                  from: _from,
+                  sheets: n,
+                  pack: pack
+                });
+              } else {
+                var sheets = gssAddItemRows(tpl, w.pivot, w.k, {
+                  name: w.header,
+                  code: w.code,
+                  pack: pack
+                });
+                used.add(w.k);
+                report.orphanFixed.push({
+                  name: w.header,
+                  code: w.code,
+                  pivot: w.pivot,
+                  how: "add",
+                  sheets: sheets.length,
+                  pack: pack
+                });
+              }
+            });
+          }
           if (opts.packOf) gssApplyPackOverride(tpl, opts.packOf, report);
           tpl.sheets.forEach(function (s) {
             return readSheetCells(s, tpl.sst);
@@ -34982,8 +35246,8 @@ function _buildGssFillWorkbook() {
               try {
                 for (_iterator46.s(); !(_step46 = _iterator46.n()).done;) {
                   var _step46$value = _slicedToArray(_step46.value, 2),
-                    _c21 = _step46$value[1];
-                  var m = _c21.f && /VLOOKUP\([^,]+,\s*('(?:[^']|'')+'|[^!,()]+)!/.exec(_c21.f);
+                    _c22 = _step46$value[1];
+                  var m = _c22.f && /VLOOKUP\([^,]+,\s*('(?:[^']|'')+'|[^!,()]+)!/.exec(_c22.f);
                   if (m && pivNames.includes(gssUnq(m[1]))) return gssUnq(m[1]);
                 }
               } catch (err) {
@@ -35034,33 +35298,33 @@ function _buildGssFillWorkbook() {
           if (calc) calc.setAttribute("fullCalcOnLoad", "1");
           tpl.zip.file("xl/workbook.xml", out(tpl.wbXml));
           if (!tpl.zip.file("xl/calcChain.xml")) {
-            _context205.next = 82;
+            _context205.next = 83;
             break;
           }
           tpl.zip.remove("xl/calcChain.xml");
-          _context205.next = 76;
+          _context205.next = 77;
           return tpl.zip.file("[Content_Types].xml").async("string");
-        case 76:
+        case 77:
           ct2 = _context205.sent;
           tpl.zip.file("[Content_Types].xml", ct2.replace(/<Override PartName="\/xl\/calcChain\.xml"[^>]*\/>/, ""));
-          _context205.next = 80;
+          _context205.next = 81;
           return tpl.zip.file("xl/_rels/workbook.xml.rels").async("string");
-        case 80:
+        case 81:
           wr = _context205.sent;
           tpl.zip.file("xl/_rels/workbook.xml.rels", wr.replace(/<Relationship [^>]*Target="calcChain\.xml"[^>]*\/>/, ""));
-        case 82:
-          _context205.next = 84;
+        case 83:
+          _context205.next = 85;
           return tpl.zip.generateAsync({
             type: "uint8array",
             compression: "DEFLATE"
           });
-        case 84:
+        case 85:
           bytes = _context205.sent;
           return _context205.abrupt("return", {
             bytes: bytes,
             report: report
           });
-        case 86:
+        case 87:
         case "end":
           return _context205.stop();
       }
@@ -36222,7 +36486,7 @@ function _migrateEmdeliShiftOnce() {
           now = localDateStr();
           months = [shiftDateStr("".concat(now.slice(0, 7), "-01"), -1).slice(0, 7), now.slice(0, 7)];
           read = function () {
-            var _ref569 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee192(key) {
+            var _ref570 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee192(key) {
               var r;
               return _regeneratorRuntime().wrap(function _callee192$(_context206) {
                 while (1) switch (_context206.prev = _context206.next) {
@@ -36244,7 +36508,7 @@ function _migrateEmdeliShiftOnce() {
               }, _callee192, null, [[0, 7]]);
             }));
             return function read(_x288) {
-              return _ref569.apply(this, arguments);
+              return _ref570.apply(this, arguments);
             };
           }();
           put = function put(key, value) {
@@ -36280,10 +36544,10 @@ function _migrateEmdeliShiftOnce() {
         case 28:
           entries = [];
           Object.values(src).forEach(function (v) {
-            return Object.entries(v && v.days || {}).forEach(function (_ref570) {
-              var _ref571 = _slicedToArray(_ref570, 2),
-                d = _ref571[0],
-                items = _ref571[1];
+            return Object.entries(v && v.days || {}).forEach(function (_ref571) {
+              var _ref572 = _slicedToArray(_ref571, 2),
+                d = _ref572[0],
+                items = _ref572[1];
               return entries.push([d, items, v.sups || [], (v && v.meta || {})[d]]);
             });
           });
@@ -36301,19 +36565,19 @@ function _migrateEmdeliShiftOnce() {
               meta: {}
             };
           };
-          entries.forEach(function (_ref572) {
-            var _ref573 = _slicedToArray(_ref572, 4),
-              d = _ref573[0],
-              items = _ref573[1],
-              sups = _ref573[2],
-              meta = _ref573[3];
+          entries.forEach(function (_ref573) {
+            var _ref574 = _slicedToArray(_ref573, 4),
+              d = _ref574[0],
+              items = _ref574[1],
+              sups = _ref574[2],
+              meta = _ref574[3];
             var nd = shiftDateStr(d, 1);
             var o = outOf(nd.slice(0, 7));
-            o.days[nd] = items.map(function (_ref574) {
-              var _ref575 = _slicedToArray(_ref574, 3),
-                name = _ref575[0],
-                si = _ref575[1],
-                qty = _ref575[2];
+            o.days[nd] = items.map(function (_ref575) {
+              var _ref576 = _slicedToArray(_ref575, 3),
+                name = _ref576[0],
+                si = _ref576[1],
+                qty = _ref576[2];
               var sup = sups[si] || "이마트델리";
               var i = o.sups.indexOf(sup);
               if (i === -1) i = o.sups.push(sup) - 1;
@@ -41184,10 +41448,10 @@ function _setBrandHidden() {
             var h = brandHiddenOf(v);
             var n = {
               suppliers: _toConsumableArray(h.suppliers),
-              products: Object.fromEntries(Object.entries(h.products).map(function (_ref576) {
-                var _ref577 = _slicedToArray(_ref576, 2),
-                  k = _ref577[0],
-                  a = _ref577[1];
+              products: Object.fromEntries(Object.entries(h.products).map(function (_ref577) {
+                var _ref578 = _slicedToArray(_ref577, 2),
+                  k = _ref578[0],
+                  a = _ref578[1];
                 return [k, _toConsumableArray(a || [])];
               })),
               at: _objectSpread({}, h.at)
@@ -41670,7 +41934,7 @@ function pvSourceChecks(dayOrders, supKeyOf, include, res) {
       x.n++;
       x.qty += q;
       inOrder.set(code, x);
-      var ck = "".concat(o.storeCode || o.customer, "|").concat(supKeyOf(o), "|").concat(code);
+      var ck = /GSSUPER/i.test(String(o.channel || "")) ? "".concat(o.storeCode, "|").concat(o.customer, "|").concat(supKeyOf(o), "|").concat(code) : "".concat(o.storeCode || o.customer, "|").concat(supKeyOf(o), "|").concat(code);
       var c = cross.get(ck) || {
         name: nm,
         code: code,
@@ -43500,10 +43764,10 @@ function _unhideProductNames() {
             var h = brandHiddenOf(v);
             var products = {};
             var at = _objectSpread({}, h.at);
-            Object.entries(h.products).forEach(function (_ref578) {
-              var _ref579 = _slicedToArray(_ref578, 2),
-                sup = _ref579[0],
-                arr = _ref579[1];
+            Object.entries(h.products).forEach(function (_ref579) {
+              var _ref580 = _slicedToArray(_ref579, 2),
+                sup = _ref580[0],
+                arr = _ref580[1];
               var keep = (arr || []).filter(function (n) {
                 if (!set.has(String(n).trim())) return true;
                 delete at["".concat(sup, "|").concat(n)];
@@ -43651,7 +43915,7 @@ function buildUploadReport(_x225) {
 }
 function _buildUploadReport() {
   _buildUploadReport = _asyncToGenerator(_regeneratorRuntime().mark(function _callee199(_ref360) {
-    var channel, newOrders, prevOrders, _ref360$dupLines, dupLines, _ref360$skipped, skipped, unmatchedSkus, label, dates, allOrders, tplSupK, newSv, prevDates, items, push, _iterator49, _step49, _loop34, _ret12, counts;
+    var channel, newOrders, prevOrders, _ref360$dupLines, dupLines, _ref360$skipped, skipped, unmatchedSkus, label, dates, allOrders, tplSupK, newSv, prevDates, items, push, _iterator49, _step49, _loop35, _ret12, counts;
     return _regeneratorRuntime().wrap(function _callee199$(_context214) {
       while (1) switch (_context214.prev = _context214.next) {
         case 0:
@@ -43693,9 +43957,9 @@ function _buildUploadReport() {
           };
           _iterator49 = _createForOfIteratorHelper(dates);
           _context214.prev = 10;
-          _loop34 = _regeneratorRuntime().mark(function _loop34() {
+          _loop35 = _regeneratorRuntime().mark(function _loop35() {
             var date, dayAll, dayNew, products, bySku, _agg, _prev, todayNames, kept, info, tpls, _iterator50, _step50, pt, _agg2, frozen, sevenFrz, bgfCh, bgfFrz, seven, chKey, cfg, tpl, orderCfg, emInfo, pickCfgNow, supOf, rowsOf, dayRows, vendorHasPivot, hasPivotFor, canCloneVendor, firstByName, oldNew, agg, prev, _todayNames, seenPrev;
-            return _regeneratorRuntime().wrap(function _loop34$(_context213) {
+            return _regeneratorRuntime().wrap(function _loop35$(_context213) {
               while (1) switch (_context213.prev = _context213.next) {
                 case 0:
                   date = _step49.value;
@@ -44009,8 +44273,8 @@ function _buildUploadReport() {
                     var ov = emInfo[x.name] || (tp ? emInfo[frozenTitleOf(tp)] : null);
                     if (ov && (ov.paused || ov.discontinued)) return push(date, sup, x.name, x.qty, "warn", "취급 안 하는 상품(일시중지·삭제)인데 발주가 들어왔어요! 피킹지·명세서에 안 나가서 미납돼요. 발행해야 하면 상품 정보 관리에서 복구하세요");
                     if (tp) {
-                      var _c22 = frozen ? (pickCfgNow && pickCfgNow.products || {})[tp.sheet] || {} : {};
-                      var extra = (_c22.zero || []).length || (_c22.remove || []).length ? " \xB7 0 \uCC98\uB9AC ".concat((_c22.zero || []).length, "\uACF3, \uC9C0\uC5ED \uBE7C\uAE30 ").concat((_c22.remove || []).length, "\uACF3") : "";
+                      var _c23 = frozen ? (pickCfgNow && pickCfgNow.products || {})[tp.sheet] || {} : {};
+                      var extra = (_c23.zero || []).length || (_c23.remove || []).length ? " \xB7 0 \uCC98\uB9AC ".concat((_c23.zero || []).length, "\uACF3, \uC9C0\uC5ED \uBE7C\uAE30 ").concat((_c23.remove || []).length, "\uACF3") : "";
                       return push(date, sup, x.name, x.qty, "ok", "\uC2DC\uD2B8 \"".concat(tp.sheet, "\"").concat(extra));
                     }
                     var of = oldNew(x.name);
@@ -44037,7 +44301,7 @@ function _buildUploadReport() {
                 case "end":
                   return _context213.stop();
               }
-            }, _loop34, null, [[22, 33, 36, 39], [51, 85]]);
+            }, _loop35, null, [[22, 33, 36, 39], [51, 85]]);
           });
           _iterator49.s();
         case 13:
@@ -44045,7 +44309,7 @@ function _buildUploadReport() {
             _context214.next = 20;
             break;
           }
-          return _context214.delegateYield(_loop34(), "t0", 15);
+          return _context214.delegateYield(_loop35(), "t0", 15);
         case 15:
           _ret12 = _context214.t0;
           if (!(_ret12 === 0)) {
@@ -55426,8 +55690,8 @@ function _downloadStyledInspectionExcel() {
           blocks.forEach(function (blk) {
             GS_PIVOT_REFS = null;
             if (products.length > 1) {
-              var pvItems = blk.items.map(function (_ref580) {
-                var p = _ref580.p;
+              var pvItems = blk.items.map(function (_ref581) {
+                var p = _ref581.p;
                 return p;
               });
               var pvWs = addPickingPivotSheet(workbook, blk.key, pvItems, usedNames, date);
@@ -55438,8 +55702,8 @@ function _downloadStyledInspectionExcel() {
                 GS_PIVOT_REFS = pvWs.__pivotRefs || null;
               }
             }
-            blk.items.forEach(function (_ref581) {
-              var p = _ref581.p;
+            blk.items.forEach(function (_ref582) {
+              var p = _ref582.p;
               if (needsSupplierCopy(p)) {
                 addStyledInspectionSheet(workbook, customerVersionOfProduct(p), usedNames, date, false, supplierCopySheetName(p));
                 logLast("copy", {
@@ -55447,9 +55711,9 @@ function _downloadStyledInspectionExcel() {
                 });
               }
             });
-            blk.items.forEach(function (_ref582) {
-              var p = _ref582.p,
-                i = _ref582.i;
+            blk.items.forEach(function (_ref583) {
+              var p = _ref583.p,
+                i = _ref583.i;
               var style = getDangchakStyle(p.name);
               var noOrderCombined = style === "combined" && String(p.sku).startsWith("zero-");
               if (!noOrderCombined) {
@@ -55464,7 +55728,7 @@ function _downloadStyledInspectionExcel() {
                 if (lastIdxOfGroup.get(g) === i) pendingCombined.push(g);
               }
             });
-            var _loop35 = function _loop35() {
+            var _loop36 = function _loop36() {
               var g = pendingCombined.shift();
               var group = products.filter(function (q) {
                 return (getDangchakInfo(q.name) || {}).group === g;
@@ -55476,7 +55740,7 @@ function _downloadStyledInspectionExcel() {
               });
             };
             while (pendingCombined.length) {
-              _loop35();
+              _loop36();
             }
           });
           if (activeSku && sheetIdxOfSku.get(activeSku) > 0) {
@@ -55777,10 +56041,10 @@ function _downloadPyeonsuList() {
           center = _objectSpread(_objectSpread({}, ws.getCell("E13").alignment || {}), {}, {
             horizontal: "center"
           });
-          Object.entries(counts).forEach(function (_ref583) {
-            var _ref584 = _slicedToArray(_ref583, 2),
-              row = _ref584[0],
-              n = _ref584[1];
+          Object.entries(counts).forEach(function (_ref584) {
+            var _ref585 = _slicedToArray(_ref584, 2),
+              row = _ref585[0],
+              n = _ref585[1];
             var c = ws.getCell("E".concat(row));
             c.value = n;
             c.alignment = center;
@@ -55862,7 +56126,7 @@ function downloadEmartPyeonsuList(_x248, _x249, _x250) {
 }
 function _downloadEmartPyeonsuList() {
   _downloadEmartPyeonsuList = _asyncToGenerator(_regeneratorRuntime().mark(function _callee203(ordersForDate, date, setBusy) {
-    var hideCfg, byVendor, bin, bytes, i, _workbook2, ws, _date$split$map13, _date$split$map14, y, m, d, a1, used, lastVendorRow, footRow, counts, _loop36, _ret13, r, extras, src, buffer, blob, url, a;
+    var hideCfg, byVendor, bin, bytes, i, _workbook2, ws, _date$split$map13, _date$split$map14, y, m, d, a1, used, lastVendorRow, footRow, counts, _loop37, _ret13, r, extras, src, buffer, blob, url, a;
     return _regeneratorRuntime().wrap(function _callee203$(_context219) {
       while (1) switch (_context219.prev = _context219.next) {
         case 0:
@@ -55915,10 +56179,10 @@ function _downloadEmartPyeonsuList() {
           lastVendorRow = 0;
           footRow = 0;
           counts = {};
-          _loop36 = _regeneratorRuntime().mark(function _loop36() {
+          _loop37 = _regeneratorRuntime().mark(function _loop37() {
             var _ws$getCell$value;
             var a, keys, n, c;
-            return _regeneratorRuntime().wrap(function _loop36$(_context218) {
+            return _regeneratorRuntime().wrap(function _loop37$(_context218) {
               while (1) switch (_context218.prev = _context218.next) {
                 case 0:
                   a = String((_ws$getCell$value = ws.getCell("A".concat(r)).value) !== null && _ws$getCell$value !== void 0 ? _ws$getCell$value : "").trim();
@@ -55960,7 +56224,7 @@ function _downloadEmartPyeonsuList() {
                 case "end":
                   return _context218.stop();
               }
-            }, _loop36);
+            }, _loop37);
           });
           r = 2;
         case 28:
@@ -55968,7 +56232,7 @@ function _downloadEmartPyeonsuList() {
             _context219.next = 38;
             break;
           }
-          return _context219.delegateYield(_loop36(), "t0", 30);
+          return _context219.delegateYield(_loop37(), "t0", 30);
         case 30:
           _ret13 = _context219.t0;
           if (!(_ret13 === 0)) {
@@ -55987,16 +56251,16 @@ function _downloadEmartPyeonsuList() {
           _context219.next = 28;
           break;
         case 38:
-          extras = _toConsumableArray(byVendor.entries()).filter(function (_ref585) {
-            var _ref586 = _slicedToArray(_ref585, 1),
-              v = _ref586[0];
+          extras = _toConsumableArray(byVendor.entries()).filter(function (_ref586) {
+            var _ref587 = _slicedToArray(_ref586, 1),
+              v = _ref587[0];
             return !used.has(v);
           });
           if (extras.length && lastVendorRow) {
             src = ws.getRow(lastVendorRow);
-            extras.forEach(function (_ref587, i) {
-              var _ref588 = _slicedToArray(_ref587, 2),
-                x = _ref588[1];
+            extras.forEach(function (_ref588, i) {
+              var _ref589 = _slicedToArray(_ref588, 2),
+                x = _ref589[1];
               var rn = lastVendorRow + 1 + i;
               ws.insertRow(rn, [], "i");
               var row = ws.getRow(rn);
@@ -56030,9 +56294,9 @@ function _downloadEmartPyeonsuList() {
           URL.revokeObjectURL(url);
           return _context219.abrupt("return", {
             counts: counts,
-            extras: extras.map(function (_ref589) {
-              var _ref590 = _slicedToArray(_ref589, 2),
-                x = _ref590[1];
+            extras: extras.map(function (_ref590) {
+              var _ref591 = _slicedToArray(_ref590, 2),
+                x = _ref591[1];
               return x.label;
             })
           });
@@ -64456,21 +64720,21 @@ function _partnerFillWorkbook() {
             var ws = wb.addWorksheet(ch.sheet, {
               views: cp(ws0.views)
             });
-            for (var _c23 = 1; _c23 <= ncol; _c23++) {
-              var col0 = ws0.getColumn(_c23);
-              if (col0.width) ws.getColumn(_c23).width = col0.width;
-              var h = ws0.getCell(1, _c23);
-              var cell = ws.getCell(1, _c23);
+            for (var _c24 = 1; _c24 <= ncol; _c24++) {
+              var col0 = ws0.getColumn(_c24);
+              if (col0.width) ws.getColumn(_c24).width = col0.width;
+              var h = ws0.getCell(1, _c24);
+              var cell = ws.getCell(1, _c24);
               cell.value = h.value;
               cell.style = cp(h.style);
             }
             if (ws0.getRow(1).height) ws.getRow(1).height = ws0.getRow(1).height;
             rows.forEach(function (r, i) {
               var vals = rowOf(r, ch);
-              for (var _c24 = 1; _c24 <= ncol; _c24++) {
-                var _cell5 = ws.getCell(i + 2, _c24);
-                _cell5.style = cp(ws0.getCell(2, _c24).style);
-                var v = vals[_c24 - 1];
+              for (var _c25 = 1; _c25 <= ncol; _c25++) {
+                var _cell5 = ws.getCell(i + 2, _c25);
+                _cell5.style = cp(ws0.getCell(2, _c25).style);
+                var v = vals[_c25 - 1];
                 if (v !== undefined && v !== null && v !== "") _cell5.value = v;
               }
             });
@@ -64499,7 +64763,7 @@ function partnerSupplierHistory(_x276) {
 }
 function _partnerSupplierHistory() {
   _partnerSupplierHistory = _asyncToGenerator(_regeneratorRuntime().mark(function _callee208(authToken) {
-    var nk, out, put, months, now, d, brandKeys, _loop37, _i22, _months2;
+    var nk, out, put, months, now, d, brandKeys, _loop38, _i22, _months2;
     return _regeneratorRuntime().wrap(function _callee208$(_context225) {
       while (1) switch (_context225.prev = _context225.next) {
         case 0:
@@ -64516,9 +64780,9 @@ function _partnerSupplierHistory() {
           now = new Date();
           for (d = new Date(2026, 8, 1); d <= now; d.setMonth(d.getMonth() + 1)) months.push("".concat(d.getFullYear(), "-").concat(String(d.getMonth() + 1).padStart(2, "0")));
           brandKeys = [["GSFROZEN", gsFrozenDailyKey], ["EMART", emartDailyKey], ["EMARTFROZEN", emFrozenDailyKey], ["SEVEN", sevenDailyKey], ["SEVENFROZEN", sevenFrozenDailyKey], ["BGF", bgfDailyKey], ["BGFFROZEN", bgfFrozenDailyKey]];
-          _loop37 = _regeneratorRuntime().mark(function _loop37() {
+          _loop38 = _regeneratorRuntime().mark(function _loop38() {
             var m, r;
-            return _regeneratorRuntime().wrap(function _loop37$(_context224) {
+            return _regeneratorRuntime().wrap(function _loop38$(_context224) {
               while (1) switch (_context224.prev = _context224.next) {
                 case 0:
                   m = _months2[_i22];
@@ -64542,12 +64806,12 @@ function _partnerSupplierHistory() {
                 case 10:
                   _context224.next = 12;
                   return Promise.all(brandKeys.map(function () {
-                    var _ref592 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee207(_ref591) {
-                      var _ref593, brand, keyOf, _r16, days;
+                    var _ref593 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee207(_ref592) {
+                      var _ref594, brand, keyOf, _r16, days;
                       return _regeneratorRuntime().wrap(function _callee207$(_context223) {
                         while (1) switch (_context223.prev = _context223.next) {
                           case 0:
-                            _ref593 = _slicedToArray(_ref591, 2), brand = _ref593[0], keyOf = _ref593[1];
+                            _ref594 = _slicedToArray(_ref592, 2), brand = _ref594[0], keyOf = _ref594[1];
                             _context223.prev = 1;
                             _context223.next = 4;
                             return apiFetch("/settings/".concat(keyOf(m)), authToken);
@@ -64571,14 +64835,14 @@ function _partnerSupplierHistory() {
                       }, _callee207, null, [[1, 9]]);
                     }));
                     return function (_x289) {
-                      return _ref592.apply(this, arguments);
+                      return _ref593.apply(this, arguments);
                     };
                   }()));
                 case 12:
                 case "end":
                   return _context224.stop();
               }
-            }, _loop37, null, [[1, 8]]);
+            }, _loop38, null, [[1, 8]]);
           });
           _i22 = 0, _months2 = months;
         case 9:
@@ -64586,7 +64850,7 @@ function _partnerSupplierHistory() {
             _context225.next = 14;
             break;
           }
-          return _context225.delegateYield(_loop37(), "t0", 11);
+          return _context225.delegateYield(_loop38(), "t0", 11);
         case 11:
           _i22++;
           _context225.next = 9;
