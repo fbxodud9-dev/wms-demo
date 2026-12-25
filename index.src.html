@@ -11678,7 +11678,10 @@ async function cloneEmartSheet(tpl, srcName, newName, mutate) {
     .forEach((d) => {
       const el = d.el.cloneNode(true);
       const q = (n) => `'${n.replace(/'/g, "''")}'`;
-      el.textContent = d.el.textContent.replace(/('(?:[^']|'')*'|[^'!,]+)!/g, `${q(newName)}!`);
+      // 인쇄 영역이 깨진 원본(예: 흥선족발슈퍼피벗!#REF!)은 복제하지 않음 - "#REF"까지 시트 이름으로 바꿔
+      //  "'새 시트'!'새 시트'!" 같은 잘못된 이름이 생기면 엑셀이 "명명된 범위" 복구창을 띄움 (2026-12-25)
+      if (/#REF!/i.test(d.el.textContent || "")) return;
+      el.textContent = d.el.textContent.replace(/('(?:[^']|'')*'|[^'!,#]+)!(?=\$?[A-Z]{1,3}\$?\d|\$?[A-Z]{1,3}:|\$?\d+:)/g, `${q(newName)}!`);
       d.el.parentNode.appendChild(el);
       tpl.definedNames.push({ el, sheet: newName });
     });
@@ -11686,6 +11689,22 @@ async function cloneEmartSheet(tpl, srcName, newName, mutate) {
   return sheet;
 }
 
+// 엑셀이 못 읽는 이름 정의 지우기 (2026-12-25): 값이 빈 이름(LibreOffice가 남긴 "_xlfn_IFERROR"),
+//  "'시트'!'시트'!"처럼 셀 주소 없이 시트 이름만 있는 이름 → 엑셀이 "제거된 레코드: 명명된 범위" 복구창을 띄움
+function cleanDefinedNames(wbXml) {
+  const wrap = wbXml.getElementsByTagName("definedNames")[0];
+  if (!wrap) return 0;
+  let n = 0;
+  Array.from(wrap.getElementsByTagName("definedName")).forEach((el) => {
+    const t = String(el.textContent || "").trim();
+    if (!t || /!\s*$/.test(t) || /!\s*'/.test(t) || /!\s*,/.test(t)) {
+      el.parentNode.removeChild(el);
+      n++;
+    }
+  });
+  if (!wrap.getElementsByTagName("definedName").length) wrap.parentNode.removeChild(wrap);
+  return n;
+}
 // ---------- 상품마스터 표시 상품명 (2026-11-07) ----------
 // 이름 후보(발주 상품명·합쳐진 이름·원본 시트 상품명) 중 상품마스터에서 바꾼 이름이 있으면 그 이름, 없으면 null
 function displayNameAmong(names, dnFn = displayNameOf) {
@@ -13147,6 +13166,7 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
   report.sheetCount = finalOrder.length;
   const calc = tpl.wbXml.getElementsByTagName("calcPr")[0];
   if (calc) calc.setAttribute("fullCalcOnLoad", "1");
+  cleanDefinedNames(tpl.wbXml);
   tpl.zip.file("xl/workbook.xml", out(tpl.wbXml));
   tpl.zip.file("xl/_rels/workbook.xml.rels", out(tpl.relsXml));
   if (tpl.newParts.length) {
@@ -15695,6 +15715,7 @@ async function buildEmartInvoiceWorkbook(templateBuffer, orderRows, date, settin
   tpl.sheets.forEach((s) => tpl.zip.file(s.path, out(s.doc)));
   const calc = tpl.wbXml.getElementsByTagName("calcPr")[0];
   if (calc) calc.setAttribute("fullCalcOnLoad", "1");
+  cleanDefinedNames(tpl.wbXml);
   tpl.zip.file("xl/workbook.xml", out(tpl.wbXml));
   tpl.zip.file("xl/_rels/workbook.xml.rels", out(tpl.relsXml));
   if (tpl.zip.file("xl/calcChain.xml")) {
@@ -18328,6 +18349,7 @@ async function buildGssFillWorkbook(templateBuffer, rows, date, opts = {}) {
   tpl.sheets.forEach((s) => tpl.zip.file(s.path, out(s.doc)));
   const calc = tpl.wbXml.getElementsByTagName("calcPr")[0];
   if (calc) calc.setAttribute("fullCalcOnLoad", "1");
+  cleanDefinedNames(tpl.wbXml);
   tpl.zip.file("xl/workbook.xml", out(tpl.wbXml));
   if (tpl.zip.file("xl/calcChain.xml")) {
     tpl.zip.remove("xl/calcChain.xml");

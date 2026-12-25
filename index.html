@@ -22619,7 +22619,8 @@ function _cloneEmartSheet() {
             var q = function q(n) {
               return "'".concat(n.replace(/'/g, "''"), "'");
             };
-            el.textContent = d.el.textContent.replace(/('(?:[^']|'')*'|[^'!,]+)!/g, "".concat(q(newName), "!"));
+            if (/#REF!/i.test(d.el.textContent || "")) return;
+            el.textContent = d.el.textContent.replace(/('(?:[^']|'')*'|[^'!,#]+)!(?=\$?[A-Z]{1,3}\$?\d|\$?[A-Z]{1,3}:|\$?\d+:)/g, "".concat(q(newName), "!"));
             d.el.parentNode.appendChild(el);
             tpl.definedNames.push({
               el: el,
@@ -22638,6 +22639,20 @@ function _cloneEmartSheet() {
     }, _callee162);
   }));
   return _cloneEmartSheet.apply(this, arguments);
+}
+function cleanDefinedNames(wbXml) {
+  var wrap = wbXml.getElementsByTagName("definedNames")[0];
+  if (!wrap) return 0;
+  var n = 0;
+  Array.from(wrap.getElementsByTagName("definedName")).forEach(function (el) {
+    var t = String(el.textContent || "").trim();
+    if (!t || /!\s*$/.test(t) || /!\s*'/.test(t) || /!\s*,/.test(t)) {
+      el.parentNode.removeChild(el);
+      n++;
+    }
+  });
+  if (!wrap.getElementsByTagName("definedName").length) wrap.parentNode.removeChild(wrap);
+  return n;
 }
 function displayNameAmong(names) {
   var dnFn = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : displayNameOf;
@@ -25105,52 +25120,53 @@ function _buildEmartPickingWorkbook() {
           report.sheetCount = finalOrder.length;
           calc = tpl.wbXml.getElementsByTagName("calcPr")[0];
           if (calc) calc.setAttribute("fullCalcOnLoad", "1");
+          cleanDefinedNames(tpl.wbXml);
           tpl.zip.file("xl/workbook.xml", out(tpl.wbXml));
           tpl.zip.file("xl/_rels/workbook.xml.rels", out(tpl.relsXml));
           if (!tpl.newParts.length) {
-            _context172.next = 200;
+            _context172.next = 201;
             break;
           }
-          _context172.next = 196;
+          _context172.next = 197;
           return tpl.zip.file("[Content_Types].xml").async("string");
-        case 196:
+        case 197:
           _ct = _context172.sent;
           add = tpl.newParts.map(function (p) {
             return "<Override PartName=\"".concat(p.part, "\" ContentType=\"").concat(p.type, "\"/>");
           }).join("");
           _ct = _ct.replace("</Types>", add + "</Types>");
           tpl.zip.file("[Content_Types].xml", _ct);
-        case 200:
+        case 201:
           if (!tpl.zip.file("xl/calcChain.xml")) {
-            _context172.next = 212;
+            _context172.next = 213;
             break;
           }
           tpl.zip.remove("xl/calcChain.xml");
-          _context172.next = 204;
+          _context172.next = 205;
           return tpl.zip.file("[Content_Types].xml").async("string");
-        case 204:
+        case 205:
           ct2 = _context172.sent;
           ct2 = ct2.replace(/<Override PartName="\/xl\/calcChain\.xml"[^>]*\/>/, "");
           tpl.zip.file("[Content_Types].xml", ct2);
-          _context172.next = 209;
+          _context172.next = 210;
           return tpl.zip.file("xl/_rels/workbook.xml.rels").async("string");
-        case 209:
+        case 210:
           wr = _context172.sent;
           wr = wr.replace(/<Relationship [^>]*Target="calcChain\.xml"[^>]*\/>/, "");
           tpl.zip.file("xl/_rels/workbook.xml.rels", wr);
-        case 212:
-          _context172.next = 214;
+        case 213:
+          _context172.next = 215;
           return tpl.zip.generateAsync({
             type: "uint8array",
             compression: "DEFLATE"
           });
-        case 214:
+        case 215:
           blob = _context172.sent;
           return _context172.abrupt("return", {
             bytes: blob,
             report: report
           });
-        case 216:
+        case 217:
         case "end":
           return _context172.stop();
       }
@@ -30237,33 +30253,34 @@ function _buildEmartInvoiceWorkbook() {
           });
           calc = tpl.wbXml.getElementsByTagName("calcPr")[0];
           if (calc) calc.setAttribute("fullCalcOnLoad", "1");
+          cleanDefinedNames(tpl.wbXml);
           tpl.zip.file("xl/workbook.xml", out(tpl.wbXml));
           tpl.zip.file("xl/_rels/workbook.xml.rels", out(tpl.relsXml));
           if (!tpl.zip.file("xl/calcChain.xml")) {
-            _context188.next = 161;
+            _context188.next = 162;
             break;
           }
           tpl.zip.remove("xl/calcChain.xml");
-          _context188.next = 158;
+          _context188.next = 159;
           return tpl.zip.file("[Content_Types].xml").async("string");
-        case 158:
+        case 159:
           ct2 = _context188.sent;
           ct2 = ct2.replace(/<Override PartName="\/xl\/calcChain\.xml"[^>]*\/>/, "");
           tpl.zip.file("[Content_Types].xml", ct2);
-        case 161:
+        case 162:
           report.sheetCount = finalOrder.length;
-          _context188.next = 164;
+          _context188.next = 165;
           return tpl.zip.generateAsync({
             type: "uint8array",
             compression: "DEFLATE"
           });
-        case 164:
+        case 165:
           bytes = _context188.sent;
           return _context188.abrupt("return", {
             bytes: bytes,
             report: report
           });
-        case 166:
+        case 167:
         case "end":
           return _context188.stop();
       }
@@ -35296,35 +35313,36 @@ function _buildGssFillWorkbook() {
           });
           calc = tpl.wbXml.getElementsByTagName("calcPr")[0];
           if (calc) calc.setAttribute("fullCalcOnLoad", "1");
+          cleanDefinedNames(tpl.wbXml);
           tpl.zip.file("xl/workbook.xml", out(tpl.wbXml));
           if (!tpl.zip.file("xl/calcChain.xml")) {
-            _context205.next = 83;
+            _context205.next = 84;
             break;
           }
           tpl.zip.remove("xl/calcChain.xml");
-          _context205.next = 77;
+          _context205.next = 78;
           return tpl.zip.file("[Content_Types].xml").async("string");
-        case 77:
+        case 78:
           ct2 = _context205.sent;
           tpl.zip.file("[Content_Types].xml", ct2.replace(/<Override PartName="\/xl\/calcChain\.xml"[^>]*\/>/, ""));
-          _context205.next = 81;
+          _context205.next = 82;
           return tpl.zip.file("xl/_rels/workbook.xml.rels").async("string");
-        case 81:
+        case 82:
           wr = _context205.sent;
           tpl.zip.file("xl/_rels/workbook.xml.rels", wr.replace(/<Relationship [^>]*Target="calcChain\.xml"[^>]*\/>/, ""));
-        case 83:
-          _context205.next = 85;
+        case 84:
+          _context205.next = 86;
           return tpl.zip.generateAsync({
             type: "uint8array",
             compression: "DEFLATE"
           });
-        case 85:
+        case 86:
           bytes = _context205.sent;
           return _context205.abrupt("return", {
             bytes: bytes,
             report: report
           });
-        case 87:
+        case 88:
         case "end":
           return _context205.stop();
       }
