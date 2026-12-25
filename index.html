@@ -23076,6 +23076,8 @@ function _buildEmartPickingWorkbook() {
       todaySerial,
       cache,
       ctx,
+      ordered,
+      _pivots,
       keep,
       productSheetSet,
       ct,
@@ -24062,8 +24064,8 @@ function _buildEmartPickingWorkbook() {
                   }
                   return _context171.abrupt("return", 0);
                 case 3:
-                  link = links.find(function (_ref537) {
-                    var item = _ref537.item;
+                  link = links.find(function (_ref539) {
+                    var item = _ref539.item;
                     return dk.names.some(function (n) {
                       return (item.names || new Set([item.name])).has(n);
                     });
@@ -24072,8 +24074,8 @@ function _buildEmartPickingWorkbook() {
                     return matchEmartProduct(tpl, n);
                   }).find(Boolean);
                   supK = opts.supKey || emartVendorKey;
-                  sameVendor = links.find(function (_ref538) {
-                    var item = _ref538.item;
+                  sameVendor = links.find(function (_ref540) {
+                    var item = _ref540.item;
                     return supK(item.vendor) === dk.vendor;
                   });
                   pivot = link && link.prod.pivot || own && own.pivot || sameVendor && sameVendor.prod.pivot || (opts.pivotForVendor ? opts.pivotForVendor(tpl, dk.vendor) : emartPivotByVendorName(tpl, dk.vendor));
@@ -24579,13 +24581,43 @@ function _buildEmartPickingWorkbook() {
               writeCachedValue(s.doc, cell.el, v);
             });
           });
+          if (opts.keepAll && opts.hideUnordered) {
+            ordered = new Set(links.filter(function (_ref524) {
+              var item = _ref524.item;
+              return Object.values(item.qty || {}).some(function (q) {
+                return Number(q) > 0;
+              });
+            }).map(function (_ref525) {
+              var prod = _ref525.prod;
+              return prod.sheet;
+            }));
+            _pivots = new Set(tpl.products.map(function (p) {
+              return p.pivot;
+            }));
+            report.hiddenUnordered = [];
+            tpl.products.forEach(function (p) {
+              if (ordered.has(p.sheet) || _pivots.has(p.sheet)) return;
+              var sh = tpl.sheets.find(function (x) {
+                return x.name === p.sheet;
+              });
+              if (!sh || /^(hidden|veryHidden)$/.test(sh.el.getAttribute("state") || "")) return;
+              sh.el.setAttribute("state", "hidden");
+              report.hiddenUnordered.push(p.sheet);
+            });
+            ordered.forEach(function (n) {
+              var sh = tpl.sheets.find(function (x) {
+                return x.name === n;
+              });
+              if (sh && /^(hidden|veryHidden)$/.test(sh.el.getAttribute("state") || "")) sh.el.removeAttribute("state");
+            });
+          }
           if (opts.keepAll) {
-            _context172.next = 141;
+            _context172.next = 142;
             break;
           }
           keep = new Set();
-          links.forEach(function (_ref524) {
-            var prod = _ref524.prod;
+          links.forEach(function (_ref526) {
+            var prod = _ref526.prod;
             keep.add(prod.sheet);
             keep.add(prod.pivot);
           });
@@ -24624,8 +24656,8 @@ function _buildEmartPickingWorkbook() {
                 }
               });
             });
-            links.forEach(function (_ref525) {
-              var prod = _ref525.prod;
+            links.forEach(function (_ref527) {
+              var prod = _ref527.prod;
               var sh = tpl.sheets.find(function (x) {
                 return x.name === prod.sheet;
               });
@@ -24670,19 +24702,19 @@ function _buildEmartPickingWorkbook() {
             });
           }
           if (!(keep.size === 0)) {
-            _context172.next = 113;
+            _context172.next = 114;
             break;
           }
           throw new Error("이 날짜 발주 중에 피킹지 시트에 들어갈 상품이 없어요.");
-        case 113:
-          _context172.next = 115;
+        case 114:
+          _context172.next = 116;
           return tpl.zip.file("[Content_Types].xml").async("string");
-        case 115:
+        case 116:
           ct = _context172.sent;
           _iterator38 = _createForOfIteratorHelper(tpl.sheets.filter(function (x) {
             return !keep.has(x.name);
           }));
-          _context172.prev = 117;
+          _context172.prev = 118;
           _loop23 = _regeneratorRuntime().mark(function _loop23() {
             var sh, relPath, rels, dm, pm, rid;
             return _regeneratorRuntime().wrap(function _loop23$(_context170) {
@@ -24727,27 +24759,27 @@ function _buildEmartPickingWorkbook() {
             }, _loop23);
           });
           _iterator38.s();
-        case 120:
+        case 121:
           if ((_step38 = _iterator38.n()).done) {
-            _context172.next = 124;
+            _context172.next = 125;
             break;
           }
-          return _context172.delegateYield(_loop23(), "t8", 122);
-        case 122:
-          _context172.next = 120;
+          return _context172.delegateYield(_loop23(), "t8", 123);
+        case 123:
+          _context172.next = 121;
           break;
-        case 124:
-          _context172.next = 129;
+        case 125:
+          _context172.next = 130;
           break;
-        case 126:
-          _context172.prev = 126;
-          _context172.t9 = _context172["catch"](117);
+        case 127:
+          _context172.prev = 127;
+          _context172.t9 = _context172["catch"](118);
           _iterator38.e(_context172.t9);
-        case 129:
-          _context172.prev = 129;
+        case 130:
+          _context172.prev = 130;
           _iterator38.f();
-          return _context172.finish(129);
-        case 132:
+          return _context172.finish(130);
+        case 133:
           tpl.sheets = tpl.sheets.filter(function (x) {
             return keep.has(x.name);
           });
@@ -24783,16 +24815,16 @@ function _buildEmartPickingWorkbook() {
             np.sheet = np.formWant;
           });
           if (!tpl.zip.file("docProps/app.xml")) {
-            _context172.next = 141;
+            _context172.next = 142;
             break;
           }
-          _context172.next = 138;
+          _context172.next = 139;
           return tpl.zip.file("docProps/app.xml").async("string");
-        case 138:
+        case 139:
           app = _context172.sent;
           app = app.replace(/<HeadingPairs>[\s\S]*?<\/HeadingPairs>/, "").replace(/<TitlesOfParts>[\s\S]*?<\/TitlesOfParts>/, "");
           tpl.zip.file("docProps/app.xml", app);
-        case 141:
+        case 142:
           if (opts.sheetRank && opts.sheetRank.size) {
             sheetEls = Array.from(tpl.wbXml.getElementsByTagName("sheet"));
             parent = sheetEls.length ? sheetEls[0].parentNode : null;
@@ -24873,9 +24905,9 @@ function _buildEmartPickingWorkbook() {
             });
           });
           vendorOfSheet = new Map();
-          links.forEach(function (_ref526) {
-            var prod = _ref526.prod,
-              item = _ref526.item;
+          links.forEach(function (_ref528) {
+            var prod = _ref528.prod,
+              item = _ref528.item;
             var v = (opts.supKey || emartVendorKey)(item.vendor);
             if (!vendorOfSheet.has(prod.sheet)) vendorOfSheet.set(prod.sheet, v);
             if (!vendorOfSheet.has(prod.pivot)) vendorOfSheet.set(prod.pivot, v);
@@ -24925,15 +24957,15 @@ function _buildEmartPickingWorkbook() {
             });
           }
           if (!(opts.displayNames !== false)) {
-            _context172.next = 183;
+            _context172.next = 184;
             break;
           }
           nm = function nm(x) {
             return String(x == null ? "" : x).replace(/\s+/g, "").toLowerCase();
           };
-          dnTargets = links.map(function (_ref527) {
-            var prod = _ref527.prod,
-              item = _ref527.item;
+          dnTargets = links.map(function (_ref529) {
+            var prod = _ref529.prod,
+              item = _ref529.item;
             return {
               prod: prod,
               code: item.code,
@@ -24953,9 +24985,9 @@ function _buildEmartPickingWorkbook() {
           }));
           doneSheet = new Set();
           fitCells = [];
-          links.forEach(function (_ref528) {
-            var prod = _ref528.prod,
-              item = _ref528.item;
+          links.forEach(function (_ref530) {
+            var prod = _ref530.prod,
+              item = _ref530.item;
             if (!prod.isNew && !report.added.some(function (a) {
               return a.sheet === prod.sheet;
             })) return;
@@ -24969,10 +25001,10 @@ function _buildEmartPickingWorkbook() {
             if (c && !c.f && typeof c.v === "string") fitCells.push([sh, ref, c.v]);
           });
           tabRenames = [];
-          dnTargets.forEach(function (_ref529) {
-            var prod = _ref529.prod,
-              names = _ref529.names,
-              code = _ref529.code;
+          dnTargets.forEach(function (_ref531) {
+            var prod = _ref531.prod,
+              names = _ref531.names,
+              code = _ref531.code;
             if (doneSheet.has(prod.sheet)) return;
             var sh = tpl.sheets.find(function (x) {
               return x.name === prod.sheet;
@@ -25008,8 +25040,8 @@ function _buildEmartPickingWorkbook() {
             tabRenames.push([sh.name, tab]);
           });
           nameMap = new Map();
-          dnTargets.forEach(function (_ref530) {
-            var names = _ref530.names;
+          dnTargets.forEach(function (_ref532) {
+            var names = _ref532.names;
             return names.forEach(function (n) {
               var t = String(n || "").replace(/\s*\n\s*/g, "").trim();
               if (t && DN(t) !== t) nameMap.set(nm(t), String(DN(t)).trim());
@@ -25048,10 +25080,10 @@ function _buildEmartPickingWorkbook() {
                 return pre + _q3(newT) + "!";
               });
             };
-            tabRenames.forEach(function (_ref531) {
-              var _ref532 = _slicedToArray(_ref531, 2),
-                oldT = _ref532[0],
-                newT = _ref532[1];
+            tabRenames.forEach(function (_ref533) {
+              var _ref534 = _slicedToArray(_ref533, 2),
+                oldT = _ref534[0],
+                newT = _ref534[1];
               var sh = tpl.sheets.find(function (x) {
                 return x.name === oldT;
               });
@@ -25077,10 +25109,10 @@ function _buildEmartPickingWorkbook() {
                 return p.sheet === oldT && (p.sheet = newT);
               });
             });
-            report.renamedSheets = tabRenames.map(function (_ref533) {
-              var _ref534 = _slicedToArray(_ref533, 2),
-                from = _ref534[0],
-                to = _ref534[1];
+            report.renamedSheets = tabRenames.map(function (_ref535) {
+              var _ref536 = _slicedToArray(_ref535, 2),
+                from = _ref536[0],
+                to = _ref536[1];
               return {
                 from: from,
                 to: to
@@ -25088,23 +25120,23 @@ function _buildEmartPickingWorkbook() {
             });
           }
           if (!fitCells.length) {
-            _context172.next = 183;
+            _context172.next = 184;
             break;
           }
-          _context172.next = 179;
+          _context172.next = 180;
           return xlStylesCtx(tpl.zip);
-        case 179:
+        case 180:
           sctx = _context172.sent;
-          fitCells.forEach(function (_ref535) {
-            var _ref536 = _slicedToArray(_ref535, 3),
-              sh = _ref536[0],
-              ref = _ref536[1],
-              text = _ref536[2];
+          fitCells.forEach(function (_ref537) {
+            var _ref538 = _slicedToArray(_ref537, 3),
+              sh = _ref538[0],
+              ref = _ref538[1],
+              text = _ref538[2];
             return xlFitCellText(sh, ref, text, sctx);
           });
           xlStylesSave(tpl.zip, sctx);
           report.fittedCells = fitCells.length;
-        case 183:
+        case 184:
           ser = new XMLSerializer();
           XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n';
           out = function out(doc) {
@@ -25124,53 +25156,53 @@ function _buildEmartPickingWorkbook() {
           tpl.zip.file("xl/workbook.xml", out(tpl.wbXml));
           tpl.zip.file("xl/_rels/workbook.xml.rels", out(tpl.relsXml));
           if (!tpl.newParts.length) {
-            _context172.next = 201;
+            _context172.next = 202;
             break;
           }
-          _context172.next = 197;
+          _context172.next = 198;
           return tpl.zip.file("[Content_Types].xml").async("string");
-        case 197:
+        case 198:
           _ct = _context172.sent;
           add = tpl.newParts.map(function (p) {
             return "<Override PartName=\"".concat(p.part, "\" ContentType=\"").concat(p.type, "\"/>");
           }).join("");
           _ct = _ct.replace("</Types>", add + "</Types>");
           tpl.zip.file("[Content_Types].xml", _ct);
-        case 201:
+        case 202:
           if (!tpl.zip.file("xl/calcChain.xml")) {
-            _context172.next = 213;
+            _context172.next = 214;
             break;
           }
           tpl.zip.remove("xl/calcChain.xml");
-          _context172.next = 205;
+          _context172.next = 206;
           return tpl.zip.file("[Content_Types].xml").async("string");
-        case 205:
+        case 206:
           ct2 = _context172.sent;
           ct2 = ct2.replace(/<Override PartName="\/xl\/calcChain\.xml"[^>]*\/>/, "");
           tpl.zip.file("[Content_Types].xml", ct2);
-          _context172.next = 210;
+          _context172.next = 211;
           return tpl.zip.file("xl/_rels/workbook.xml.rels").async("string");
-        case 210:
+        case 211:
           wr = _context172.sent;
           wr = wr.replace(/<Relationship [^>]*Target="calcChain\.xml"[^>]*\/>/, "");
           tpl.zip.file("xl/_rels/workbook.xml.rels", wr);
-        case 213:
-          _context172.next = 215;
+        case 214:
+          _context172.next = 216;
           return tpl.zip.generateAsync({
             type: "uint8array",
             compression: "DEFLATE"
           });
-        case 215:
+        case 216:
           blob = _context172.sent;
           return _context172.abrupt("return", {
             bytes: blob,
             report: report
           });
-        case 217:
+        case 218:
         case "end":
           return _context172.stop();
       }
-    }, _callee164, null, [[68, 80, 83, 86], [117, 126, 129, 132]]);
+    }, _callee164, null, [[68, 80, 83, 86], [118, 127, 130, 133]]);
   }));
   return _buildEmartPickingWorkbook.apply(this, arguments);
 }
@@ -25413,9 +25445,9 @@ function _analyzeGsFrozenBuffer() {
               labs.sort(function (a, b) {
                 return a[0] - b[0];
               });
-              labs.forEach(function (_ref539) {
-                var _ref540 = _slicedToArray(_ref539, 2),
-                  v = _ref540[1];
+              labs.forEach(function (_ref541) {
+                var _ref542 = _slicedToArray(_ref541, 2),
+                  v = _ref542[1];
                 var code = v.slice(0, 4);
                 if (!labelOf[code]) labelOf[code] = v;
               });
@@ -29261,10 +29293,10 @@ function _buildEmartInvoiceWorkbook() {
                               }
                             }
                             var info = supSettings[label] && supSettings[label].info || {};
-                            Object.entries(EM_INV_INFO_CELLS).forEach(function (_ref545) {
-                              var _ref546 = _slicedToArray(_ref545, 2),
-                                key = _ref546[0],
-                                ref = _ref546[1];
+                            Object.entries(EM_INV_INFO_CELLS).forEach(function (_ref547) {
+                              var _ref548 = _slicedToArray(_ref547, 2),
+                                key = _ref548[0],
+                                ref = _ref548[1];
                               return setCellXml(tmp, ref, info[key] || null);
                             });
                           };
@@ -29547,10 +29579,10 @@ function _buildEmartInvoiceWorkbook() {
               });
               if (ov.centerName && !curN) edits.push([lay.centerName, ov.centerName]);
               if (ov.address && !curA) edits.push([lay.centerAddr, ov.address]);
-              edits.forEach(function (_ref541) {
-                var _ref542 = _slicedToArray(_ref541, 2),
-                  ref = _ref542[0],
-                  v = _ref542[1];
+              edits.forEach(function (_ref543) {
+                var _ref544 = _slicedToArray(_ref543, 2),
+                  ref = _ref544[0],
+                  v = _ref544[1];
                 return setCellXml(ws, ref, v);
               });
               if (edits.length) readSheetCells(ws, tpl.sst);
@@ -29767,10 +29799,10 @@ function _buildEmartInvoiceWorkbook() {
                 }
               }
               var info = s.info || {};
-              Object.entries(EM_INV_INFO_CELLS).forEach(function (_ref543) {
-                var _ref544 = _slicedToArray(_ref543, 2),
-                  key = _ref544[0],
-                  ref = _ref544[1];
+              Object.entries(EM_INV_INFO_CELLS).forEach(function (_ref545) {
+                var _ref546 = _slicedToArray(_ref545, 2),
+                  key = _ref546[0],
+                  ref = _ref546[1];
                 return info[key] && setCellXml(ws, ref, info[key]);
               });
               if (info.agent) {
@@ -32248,10 +32280,10 @@ function _downloadSevenPyeonsu() {
           return wb.xlsx.load(u8.buffer);
         case 14:
           txt = function txt(c) {
-            var _ref547, _c$value$result;
+            var _ref549, _c$value$result;
             return String(c && c.value != null ? _typeof(c.value) === "object" ? c.value.richText ? c.value.richText.map(function (t) {
               return t.text;
-            }).join("") : (_ref547 = (_c$value$result = c.value.result) !== null && _c$value$result !== void 0 ? _c$value$result : c.text) !== null && _ref547 !== void 0 ? _ref547 : "" : c.value : "").replace(/\s+/g, "");
+            }).join("") : (_ref549 = (_c$value$result = c.value.result) !== null && _c$value$result !== void 0 ? _c$value$result : c.text) !== null && _ref549 !== void 0 ? _ref549 : "" : c.value : "").replace(/\s+/g, "");
           };
           filled = 0;
           wb.worksheets.forEach(function (ws) {
@@ -33687,18 +33719,18 @@ function _gssSyncProductInfo() {
             });
           };
           Object.values(GSS_CODE_SEED).forEach(function (m) {
-            return Object.entries(m).forEach(function (_ref548) {
-              var _ref549 = _slicedToArray(_ref548, 2),
-                n = _ref549[0],
-                c = _ref549[1];
+            return Object.entries(m).forEach(function (_ref550) {
+              var _ref551 = _slicedToArray(_ref550, 2),
+                n = _ref551[0],
+                c = _ref551[1];
               return add(c, n, "");
             });
           });
-          GSS_SENT_LIST.forEach(function (_ref550) {
-            var _ref551 = _slicedToArray(_ref550, 3),
-              c = _ref551[0],
-              n = _ref551[1],
-              v = _ref551[2];
+          GSS_SENT_LIST.forEach(function (_ref552) {
+            var _ref553 = _slicedToArray(_ref552, 3),
+              c = _ref553[0],
+              n = _ref553[1],
+              v = _ref553[2];
             return add(c, n, gssSupKey(v), true);
           });
           _toConsumableArray(gssOrders).sort(function (a, b) {
@@ -33731,10 +33763,10 @@ function _gssSyncProductInfo() {
           return updateSetting(GSS_PI_KEY, authToken, function (v) {
             var out = _objectSpread({}, v || {});
             var bySku = new Map();
-            Object.entries(out).forEach(function (_ref552) {
-              var _ref553 = _slicedToArray(_ref552, 2),
-                k = _ref553[0],
-                e = _ref553[1];
+            Object.entries(out).forEach(function (_ref554) {
+              var _ref555 = _slicedToArray(_ref554, 2),
+                k = _ref555[0],
+                e = _ref555[1];
               return e && e.sku && !bySku.has(String(e.sku).trim()) && bySku.set(String(e.sku).trim(), k);
             });
             var touched = new Set();
@@ -33840,15 +33872,15 @@ function _gssPackOfFn() {
         case 5:
           info = _context200.t0;
           byCode = {};
-          Object.entries(info).forEach(function (_ref554) {
-            var _ref555 = _slicedToArray(_ref554, 2),
-              k = _ref555[0],
-              e = _ref555[1];
+          Object.entries(info).forEach(function (_ref556) {
+            var _ref557 = _slicedToArray(_ref556, 2),
+              k = _ref557[0],
+              e = _ref557[1];
             return !isPiCodeKey(k) && e && e.sku && !byCode[String(e.sku).trim()] && (byCode[String(e.sku).trim()] = e);
           });
-          return _context200.abrupt("return", function (_ref556) {
-            var name = _ref556.name,
-              code = _ref556.code;
+          return _context200.abrupt("return", function (_ref558) {
+            var name = _ref558.name,
+              code = _ref558.code;
             var e = gssInfoOf(info, name, code);
             return e && Number(e.packQty) > 0 ? Number(e.packQty) : 0;
           });
@@ -33965,7 +33997,7 @@ function _gssFillWithChoice() {
       while (1) switch (_context202.prev = _context202.next) {
         case 0:
           loadChoices = function () {
-            var _ref557 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee187() {
+            var _ref559 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee187() {
               var v, _yield$apiFetch$value5, m;
               return _regeneratorRuntime().wrap(function _callee187$(_context201) {
                 while (1) switch (_context201.prev = _context201.next) {
@@ -34006,10 +34038,10 @@ function _gssFillWithChoice() {
                     throw new Error("서버에서 신제품 공급사 선택을 못 읽었어요. 잠시 뒤 다시 눌러주세요.");
                   case 20:
                     m = {};
-                    Object.entries(v && _typeof(v) === "object" && v || {}).forEach(function (_ref558) {
-                      var _ref559 = _slicedToArray(_ref558, 2),
-                        k = _ref559[0],
-                        pv = _ref559[1];
+                    Object.entries(v && _typeof(v) === "object" && v || {}).forEach(function (_ref560) {
+                      var _ref561 = _slicedToArray(_ref560, 2),
+                        k = _ref561[0],
+                        pv = _ref561[1];
                       var i = k.indexOf("|");
                       if (i > 0 && k.slice(0, i) === choiceKind) m[k.slice(i + 1)] = pv;
                     });
@@ -34021,7 +34053,7 @@ function _gssFillWithChoice() {
               }, _callee187, null, [[2, 17]]);
             }));
             return function loadChoices() {
-              return _ref557.apply(this, arguments);
+              return _ref559.apply(this, arguments);
             };
           }();
           _context202.next = 3;
@@ -34236,6 +34268,7 @@ function _downloadGssPickingFile() {
             pivotForVendor: gssPivotForVendor,
             cloneNewVendor: true,
             keepAll: true,
+            hideUnordered: true,
             pivotFillInPlace: true,
             titleRow: 2,
             packCol: 3,
@@ -34692,10 +34725,10 @@ function _buildGssFillWorkbook() {
           });
           seed = {};
           (opts.seedParts || ["mds"]).forEach(function (pt) {
-            return Object.entries(GSS_CODE_SEED[pt] || {}).forEach(function (_ref560) {
-              var _ref561 = _slicedToArray(_ref560, 2),
-                n = _ref561[0],
-                c = _ref561[1];
+            return Object.entries(GSS_CODE_SEED[pt] || {}).forEach(function (_ref562) {
+              var _ref563 = _slicedToArray(_ref562, 2),
+                n = _ref563[0],
+                c = _ref563[1];
               return !seed[emartNorm(n)] && (seed[emartNorm(n)] = String(c));
             });
           });
@@ -34861,15 +34894,15 @@ function _buildGssFillWorkbook() {
                   return pivSup.get(n) === vn;
                 }) || null : null;
                 if (!pn) {
-                  pn = _toConsumableArray(pivVendors.entries()).filter(function (_ref562) {
-                    var _ref563 = _slicedToArray(_ref562, 2),
-                      v = _ref563[1];
+                  pn = _toConsumableArray(pivVendors.entries()).filter(function (_ref564) {
+                    var _ref565 = _slicedToArray(_ref564, 2),
+                      v = _ref565[1];
                     return v[vk];
                   }).sort(function (a, b) {
                     return b[1][vk] - a[1][vk];
-                  }).map(function (_ref564) {
-                    var _ref565 = _slicedToArray(_ref564, 1),
-                      n = _ref565[0];
+                  }).map(function (_ref566) {
+                    var _ref567 = _slicedToArray(_ref566, 1),
+                      n = _ref567[0];
                     return n;
                   })[0] || null;
                   if (pn) checkSup = true;
@@ -34949,10 +34982,10 @@ function _buildGssFillWorkbook() {
               centers: new Set(),
               news: []
             };
-            Object.entries(w.qty).forEach(function (_ref566) {
-              var _ref567 = _slicedToArray(_ref566, 2),
-                c = _ref567[0],
-                q = _ref567[1];
+            Object.entries(w.qty).forEach(function (_ref568) {
+              var _ref569 = _slicedToArray(_ref568, 2),
+                c = _ref569[0],
+                q = _ref569[1];
               x.qty += q;
               if (q) x.centers.add(c);
             });
@@ -35019,9 +35052,9 @@ function _buildGssFillWorkbook() {
               });
             });
           });
-          dateSheets.forEach(function (_ref568) {
-            var sh = _ref568.sh,
-              off = _ref568.off;
+          dateSheets.forEach(function (_ref570) {
+            var sh = _ref570.sh,
+              off = _ref570.off;
             var nd = ymdAddDays(dates.order, off);
             var b = sh.cells.get("B13");
             if (b && !b.f && typeof b.v === "number") setCellXml(sh, "B13", Number(nd.slice(2, 4)), {
@@ -35139,9 +35172,9 @@ function _buildGssFillWorkbook() {
                     fEl.textContent = fEl.textContent.replace(/(VLOOKUP\([^,]+,[^,]+,)\s*\d+\s*(,)/, "$1".concat(w.k, "$2"));
                     rowsHit.push(splitRef(ref));
                   });
-                  rowsHit.forEach(function (_ref569) {
-                    var r = _ref569.r,
-                      qc = _ref569.c;
+                  rowsHit.forEach(function (_ref571) {
+                    var r = _ref571.r,
+                      qc = _ref571.c;
                     var styleOf = function styleOf(ref) {
                       return sh.cells.get(ref) ? sh.cells.get(ref).el.getAttribute("s") : null;
                     };
@@ -36504,7 +36537,7 @@ function _migrateEmdeliShiftOnce() {
           now = localDateStr();
           months = [shiftDateStr("".concat(now.slice(0, 7), "-01"), -1).slice(0, 7), now.slice(0, 7)];
           read = function () {
-            var _ref570 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee192(key) {
+            var _ref572 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee192(key) {
               var r;
               return _regeneratorRuntime().wrap(function _callee192$(_context206) {
                 while (1) switch (_context206.prev = _context206.next) {
@@ -36526,7 +36559,7 @@ function _migrateEmdeliShiftOnce() {
               }, _callee192, null, [[0, 7]]);
             }));
             return function read(_x288) {
-              return _ref570.apply(this, arguments);
+              return _ref572.apply(this, arguments);
             };
           }();
           put = function put(key, value) {
@@ -36562,10 +36595,10 @@ function _migrateEmdeliShiftOnce() {
         case 28:
           entries = [];
           Object.values(src).forEach(function (v) {
-            return Object.entries(v && v.days || {}).forEach(function (_ref571) {
-              var _ref572 = _slicedToArray(_ref571, 2),
-                d = _ref572[0],
-                items = _ref572[1];
+            return Object.entries(v && v.days || {}).forEach(function (_ref573) {
+              var _ref574 = _slicedToArray(_ref573, 2),
+                d = _ref574[0],
+                items = _ref574[1];
               return entries.push([d, items, v.sups || [], (v && v.meta || {})[d]]);
             });
           });
@@ -36583,19 +36616,19 @@ function _migrateEmdeliShiftOnce() {
               meta: {}
             };
           };
-          entries.forEach(function (_ref573) {
-            var _ref574 = _slicedToArray(_ref573, 4),
-              d = _ref574[0],
-              items = _ref574[1],
-              sups = _ref574[2],
-              meta = _ref574[3];
+          entries.forEach(function (_ref575) {
+            var _ref576 = _slicedToArray(_ref575, 4),
+              d = _ref576[0],
+              items = _ref576[1],
+              sups = _ref576[2],
+              meta = _ref576[3];
             var nd = shiftDateStr(d, 1);
             var o = outOf(nd.slice(0, 7));
-            o.days[nd] = items.map(function (_ref575) {
-              var _ref576 = _slicedToArray(_ref575, 3),
-                name = _ref576[0],
-                si = _ref576[1],
-                qty = _ref576[2];
+            o.days[nd] = items.map(function (_ref577) {
+              var _ref578 = _slicedToArray(_ref577, 3),
+                name = _ref578[0],
+                si = _ref578[1],
+                qty = _ref578[2];
               var sup = sups[si] || "이마트델리";
               var i = o.sups.indexOf(sup);
               if (i === -1) i = o.sups.push(sup) - 1;
@@ -41466,10 +41499,10 @@ function _setBrandHidden() {
             var h = brandHiddenOf(v);
             var n = {
               suppliers: _toConsumableArray(h.suppliers),
-              products: Object.fromEntries(Object.entries(h.products).map(function (_ref577) {
-                var _ref578 = _slicedToArray(_ref577, 2),
-                  k = _ref578[0],
-                  a = _ref578[1];
+              products: Object.fromEntries(Object.entries(h.products).map(function (_ref579) {
+                var _ref580 = _slicedToArray(_ref579, 2),
+                  k = _ref580[0],
+                  a = _ref580[1];
                 return [k, _toConsumableArray(a || [])];
               })),
               at: _objectSpread({}, h.at)
@@ -43782,10 +43815,10 @@ function _unhideProductNames() {
             var h = brandHiddenOf(v);
             var products = {};
             var at = _objectSpread({}, h.at);
-            Object.entries(h.products).forEach(function (_ref579) {
-              var _ref580 = _slicedToArray(_ref579, 2),
-                sup = _ref580[0],
-                arr = _ref580[1];
+            Object.entries(h.products).forEach(function (_ref581) {
+              var _ref582 = _slicedToArray(_ref581, 2),
+                sup = _ref582[0],
+                arr = _ref582[1];
               var keep = (arr || []).filter(function (n) {
                 if (!set.has(String(n).trim())) return true;
                 delete at["".concat(sup, "|").concat(n)];
@@ -55708,8 +55741,8 @@ function _downloadStyledInspectionExcel() {
           blocks.forEach(function (blk) {
             GS_PIVOT_REFS = null;
             if (products.length > 1) {
-              var pvItems = blk.items.map(function (_ref581) {
-                var p = _ref581.p;
+              var pvItems = blk.items.map(function (_ref583) {
+                var p = _ref583.p;
                 return p;
               });
               var pvWs = addPickingPivotSheet(workbook, blk.key, pvItems, usedNames, date);
@@ -55720,8 +55753,8 @@ function _downloadStyledInspectionExcel() {
                 GS_PIVOT_REFS = pvWs.__pivotRefs || null;
               }
             }
-            blk.items.forEach(function (_ref582) {
-              var p = _ref582.p;
+            blk.items.forEach(function (_ref584) {
+              var p = _ref584.p;
               if (needsSupplierCopy(p)) {
                 addStyledInspectionSheet(workbook, customerVersionOfProduct(p), usedNames, date, false, supplierCopySheetName(p));
                 logLast("copy", {
@@ -55729,9 +55762,9 @@ function _downloadStyledInspectionExcel() {
                 });
               }
             });
-            blk.items.forEach(function (_ref583) {
-              var p = _ref583.p,
-                i = _ref583.i;
+            blk.items.forEach(function (_ref585) {
+              var p = _ref585.p,
+                i = _ref585.i;
               var style = getDangchakStyle(p.name);
               var noOrderCombined = style === "combined" && String(p.sku).startsWith("zero-");
               if (!noOrderCombined) {
@@ -56059,10 +56092,10 @@ function _downloadPyeonsuList() {
           center = _objectSpread(_objectSpread({}, ws.getCell("E13").alignment || {}), {}, {
             horizontal: "center"
           });
-          Object.entries(counts).forEach(function (_ref584) {
-            var _ref585 = _slicedToArray(_ref584, 2),
-              row = _ref585[0],
-              n = _ref585[1];
+          Object.entries(counts).forEach(function (_ref586) {
+            var _ref587 = _slicedToArray(_ref586, 2),
+              row = _ref587[0],
+              n = _ref587[1];
             var c = ws.getCell("E".concat(row));
             c.value = n;
             c.alignment = center;
@@ -56269,16 +56302,16 @@ function _downloadEmartPyeonsuList() {
           _context219.next = 28;
           break;
         case 38:
-          extras = _toConsumableArray(byVendor.entries()).filter(function (_ref586) {
-            var _ref587 = _slicedToArray(_ref586, 1),
-              v = _ref587[0];
+          extras = _toConsumableArray(byVendor.entries()).filter(function (_ref588) {
+            var _ref589 = _slicedToArray(_ref588, 1),
+              v = _ref589[0];
             return !used.has(v);
           });
           if (extras.length && lastVendorRow) {
             src = ws.getRow(lastVendorRow);
-            extras.forEach(function (_ref588, i) {
-              var _ref589 = _slicedToArray(_ref588, 2),
-                x = _ref589[1];
+            extras.forEach(function (_ref590, i) {
+              var _ref591 = _slicedToArray(_ref590, 2),
+                x = _ref591[1];
               var rn = lastVendorRow + 1 + i;
               ws.insertRow(rn, [], "i");
               var row = ws.getRow(rn);
@@ -56312,9 +56345,9 @@ function _downloadEmartPyeonsuList() {
           URL.revokeObjectURL(url);
           return _context219.abrupt("return", {
             counts: counts,
-            extras: extras.map(function (_ref590) {
-              var _ref591 = _slicedToArray(_ref590, 2),
-                x = _ref591[1];
+            extras: extras.map(function (_ref592) {
+              var _ref593 = _slicedToArray(_ref592, 2),
+                x = _ref593[1];
               return x.label;
             })
           });
@@ -64824,12 +64857,12 @@ function _partnerSupplierHistory() {
                 case 10:
                   _context224.next = 12;
                   return Promise.all(brandKeys.map(function () {
-                    var _ref593 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee207(_ref592) {
-                      var _ref594, brand, keyOf, _r16, days;
+                    var _ref595 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee207(_ref594) {
+                      var _ref596, brand, keyOf, _r16, days;
                       return _regeneratorRuntime().wrap(function _callee207$(_context223) {
                         while (1) switch (_context223.prev = _context223.next) {
                           case 0:
-                            _ref594 = _slicedToArray(_ref592, 2), brand = _ref594[0], keyOf = _ref594[1];
+                            _ref596 = _slicedToArray(_ref594, 2), brand = _ref596[0], keyOf = _ref596[1];
                             _context223.prev = 1;
                             _context223.next = 4;
                             return apiFetch("/settings/".concat(keyOf(m)), authToken);
@@ -64853,7 +64886,7 @@ function _partnerSupplierHistory() {
                       }, _callee207, null, [[1, 9]]);
                     }));
                     return function (_x289) {
-                      return _ref593.apply(this, arguments);
+                      return _ref595.apply(this, arguments);
                     };
                   }()));
                 case 12:
