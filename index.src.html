@@ -22286,16 +22286,20 @@ function NoPackAlert({ channel, label, authToken, items, infoKey, nudge, onSaved
 function InactiveOrderAlert({ channel, label, activeDate, authToken, items, onRestore }) {
   const key = `inactive_order_ack_${channel}`;
   const saved = useSetting(key, authToken);
+  // 2026-12-26: "발행 안 함" 확인 기록(서버)을 다 받기 전에 창이 먼저 떴다가, 기록이 도착하면 2~3초 뒤 저절로 사라지던 문제
+  //  → 확인 기록을 받은 뒤에만 판단 (기록이 없으면 그때 띄우고 계속 떠 있음)
+  useSettingsTick([key]);
+  const ackReady = key in SETTING_CACHE;
   const [snoozed, setSnoozed] = useState({});
   const [busy, setBusy] = useState(false);
   const [agree, setAgree] = useState(false);
   const [done, setDone] = useState("");
   const [needCheck, setNeedCheck] = useState(false); // 체크 안 하고 [발행 안 함]을 누르면 체크칸을 강조
   const found = useMemo(() => {
-    if (!activeDate || !items || !items.length) return [];
+    if (!activeDate || !items || !items.length || !ackReady) return [];
     const ack = (saved && saved.d && saved.d[activeDate]) || {};
     return items.filter((x) => !(Number(ack[x.code]) >= x.qty));
-  }, [items, saved, activeDate]);
+  }, [items, saved, activeDate, ackReady]);
   useEffect(() => (setAgree(false), setNeedCheck(false)), [activeDate, found.length]);
   if (done && !found.length)
     return createPortal(

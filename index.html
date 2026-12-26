@@ -43506,6 +43506,8 @@ function InactiveOrderAlert(_ref356) {
     onRestore = _ref356.onRestore;
   var key = "inactive_order_ack_".concat(channel);
   var saved = useSetting(key, authToken);
+  useSettingsTick([key]);
+  var ackReady = (key in SETTING_CACHE);
   var _useState495 = useState({}),
     _useState496 = _slicedToArray(_useState495, 2),
     snoozed = _useState496[0],
@@ -43527,12 +43529,12 @@ function InactiveOrderAlert(_ref356) {
     needCheck = _useState504[0],
     setNeedCheck = _useState504[1];
   var found = useMemo(function () {
-    if (!activeDate || !items || !items.length) return [];
+    if (!activeDate || !items || !items.length || !ackReady) return [];
     var ack = saved && saved.d && saved.d[activeDate] || {};
     return items.filter(function (x) {
       return !(Number(ack[x.code]) >= x.qty);
     });
-  }, [items, saved, activeDate]);
+  }, [items, saved, activeDate, ackReady]);
   useEffect(function () {
     return setAgree(false), setNeedCheck(false);
   }, [activeDate, found.length]);
