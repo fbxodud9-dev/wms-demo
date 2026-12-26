@@ -4161,7 +4161,13 @@ function WMSApp() {
     if (!authToken || !gsSuperOrders.length) return;
     const live = gsSuperOrders.filter((o) => o.createdAt && o.createdAt >= GSS_LIVE_FROM);
     if (!live.length) return;
-    const timer = setTimeout(() => syncPackedDaily(live, authToken, gssuperDailyKey, (d) => computeGssDailySnapshot(live, d)).catch((e) => console.warn("GS슈퍼 일별 집계 저장 실패:", e.message)), 4300);
+    const timer = setTimeout(
+      () =>
+        syncPackedDaily(live, authToken, gssuperDailyKey, (d) => computeGssDailySnapshot(live, d))
+          .then(() => gssPruneDaily(gsSuperOrders, authToken))
+          .catch((e) => console.warn("GS슈퍼 일별 집계 저장 실패:", e.message)),
+      4300
+    );
     return () => clearTimeout(timer);
   }, [gsSuperOrders, authToken]);
   // 세븐 냉동 일별 집계 스냅샷 (daily_sevenfrozen_YYYYMM)
@@ -8760,6 +8766,28 @@ async function syncPackedDaily(list, authToken, keyOf, computeFn) {
     });
   }
 }
+// GS슈퍼 스냅샷 정리: 서버에 발주가 남아 있는 기간인데 그날 발주가 없으면(지웠으면) 저장된 스냅샷도 지움
+//  (안 지우면 그 날짜가 보관 기간을 지난 뒤 지운 발주 숫자가 다시 보임)
+async function gssPruneDaily(gssOrders, authToken) {
+  const minD = gssMinOrderDate(gssOrders);
+  if (!minD) return;
+  const has = new Set(gssOrders.map((o) => o.createdAt));
+  const months = new Set();
+  for (let d = minD; d <= todayStr() && months.size < 4; d = ymdAddDays(d, 1)) months.add(d.slice(0, 7));
+  ymdAddDays(todayStr(), 7) && months.add(ymdAddDays(todayStr(), 7).slice(0, 7));
+  for (const month of months) {
+    const key = gssuperDailyKey(month);
+    const cur = SETTING_CACHE[key];
+    if (!cur || !cur.days) continue;
+    const stale = Object.keys(cur.days).filter((d) => d >= minD && !has.has(d));
+    if (!stale.length) continue;
+    await updateSetting(key, authToken, (v) => {
+      const days = { ...(v.days || {}) };
+      stale.forEach((d) => delete days[d]);
+      return { sups: v.sups || [], days };
+    });
+  }
+}
 function frozenSupplierRegionQty(frozenOrders, date, supplier) {
   const out = {};
   const k = dailySupKey(supplier);
@@ -9074,9 +9102,19 @@ function computeGssDailySnapshot(gssOrders, date) {
   return { products: sortDailyProducts(Array.from(m.values())) };
 }
 // 그날 GS슈퍼 발주 기준 집계(연동 날짜만): 발주가 남아 있으면 지금 계산, 지워졌으면 저장된 스냅샷
+// 서버에 남아 있는 GS슈퍼 발주 중 가장 이른 날짜: 이 날짜 이후는 발주가 원본 (발주를 지웠으면 그날은 0, 저장된 스냅샷 안 씀)
+//  2026-12-26: 날짜가 잘못 들어간 발주(12/27 일요일)를 지우고 다시 올려도 12/27 스냅샷이 남아 숫자가 계속 보이던 문제
+const GSS_MIN_CACHE = new WeakMap();
+function gssMinOrderDate(gssOrders) {
+  if (!gssOrders || !gssOrders.length) return null;
+  if (!GSS_MIN_CACHE.has(gssOrders)) GSS_MIN_CACHE.set(gssOrders, gssOrders.reduce((m, o) => (o.createdAt && (!m || o.createdAt < m) ? o.createdAt : m), null));
+  return GSS_MIN_CACHE.get(gssOrders);
+}
 function gssDayOf(gssOrders, date, savedMonth) {
   if (!date || date < GSS_LIVE_FROM) return null;
   if (gssOrders.some((o) => o.createdAt === date)) return computeGssDailySnapshot(gssOrders, date);
+  const minD = gssMinOrderDate(gssOrders);
+  if (minD && date >= minD) return null;
   const st = packEmartMonth(savedMonth)[date];
   return st && (st.products || []).length ? st : null;
 }
@@ -17354,6 +17392,28 @@ function gssPivotForVendor(tpl, vendor) {
   });
   return best ? best.pn : null;
 }
+// GS슈퍼 작업일 = 납품일자 하루 전. 단 그날이 일요일이면 토요일 (일요일은 작업 안 함, 2026-12-26:
+//  12/25(금) 발주 → 12/28(월) 납품은 12/26(토) 작업인데 12/27(일)로 잡혀 피킹지·일별 집계·대시보드가 하루 밀리던 문제)
+//  - GS슈퍼(조리센터)·엠디에스: 전날 오후 발주 → 다음 날 작업 = 납품일자 하루 전 (일요일이면 토요일)
+//  - 프레시지 등(일배·저온센터 + 영진·엠즈): 당일 발주 당일 작업 = 납품일자 이틀 전. 발주일자가 그보다 늦으면 발주일자
+//    (2026-12-26 받은 파일: 발주 12/25(성탄절)·12/26 섞여 있어도 납품 12/28(월) → 둘 다 12/26(토) 작업. 12/24 영진: 발주 12/24 → 납품 12/26 → 12/24 작업)
+//    일요일이 나오면 월요일 (일요일은 작업 안 함)
+const gssIsSunday = (ymd) => {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay() === 0;
+};
+function gssWorkDateOf(inDate, part, orderDate) {
+  if (part === "fresh") {
+    let w = ymdAddDays(inDate, -2);
+    if (orderDate && orderDate > w && orderDate < inDate) w = orderDate;
+    if (gssIsSunday(w)) w = ymdAddDays(w, 1);
+    if (w >= inDate) w = ymdAddDays(inDate, -1);
+    return w;
+  }
+  let w = ymdAddDays(inDate, -1);
+  if (gssIsSunday(w)) w = ymdAddDays(w, -1);
+  return w;
+}
 function gssPartOfOrder(o) {
   const sup = String(o.supplier || "");
   if (/엠디에스/.test(sup)) return "mds";
@@ -17732,7 +17792,10 @@ function gssDatesOf(rows, date) {
   const cnt = {};
   rows.forEach((r) => r.due && (cnt[r.due] = (cnt[r.due] || 0) + 1));
   const due = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
-  return { order: ymdAddDays(date, -1), deliv: due ? due[0] : ymdAddDays(date, 1) };
+  // 프레시지 등(당일 발주 당일 작업, 2026-12-26): 원본 A1 발주일 = 작업일 (원본 "12/21 · 12/23 점입고"처럼 납품 이틀 전)
+  const freshN = rows.filter((r) => gssPartOfOrder({ supplier: r.vendor, storeCode: r.center }) === "fresh").length;
+  const isFresh = rows.length > 0 && freshN * 2 > rows.length;
+  return { order: isFresh ? date : ymdAddDays(date, -1), deliv: due ? due[0] : ymdAddDays(date, isFresh ? 2 : 1) };
 }
 async function downloadGssPickingFile(part, rows, date, customTpl, activeName, opts = {}) {
   const buf = customTpl ? customTpl.buffer.slice(0) : await fetchGssTemplate(part);
@@ -19263,7 +19326,8 @@ function EmartOrderPage({ emartOrders, items, onUpload, onDeleteDate, onRegister
         if (isGss) {
           if (!parsed.length) throw new Error(`${f.name}: 발주 수량이 있는 줄이 없어요.`);
           parsed.forEach((r) => {
-            r.date = r.inDate ? ymdAddDays(r.inDate, -1) : r.orderDate ? ymdAddDays(r.orderDate, 1) : todayStr();
+            const part = gssPartOfOrder({ supplier: r.vendor, storeCode: r.center });
+            r.date = r.inDate ? gssWorkDateOf(r.inDate, part, r.orderDate) : r.orderDate ? (part === "fresh" ? r.orderDate : ymdAddDays(r.orderDate, 1)) : todayStr();
             r.due = r.inDate || "";
           });
         }
@@ -19543,7 +19607,7 @@ function EmartOrderPage({ emartOrders, items, onUpload, onDeleteDate, onRegister
               <>
                 GS 협력사 사이트의 <b>주문서(ordview) 파일</b>을 올리면 GS슈퍼 발주가 등록돼요. 공급사마다 파일 하나씩, 여러 개를 한 번에 골라도 돼요. (주문자가 "GS슈퍼"인 파일만 받아요)
                 <br />
-                <b>작업 날짜 = 납품일자 하루 전</b>으로 자동으로 정해져요. 오늘 오후 발주와 내일 오전 추가발주는 같은 작업일로 합쳐지고, 같은 발주번호는 다시 올려도 한 번만 들어가요. 상품은 상품마스터에 GS슈퍼 상품으로 자동 등록돼요.
+                <b>작업 날짜</b>는 납품일자로 자동으로 정해져요: GS슈퍼(조리센터)·엠디에스는 납품일 하루 전, 프레시지 등(일배·저온, 영진·엠즈)은 당일 작업이라 납품일 이틀 전 (일요일은 작업 안 하는 날로 봐요). 오늘 오후 발주와 내일 오전 추가발주는 같은 작업일로 합쳐지고, 같은 발주번호는 다시 올려도 한 번만 들어가요. 상품은 상품마스터에 GS슈퍼 상품으로 자동 등록돼요.
               </>
             ) : isBgf ? (
               <>
