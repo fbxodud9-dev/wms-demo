@@ -17402,9 +17402,34 @@ const gssIsSunday = (ymd) => {
   const [y, m, d] = ymd.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay() === 0;
 };
+// 당일 발주 당일 작업 상품 (2026-12-27 현장에서 받은 "당일발주 당일 작업 제품 리스트" 그대로, 35개)
+//  같은 공급사라도 상품마다 다름: 흥선 가마솥 미니족발(일배)은 당일, 흥선 조리 마늘편육(500g)·족발편육은 전날 발주 다음 날 작업
+const GSS_SAMEDAY_LIST = [
+  "[THEEASY]얼얼한마라샹궈_345G", "프레시지)N매콤깻잎순대볶음627g", "프레시지)기사식당돼지불고기", "프레시지)마라탕키트400g", "프레시지)매콤오돌뼈볶음600g",
+  "프레시지)우삼겹순두부찌개605g", "프레시지)자이언트부대찌개_698g", "프레시지)소고기야끼소바407.7g", "프레시지 북촌소고기순두부찌개605G", "매콤칼칼부대찌개",
+  "프레시지)어반다이닝보일링씨푸드1512g", "리얼)쫄깃한모짜렐라치즈75G", "리얼)쫄깃한스트링치즈152G(19G*8)",
+  "서울우유)초코크림빵130g", "서울우유크림빵130g", "서울우유크림카스테라", "태극당)미니맘모스빵180g", "태극당)버터크림빵100g", "태극당)오란다빵90g",
+  "달빛한상)매콤순대곱창200g", "달빛한상)매콤실껍데기180g", "달빛한상)매콤실막창140g", "달빛한상)탱글탱글통편육200g", "대광)순살불족발슬라이스200g",
+  "매일우유)깨찰빵(솔티밀크)70g", "매일우유)깨찰빵(커스타드)70g", "본죽)초코케이크90g", "자개케이크(우유크림)110g", "자개케이크(인절미맛크림)110g",
+  "짤랑이)단짠황치즈케이크130g", "호빵맨)달콤고구마케이크130g", "엠즈)허쉬모어딥쇼콜라케이크600g",
+  "온작)이영자곱창전골400g", "이영자의쫀득한입벌집껍데기(250g)", "흥선)가마솥 미니족발350g",
+];
+// 같은 리스트 아래 "익일작업"으로 따로 적어 준 상품 (센터가 바뀌어도 다음 날 작업)
+const GSS_NEXTDAY_LIST = ["발)마늘편육(흥선_500g)", "발)족발편육"];
+const gssDayNorm = (n) => String(n || "").replace(/\s+/g, "").toLowerCase();
+const GSS_SAMEDAY_SET = new Set(GSS_SAMEDAY_LIST.map(gssDayNorm));
+const GSS_NEXTDAY_SET = new Set(GSS_NEXTDAY_LIST.map(gssDayNorm));
+// 당일 작업 상품인지: 리스트에 있으면 당일, "익일작업" 리스트면 다음 날, 둘 다 없는 상품(신제품 등)은 탭 기준 (프레시지 등 = 당일)
+function gssIsSameDay(name, part) {
+  const n = gssDayNorm(name);
+  if (GSS_SAMEDAY_SET.has(n)) return true;
+  if (GSS_NEXTDAY_SET.has(n)) return false;
+  return part === "fresh";
+}
 // 2026-12-27 사용자: 센터는 7일 다 작업 → 요일 예외 없음
-function gssWorkDateOf(inDate, part) {
-  return ymdAddDays(inDate, part === "fresh" ? -2 : -1);
+//  당일 작업 상품 = 납품일 − 2, 그 밖(전날 발주 다음 날 작업) = 납품일 − 1
+function gssWorkDateOf(inDate, part, name) {
+  return ymdAddDays(inDate, gssIsSameDay(name, part) ? -2 : -1);
 }
 function gssPartOfOrder(o) {
   const sup = String(o.supplier || "");
@@ -18866,10 +18891,14 @@ function gssMisdated(orders) {
   const out = [];
   orders.forEach((o) => {
     if (!o.deliveryDate || !o.createdAt || o.createdAt < GSS_LIVE_FROM) return;
-    const lines = (o.lines || []).filter((l) => (Number(l.changedQty ?? l.qty) || 0) > 0);
-    if (!lines.length) return;
-    const to = gssWorkDateOf(o.deliveryDate, gssPartOfOrder(o));
-    if (to !== o.createdAt) out.push({ o, to, lines });
+    const part = gssPartOfOrder(o);
+    const byTo = new Map(); // 상품마다 작업일이 다를 수 있어서(당일·익일 상품) 줄마다 계산
+    (o.lines || []).forEach((l) => {
+      if (!((Number(l.changedQty ?? l.qty) || 0) > 0)) return;
+      const to = gssWorkDateOf(o.deliveryDate, part, l.name);
+      if (to !== o.createdAt) (byTo.get(to) || byTo.set(to, []).get(to)).push(l);
+    });
+    byTo.forEach((lines, to) => out.push({ o, to, lines }));
   });
   return out;
 }
@@ -18894,6 +18923,10 @@ function GssMisdatedBanner({ orders, authToken, onZeroLines }) {
     setBusy(true);
     try {
       const have = new Map(orders.map((o) => [`${o.orderNo}|${o.createdAt}`, o]));
+      // 화면엔 최근 날짜만 불러와 있어서, 옮겨 갈 날짜의 발주를 서버에서 직접 받아 확인 (이미 있거나 0으로 지워진 발주를 놓치지 않게)
+      const toDates = [...new Set(list.map((x) => x.to))];
+      const extra = await apiFetch(`/orders?dates=${toDates.join(",")}`, authToken);
+      ((extra && extra.orders) || []).map(mapOrderFromApi).forEach((o) => o.channel === "GSSUPER" && have.set(`${o.orderNo}|${o.createdAt}`, o));
       const toPost = [];
       const fix = []; // 맞는 날짜에 이미 있는데 0으로 지워져 있던 줄 → 수량 되살림
       list.forEach(({ o, to, lines }) => {
@@ -18915,6 +18948,19 @@ function GssMisdatedBanner({ orders, authToken, onZeroLines }) {
         lines.forEach((l) => {
           const tl = (t.lines || []).find((x) => x.sku === l.sku);
           if (tl && !(Number(tl.changedQty ?? tl.qty) > 0)) fix.push([t.id, l.sku, Number(l.changedQty ?? l.qty) || 0]);
+          else if (!tl && !have.has(`${o.orderNo}#${l.sku}|${to}`))
+            // 맞는 날짜에 같은 발주번호는 있는데 이 상품 줄이 없으면 "발주번호#상품코드"로 따로 (추가발주 새 상품과 같은 방식)
+            toPost.push({
+              orderNo: `${o.orderNo}#${l.sku}`,
+              orderDate: to,
+              deliveryDate: o.deliveryDate,
+              customer: o.customer,
+              storeCode: o.storeCode,
+              supplier: o.supplier,
+              supplierCode: o.supplierCode,
+              channel: "GSSUPER",
+              lines: [{ sku: l.sku, name: l.name, qty: Number(l.changedQty ?? l.qty) || 0, packQty: l.packQty, location: l.location, unit: l.unit }],
+            });
         });
       });
       if (toPost.length) await apiFetch("/orders/bulk", authToken, { method: "POST", body: { orders: toPost, meta: { files: ["GS슈퍼 날짜 바로잡기"], page: "GS슈퍼 피킹지", notes: "작업일 규칙 변경 전 발주를 맞는 날짜로 옮김" } } });
@@ -19406,7 +19452,8 @@ function EmartOrderPage({ emartOrders, items, onUpload, onDeleteDate, onRegister
           if (!parsed.length) throw new Error(`${f.name}: 발주 수량이 있는 줄이 없어요.`);
           parsed.forEach((r) => {
             const part = gssPartOfOrder({ supplier: r.vendor, storeCode: r.center });
-            r.date = r.inDate ? gssWorkDateOf(r.inDate, part) : r.orderDate ? (part === "fresh" ? r.orderDate : ymdAddDays(r.orderDate, 1)) : todayStr();
+            const same = gssIsSameDay(r.name, part);
+            r.date = r.inDate ? gssWorkDateOf(r.inDate, part, r.name) : r.orderDate ? (same ? r.orderDate : ymdAddDays(r.orderDate, 1)) : todayStr();
             r.due = r.inDate || "";
           });
         }
