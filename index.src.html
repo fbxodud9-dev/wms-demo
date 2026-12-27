@@ -17392,32 +17392,23 @@ function gssPivotForVendor(tpl, vendor) {
   });
   return best ? best.pn : null;
 }
-// GS슈퍼 작업일 (2026-12-26, 파트별):
-//  12/25(금) 발주 → 12/28(월) 납품은 12/26(토) 작업인데 12/27(일)로 잡혀 피킹지·일별 집계·대시보드가 하루 밀리던 문제)
-//  - GS슈퍼(조리센터)·엠디에스: 전날 오후 발주 → 다음 날 작업 = 발주일+1 (납품일 하루 전까지)
-//  - 프레시지 등(일배·저온센터 + 영진·엠즈): 당일 발주 당일 작업 = 납품일자 이틀 전. 발주일자가 그보다 늦으면 발주일자
-//    (2026-12-26 받은 파일: 발주 12/25(성탄절)·12/26 섞여 있어도 납품 12/28(월) → 둘 다 12/26(토) 작업. 12/24 영진: 발주 12/24 → 납품 12/26 → 12/24 작업)
-//    일요일이 나오면 월요일 (일요일은 작업 안 함)
+// GS슈퍼 작업일 (2026-12-27 최종): **납품일자만 보고** 정함 — 발주일자는 안 씀
+//  같은 납품일 발주가 발주일자만 다르게(전날 발주분·당일 발주분) 한 파일에 섞여 오기 때문
+//  (12/27 프레시오늘: 발주 12/26 14줄 + 12/27 15줄, 납품 모두 12/29 → 발주일로 나누면 피킹지가 12/27·12/28 두 날로 쪼개짐)
+//  - GS슈퍼(조리센터)·엠디에스: 납품일 하루 전 (일요일도 작업: 12/26 한국데리카 납품 12/28 → 12/27 작업)
+//  - 프레시지 등(일배·저온센터 + 영진·엠즈, 당일 발주 당일 작업): 납품일 이틀 전, 일요일이면 월요일
+//    (12/26 프레시지: 납품 12/28(월) → 12/26(토). 12/24 영진: 납품 12/26 → 12/24)
 const gssIsSunday = (ymd) => {
   const [y, m, d] = ymd.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay() === 0;
 };
-function gssWorkDateOf(inDate, part, orderDate) {
+function gssWorkDateOf(inDate, part) {
   if (part === "fresh") {
     let w = ymdAddDays(inDate, -2);
-    if (orderDate && orderDate > w && orderDate < inDate) w = orderDate;
     if (gssIsSunday(w)) w = ymdAddDays(w, 1);
-    if (w >= inDate) w = ymdAddDays(inDate, -1);
     return w;
   }
-  // GS슈퍼·엠디에스: 발주 다음 날 작업 (일요일도 작업). 납품일 하루 전을 넘지 않게
-  //  (2026-12-26 한국데리카: 발주 12/26(토) → 납품 12/28(월) = 12/27(일) 작업. 발주 12/25(휴일) → 납품 12/28 = 12/26)
-  let w = ymdAddDays(inDate, -1);
-  if (orderDate && orderDate < inDate) {
-    const next = ymdAddDays(orderDate, 1);
-    if (next < w) w = next;
-  }
-  return w;
+  return ymdAddDays(inDate, -1);
 }
 function gssPartOfOrder(o) {
   const sup = String(o.supplier || "");
@@ -18874,6 +18865,92 @@ function GsSuperInvoiceView({ orders = [], authToken }) {
     </div>
   );
 }
+// 작업일 규칙이 바뀌기 전에 올라가 날짜가 틀린 GS슈퍼 발주 (납품일자로 다시 계산한 날짜와 다름) - 2026-12-27
+function gssMisdated(orders) {
+  const out = [];
+  orders.forEach((o) => {
+    if (!o.deliveryDate || !o.createdAt || o.createdAt < GSS_LIVE_FROM) return;
+    const lines = (o.lines || []).filter((l) => (Number(l.changedQty ?? l.qty) || 0) > 0);
+    if (!lines.length) return;
+    const to = gssWorkDateOf(o.deliveryDate, gssPartOfOrder(o));
+    if (to !== o.createdAt) out.push({ o, to, lines });
+  });
+  return out;
+}
+function GssMisdatedBanner({ orders, authToken, onZeroLines }) {
+  const list = useMemo(() => gssMisdated(orders), [orders]);
+  const [busy, setBusy] = useState(false);
+  if (!list.length) return null;
+  const groups = new Map();
+  list.forEach(({ o, to, lines }) => {
+    const k = `${gssSupKey(o.supplier)}|${o.createdAt}|${to}`;
+    const g = groups.get(k) || { sup: gssSupKey(o.supplier), from: o.createdAt, to, n: 0, qty: 0 };
+    g.n++;
+    g.qty += lines.reduce((a, l) => a + (Number(l.changedQty ?? l.qty) || 0), 0);
+    groups.set(k, g);
+  });
+  const gl = [...groups.values()].sort((a, b) => (a.from + a.sup < b.from + b.sup ? -1 : 1));
+  const total = gl.reduce((a, g) => a + g.qty, 0);
+  const fmt = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+  const run = async () => {
+    const txt = gl.map((g) => `· ${g.sup}: ${fmt(g.from)} → ${fmt(g.to)} (${g.n}건 · ${g.qty.toLocaleString()}개)`).join("\n");
+    if (!window.confirm(`날짜가 잘못 들어간 GS슈퍼 발주를 맞는 날짜로 옮길까요?\n\n${txt}\n\n· 수량은 그대로 옮겨지고, 원래 날짜에서는 빠져요 (0 처리)\n· 맞는 날짜에 같은 발주가 이미 있으면 그쪽 수량을 쓰고 원래 날짜만 빼요\n· 피킹지·거래명세서·일별 집계·대시보드가 같이 바뀌어요`)) return;
+    setBusy(true);
+    try {
+      const have = new Map(orders.map((o) => [`${o.orderNo}|${o.createdAt}`, o]));
+      const toPost = [];
+      const fix = []; // 맞는 날짜에 이미 있는데 0으로 지워져 있던 줄 → 수량 되살림
+      list.forEach(({ o, to, lines }) => {
+        const t = have.get(`${o.orderNo}|${to}`);
+        if (!t) {
+          toPost.push({
+            orderNo: o.orderNo,
+            orderDate: to,
+            deliveryDate: o.deliveryDate,
+            customer: o.customer,
+            storeCode: o.storeCode,
+            supplier: o.supplier,
+            supplierCode: o.supplierCode,
+            channel: "GSSUPER",
+            lines: lines.map((l) => ({ sku: l.sku, name: l.name, qty: Number(l.changedQty ?? l.qty) || 0, packQty: l.packQty, location: l.location, unit: l.unit })),
+          });
+          return;
+        }
+        lines.forEach((l) => {
+          const tl = (t.lines || []).find((x) => x.sku === l.sku);
+          if (tl && !(Number(tl.changedQty ?? tl.qty) > 0)) fix.push([t.id, l.sku, Number(l.changedQty ?? l.qty) || 0]);
+        });
+      });
+      if (toPost.length) await apiFetch("/orders/bulk", authToken, { method: "POST", body: { orders: toPost, meta: { files: ["GS슈퍼 날짜 바로잡기"], page: "GS슈퍼 피킹지", notes: "작업일 규칙 변경 전 발주를 맞는 날짜로 옮김" } } });
+      for (const [id, sku, q] of fix) await apiFetch(`/orders/${id}/lines/${encodeURIComponent(sku)}`, authToken, { method: "PATCH", body: { changedQty: q } });
+      const pairs = list.flatMap(({ o, lines }) => lines.map((l) => [o.id, l.sku]));
+      await onZeroLines(pairs);
+      logUi("gss_fix_dates", `GS슈퍼 날짜 바로잡기`, { groups: gl.map((g) => `${g.sup} ${g.from}→${g.to} ${g.n}건 ${g.qty}개`) });
+      window.alert(`옮겼어요: ${gl.length}묶음 · 총 ${total.toLocaleString()}개`);
+    } catch (e) {
+      window.alert(`옮기지 못했어요: ${e.message}\n새로고침한 뒤 다시 눌러 주세요 (이미 옮겨진 건 두 번 옮겨지지 않아요).`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div style={{ background: "#FFF4E5", border: "1px solid #F0B35A", borderRadius: 10, padding: "12px 14px", marginBottom: 14, fontSize: 13 }}>
+      <div style={{ fontWeight: 800, color: "#9A5B00", marginBottom: 6 }}>날짜가 잘못 들어간 GS슈퍼 발주가 있어요 · 총 {total.toLocaleString()}개</div>
+      <div style={{ color: T.inkSoft, marginBottom: 8, lineHeight: 1.6 }}>
+        작업일 규칙(납품일자 기준)이 바뀌기 전에 올라간 발주예요. 아래 버튼을 누르면 맞는 날짜로 수량이 바로 옮겨져요.
+        {gl.slice(0, 8).map((g) => (
+          <div key={g.sup + g.from + g.to}>
+            · <b>{g.sup}</b> {fmt(g.from)} → <b>{fmt(g.to)}</b> ({g.n}건 · {g.qty.toLocaleString()}개)
+          </div>
+        ))}
+        {gl.length > 8 && <div>… 외 {gl.length - 8}묶음</div>}
+      </div>
+      <button disabled={busy} onClick={run} style={{ background: "#C2410C", color: "#fff", border: "none", borderRadius: 8, padding: "8px 14px", fontWeight: 700, cursor: busy ? "default" : "pointer", fontFamily: "inherit" }}>
+        {busy ? "옮기는 중..." : "맞는 날짜로 옮기기"}
+      </button>
+    </div>
+  );
+}
 function GsSuperPickingView({ orders = [], authToken, onZeroLines }) {
   const [part, setPart] = useState("super");
   const byPart = useMemo(() => {
@@ -18883,6 +18960,7 @@ function GsSuperPickingView({ orders = [], authToken, onZeroLines }) {
   }, [orders]);
   return (
     <div>
+      {onZeroLines && <GssMisdatedBanner orders={orders} authToken={authToken} onZeroLines={onZeroLines} />}
       <div style={{ display: "inline-flex", gap: 4, padding: 4, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 11, marginBottom: 14 }}>
         {GSS_PARTS.map((p) => {
           const on = p === part;
@@ -19332,7 +19410,7 @@ function EmartOrderPage({ emartOrders, items, onUpload, onDeleteDate, onRegister
           if (!parsed.length) throw new Error(`${f.name}: 발주 수량이 있는 줄이 없어요.`);
           parsed.forEach((r) => {
             const part = gssPartOfOrder({ supplier: r.vendor, storeCode: r.center });
-            r.date = r.inDate ? gssWorkDateOf(r.inDate, part, r.orderDate) : r.orderDate ? (part === "fresh" ? r.orderDate : ymdAddDays(r.orderDate, 1)) : todayStr();
+            r.date = r.inDate ? gssWorkDateOf(r.inDate, part) : r.orderDate ? (part === "fresh" ? r.orderDate : ymdAddDays(r.orderDate, 1)) : todayStr();
             r.due = r.inDate || "";
           });
         }
@@ -19612,7 +19690,7 @@ function EmartOrderPage({ emartOrders, items, onUpload, onDeleteDate, onRegister
               <>
                 GS 협력사 사이트의 <b>주문서(ordview) 파일</b>을 올리면 GS슈퍼 발주가 등록돼요. 공급사마다 파일 하나씩, 여러 개를 한 번에 골라도 돼요. (주문자가 "GS슈퍼"인 파일만 받아요)
                 <br />
-                <b>작업 날짜</b>는 납품일자로 자동으로 정해져요: GS슈퍼(조리센터)·엠디에스는 발주 다음 날(납품일 하루 전까지), 프레시지 등(일배·저온, 영진·엠즈)은 당일 작업이라 납품일 이틀 전(일요일이면 월요일). 오늘 오후 발주와 내일 오전 추가발주는 같은 작업일로 합쳐지고, 같은 발주번호는 다시 올려도 한 번만 들어가요. 상품은 상품마스터에 GS슈퍼 상품으로 자동 등록돼요.
+                <b>작업 날짜</b>는 납품일자로 자동으로 정해져요: GS슈퍼(조리센터)·엠디에스는 납품일 하루 전, 프레시지 등(일배·저온, 영진·엠즈)은 당일 작업이라 납품일 이틀 전(일요일이면 월요일). 발주일자는 안 봐요. 오늘 오후 발주와 내일 오전 추가발주는 같은 작업일로 합쳐지고, 같은 발주번호는 다시 올려도 한 번만 들어가요. 상품은 상품마스터에 GS슈퍼 상품으로 자동 등록돼요.
               </>
             ) : isBgf ? (
               <>
