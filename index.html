@@ -15707,7 +15707,9 @@ function OrderInfo(_ref133) {
               return "".concat(o.createdAt, "|").concat(o.storeCode || o.customer, "|").concat(o.supplierCode || o.supplier, "|").concat(sku);
             };
             seen = new Set();
-            orders.forEach(function (o) {
+            orders.filter(function (o) {
+              return !orderAllZero(o);
+            }).forEach(function (o) {
               return o.lines.forEach(function (l) {
                 return seen.add(lineKey(o, l.sku));
               });
@@ -33401,6 +33403,13 @@ function gssIsSameDay(name, part) {
   if (GSS_NEXTDAY_SET.has(n)) return false;
   return part === "fresh";
 }
+function orderAllZero(o) {
+  var ls = o && o.lines || [];
+  return ls.length > 0 && ls.every(function (l) {
+    var _l$changedQty11;
+    return (Number((_l$changedQty11 = l.changedQty) !== null && _l$changedQty11 !== void 0 ? _l$changedQty11 : l.qty) || 0) <= 0;
+  });
+}
 function gssWorkDateOf(inDate, part, name) {
   return ymdAddDays(inDate, gssIsSameDay(name, part) ? -2 : -1);
 }
@@ -36530,8 +36539,8 @@ function gssMisdated(orders) {
     var part = gssPartOfOrder(o);
     var byTo = new Map();
     (o.lines || []).forEach(function (l) {
-      var _l$changedQty11;
-      if (!((Number((_l$changedQty11 = l.changedQty) !== null && _l$changedQty11 !== void 0 ? _l$changedQty11 : l.qty) || 0) > 0)) return;
+      var _l$changedQty12;
+      if (!((Number((_l$changedQty12 = l.changedQty) !== null && _l$changedQty12 !== void 0 ? _l$changedQty12 : l.qty) || 0) > 0)) return;
       var to = gssWorkDateOf(o.deliveryDate, part, l.name);
       if (to !== o.createdAt) (byTo.get(to) || byTo.set(to, []).get(to)).push(l);
     });
@@ -36572,8 +36581,8 @@ function GssMisdatedBanner(_ref273) {
     };
     g.n++;
     g.qty += lines.reduce(function (a, l) {
-      var _l$changedQty12;
-      return a + (Number((_l$changedQty12 = l.changedQty) !== null && _l$changedQty12 !== void 0 ? _l$changedQty12 : l.qty) || 0);
+      var _l$changedQty13;
+      return a + (Number((_l$changedQty13 = l.changedQty) !== null && _l$changedQty13 !== void 0 ? _l$changedQty13 : l.qty) || 0);
     }, 0);
     groups.set(k, g);
   });
@@ -36634,11 +36643,11 @@ function GssMisdatedBanner(_ref273) {
                   supplierCode: o.supplierCode,
                   channel: "GSSUPER",
                   lines: lines.map(function (l) {
-                    var _l$changedQty13;
+                    var _l$changedQty14;
                     return {
                       sku: l.sku,
                       name: l.name,
-                      qty: Number((_l$changedQty13 = l.changedQty) !== null && _l$changedQty13 !== void 0 ? _l$changedQty13 : l.qty) || 0,
+                      qty: Number((_l$changedQty14 = l.changedQty) !== null && _l$changedQty14 !== void 0 ? _l$changedQty14 : l.qty) || 0,
                       packQty: l.packQty,
                       location: l.location,
                       unit: l.unit
@@ -36648,11 +36657,11 @@ function GssMisdatedBanner(_ref273) {
                 return;
               }
               lines.forEach(function (l) {
-                var _tl$changedQty, _l$changedQty14, _l$changedQty15;
+                var _tl$changedQty, _l$changedQty15, _l$changedQty16;
                 var tl = (t.lines || []).find(function (x) {
                   return x.sku === l.sku;
                 });
-                if (tl && !(Number((_tl$changedQty = tl.changedQty) !== null && _tl$changedQty !== void 0 ? _tl$changedQty : tl.qty) > 0)) fix.push([t.id, l.sku, Number((_l$changedQty14 = l.changedQty) !== null && _l$changedQty14 !== void 0 ? _l$changedQty14 : l.qty) || 0]);else if (!tl && !have.has("".concat(o.orderNo, "#").concat(l.sku, "|").concat(to))) toPost.push({
+                if (tl && !(Number((_tl$changedQty = tl.changedQty) !== null && _tl$changedQty !== void 0 ? _tl$changedQty : tl.qty) > 0)) fix.push([t.id, l.sku, Number((_l$changedQty15 = l.changedQty) !== null && _l$changedQty15 !== void 0 ? _l$changedQty15 : l.qty) || 0]);else if (!tl && !have.has("".concat(o.orderNo, "#").concat(l.sku, "|").concat(to))) toPost.push({
                     orderNo: "".concat(o.orderNo, "#").concat(l.sku),
                     orderDate: to,
                     deliveryDate: o.deliveryDate,
@@ -36664,7 +36673,7 @@ function GssMisdatedBanner(_ref273) {
                     lines: [{
                       sku: l.sku,
                       name: l.name,
-                      qty: Number((_l$changedQty15 = l.changedQty) !== null && _l$changedQty15 !== void 0 ? _l$changedQty15 : l.qty) || 0,
+                      qty: Number((_l$changedQty16 = l.changedQty) !== null && _l$changedQty16 !== void 0 ? _l$changedQty16 : l.qty) || 0,
                       packQty: l.packQty,
                       location: l.location,
                       unit: l.unit
@@ -37780,8 +37789,8 @@ function EmartOrderPage(_ref289) {
         }, 0),
         totalQty: orders.reduce(function (a, o) {
           return a + o.lines.reduce(function (b, l) {
-            var _l$changedQty16;
-            return b + (Number((_l$changedQty16 = l.changedQty) !== null && _l$changedQty16 !== void 0 ? _l$changedQty16 : l.qty) || 0);
+            var _l$changedQty17;
+            return b + (Number((_l$changedQty17 = l.changedQty) !== null && _l$changedQty17 !== void 0 ? _l$changedQty17 : l.qty) || 0);
           }, 0);
         }, 0)
       };
@@ -37792,7 +37801,7 @@ function EmartOrderPage(_ref289) {
   }
   function _handleFiles2() {
     _handleFiles2 = _asyncToGenerator(_regeneratorRuntime().mark(function _callee88(list) {
-      var _res$createdCount, all, otherChannel, batchKey, batchSeen, batchDupFiles, batchAsk, batchAskFiles, batchDup, vendorByCode, sevenRules, sevenRegions, bgfTpl, bgfLearned, bgfLearnNew, _loop14, _ret4, _i12, _Array$from2, once, learn, before, dupLines, lineKey, seen, seenNew, kept, lk, prevKeys, prevNos, keyOf, cand, overlap, candVend, pool, existDates, exD, ans, _kept2, qtyChanges, exist, inc, extra, applyQtyChanges, list2, used, _seen, storeOf, res, qtyNote, dates, _prevNos2;
+      var _res$createdCount, all, otherChannel, batchKey, batchSeen, batchDupFiles, batchAsk, batchAskFiles, batchDup, vendorByCode, sevenRules, sevenRegions, bgfTpl, bgfLearned, bgfLearnNew, _loop14, _ret4, _i12, _Array$from2, once, learn, before, dupLines, lineKey, seen, seenNew, kept, lk, prevKeys, liveOrders, prevNos, keyOf, cand, overlap, candVend, pool, existDates, exD, ans, _kept2, qtyChanges, exist, inc, extra, applyQtyChanges, list2, used, _seen, storeOf, res, qtyNote, dates, _prevNos2;
       return _regeneratorRuntime().wrap(function _callee88$(_context90) {
         while (1) switch (_context90.prev = _context90.next) {
           case 0:
@@ -38252,7 +38261,9 @@ function EmartOrderPage(_ref289) {
             };
             seen = new Set();
             seenNew = new Set();
-            emartOrders.forEach(function (o) {
+            emartOrders.filter(function (o) {
+              return !orderAllZero(o);
+            }).forEach(function (o) {
               return o.lines.forEach(function (l) {
                 var k = lineKey(o.createdAt, o.storeCode || o.customer, emartCodeNorm(o.supplierCode), o.supplier, l.sku);
                 seen.add(k);
@@ -38270,14 +38281,17 @@ function EmartOrderPage(_ref289) {
             all.length = 0;
             all.push.apply(all, _toConsumableArray(kept));
             if (!((!channelTag || isTpl) && !isGss && all.length > 0)) {
-              _context90.next = 84;
+              _context90.next = 85;
               break;
             }
             lk = function lk(date, center, vcode, vendor, sku) {
               return "".concat(date, "|").concat(center, "|").concat(vcode || vendor, "|").concat(sku);
             };
             prevKeys = new Set();
-            emartOrders.forEach(function (o) {
+            liveOrders = emartOrders.filter(function (o) {
+              return !orderAllZero(o);
+            });
+            liveOrders.forEach(function (o) {
               return o.lines.forEach(function (l) {
                 return prevKeys.add(lk(o.createdAt, o.storeCode || o.customer, emartCodeNorm(o.supplierCode), o.supplier, l.sku));
               });
@@ -38297,9 +38311,9 @@ function EmartOrderPage(_ref289) {
             candVend = new Set(cand.map(function (r) {
               return supKeyOf(r.vendor);
             }));
-            pool = isTpl ? emartOrders.filter(function (o) {
+            pool = isTpl ? liveOrders.filter(function (o) {
               return candVend.has(supKeyOf(o.supplier));
-            }) : emartOrders;
+            }) : liveOrders;
             existDates = _toConsumableArray(new Set(cand.map(function (r) {
               return r.date;
             }))).filter(function (d) {
@@ -38308,7 +38322,7 @@ function EmartOrderPage(_ref289) {
               });
             }).sort();
             if (!(isBgf ? overlap > 0 : existDates.length || overlap > 0)) {
-              _context90.next = 84;
+              _context90.next = 85;
               break;
             }
             exD = existDates.length ? existDates : _toConsumableArray(new Set(cand.filter(function (r) {
@@ -38320,12 +38334,12 @@ function EmartOrderPage(_ref289) {
               return exD.includes(o.createdAt);
             }).length, overlap);
             if (!(ans === "cancel")) {
-              _context90.next = 83;
+              _context90.next = 84;
               break;
             }
             setMsg("업로드를 취소했어요. 아무것도 저장하지 않았어요.");
             return _context90.abrupt("return");
-          case 83:
+          case 84:
             if (ans === "skip") {
               _kept2 = all.filter(function (r) {
                 return r.orderNo && prevNos.has("".concat(r.orderNo, "|").concat(r.date)) || !prevKeys.has(keyOf(r));
@@ -38334,7 +38348,7 @@ function EmartOrderPage(_ref289) {
               all.length = 0;
               all.push.apply(all, _toConsumableArray(_kept2));
             }
-          case 84:
+          case 85:
             qtyChanges = [];
             if (isGss) {
               exist = new Map(emartOrders.map(function (o) {
@@ -38355,7 +38369,7 @@ function EmartOrderPage(_ref289) {
               });
               extra = new Set();
               inc.forEach(function (_ref300) {
-                var _l$changedQty17;
+                var _l$changedQty18;
                 var r = _ref300.r,
                   sku = _ref300.sku,
                   qty = _ref300.qty;
@@ -38371,7 +38385,7 @@ function EmartOrderPage(_ref289) {
                   });
                   if (!l) return extra.add("".concat(r.orderNo, "|").concat(r.date, "|").concat(sku));
                 }
-                var cur = Number((_l$changedQty17 = l.changedQty) !== null && _l$changedQty17 !== void 0 ? _l$changedQty17 : l.qty) || 0;
+                var cur = Number((_l$changedQty18 = l.changedQty) !== null && _l$changedQty18 !== void 0 ? _l$changedQty18 : l.qty) || 0;
                 if (cur !== qty) qtyChanges.push({
                   orderId: oo.id,
                   sku: sku,
@@ -38442,15 +38456,15 @@ function EmartOrderPage(_ref289) {
               };
             }();
             if (!(all.length === 0)) {
-              _context90.next = 92;
+              _context90.next = 93;
               break;
             }
             setMsg("\uC0C8\uB85C \uCD94\uAC00\uD560 \uC904\uC774 \uC5C6\uC5B4\uC694. \uC0C1\uD488 \uC904 ".concat(dupLines, "\uAC1C\uAC00 \uC774\uBBF8 \uC62C\uB77C\uC640 \uC788\uC5B4\uC11C \uBAA8\uB450 \uAC74\uB108\uB6F0\uC5C8\uC5B4\uC694."));
-            _context90.next = 91;
+            _context90.next = 92;
             return showReport([], dupLines, 0);
-          case 91:
-            return _context90.abrupt("return");
           case 92:
+            return _context90.abrupt("return");
+          case 93:
             list2 = emartOrdersFromRows(all, NO_PREFIX);
             used = new Set(emartOrders.map(function (o) {
               return "".concat(o.orderNo, "|").concat(o.createdAt);
@@ -38463,7 +38477,7 @@ function EmartOrderPage(_ref289) {
               o.orderNo = no;
             });
             if (!onRegisterItems) {
-              _context90.next = 100;
+              _context90.next = 101;
               break;
             }
             _seen = new Map();
@@ -38476,9 +38490,9 @@ function EmartOrderPage(_ref289) {
                 boxQty: r.box || 0
               });
             });
-            _context90.next = 100;
+            _context90.next = 101;
             return onRegisterItems(Array.from(_seen.values()));
-          case 100:
+          case 101:
             if (channelTag) list2.forEach(function (o) {
               return o.channel = channelTag;
             });
@@ -38495,9 +38509,9 @@ function EmartOrderPage(_ref289) {
             _context90.t3 = Array.from(list).map(function (f) {
               return f.name;
             });
-            _context90.next = 106;
+            _context90.next = 107;
             return stashUploadFiles(list);
-          case 106:
+          case 107:
             _context90.t4 = _context90.sent;
             _context90.t5 = channelTag || "EMART";
             _context90.t6 = [dupLines ? "\uC774\uBBF8 \uC788\uB358 \uC904 ".concat(dupLines, "\uAC1C \uAC74\uB108\uB700") : "", batchDup ? "\uAC19\uC740 \uD30C\uC77C \uACB9\uCE5C \uC904 ".concat(batchDup, "\uAC1C \uD55C \uBC88\uB9CC") : ""].filter(Boolean).join(" · ") || null;
@@ -38508,13 +38522,13 @@ function EmartOrderPage(_ref289) {
               notes: _context90.t6
             };
             (0, _context90.t2)(_context90.t7);
-            _context90.next = 113;
+            _context90.next = 114;
             return onUpload(list2);
-          case 113:
+          case 114:
             res = _context90.sent;
-            _context90.next = 116;
+            _context90.next = 117;
             return applyQtyChanges();
-          case 116:
+          case 117:
             qtyNote = _context90.sent;
             dates = Array.from(new Set(list2.map(function (o) {
               return o.createdAt;
@@ -38525,27 +38539,27 @@ function EmartOrderPage(_ref289) {
             _prevNos2 = new Set(emartOrders.map(function (o) {
               return "".concat(o.orderNo, "|").concat(o.createdAt);
             }));
-            _context90.next = 122;
+            _context90.next = 123;
             return showReport(list2.filter(function (o) {
               return !_prevNos2.has("".concat(o.orderNo, "|").concat(o.createdAt));
             }), dupLines, res.skippedCount || 0);
-          case 122:
-            _context90.next = 127;
+          case 123:
+            _context90.next = 128;
             break;
-          case 124:
-            _context90.prev = 124;
+          case 125:
+            _context90.prev = 125;
             _context90.t8 = _context90["catch"](3);
             setErr(_context90.t8.message);
-          case 127:
-            _context90.prev = 127;
+          case 128:
+            _context90.prev = 128;
             setUploading(false);
             if (fileRef.current) fileRef.current.value = "";
-            return _context90.finish(127);
-          case 131:
+            return _context90.finish(128);
+          case 132:
           case "end":
             return _context90.stop();
         }
-      }, _callee88, null, [[3, 124, 127, 131]]);
+      }, _callee88, null, [[3, 125, 128, 132]]);
     }));
     return _handleFiles2.apply(this, arguments);
   }
@@ -41200,8 +41214,8 @@ function EmartPickingView(_ref312) {
             emartOrders.forEach(function (o) {
               if (o.createdAt !== activeDate || !pv.rowFilter(o) || pv.supKey(o.supplier) !== vendorFilter) return;
               o.lines.forEach(function (l) {
-                var _l$changedQty18;
-                var n = Number((_l$changedQty18 = l.changedQty) !== null && _l$changedQty18 !== void 0 ? _l$changedQty18 : l.qty) || 0;
+                var _l$changedQty19;
+                var n = Number((_l$changedQty19 = l.changedQty) !== null && _l$changedQty19 !== void 0 ? _l$changedQty19 : l.qty) || 0;
                 if (n > 0) {
                   pairs.push([o.id, l.sku]);
                   q += n;
@@ -41392,8 +41406,8 @@ function EmartPickingView(_ref312) {
             emartOrders.forEach(function (o) {
               if (o.createdAt !== activeDate || !pv.rowFilter(o)) return;
               o.lines.forEach(function (l) {
-                var _l$changedQty19;
-                var n = Number((_l$changedQty19 = l.changedQty) !== null && _l$changedQty19 !== void 0 ? _l$changedQty19 : l.qty) || 0;
+                var _l$changedQty20;
+                var n = Number((_l$changedQty20 = l.changedQty) !== null && _l$changedQty20 !== void 0 ? _l$changedQty20 : l.qty) || 0;
                 if (n > 0 && String(l.name || "").trim() === String(selected.name).trim()) {
                   pairs.push([o.id, l.sku]);
                   q += n;
@@ -42408,8 +42422,8 @@ function pvSourceChecks(dayOrders, supKeyOf, include, res) {
   dayOrders.forEach(function (o) {
     var inOrder = new Map();
     o.lines.forEach(function (l) {
-      var _l$changedQty20;
-      var q = Number((_l$changedQty20 = l.changedQty) !== null && _l$changedQty20 !== void 0 ? _l$changedQty20 : l.qty) || 0;
+      var _l$changedQty21;
+      var q = Number((_l$changedQty21 = l.changedQty) !== null && _l$changedQty21 !== void 0 ? _l$changedQty21 : l.qty) || 0;
       if (q <= 0 || !include(l, o)) return;
       var code = String(l.sku || l.name || "").trim();
       var nm = String(l.name || "").trim();
@@ -42481,8 +42495,8 @@ function pvAbnormal(allOrders, date, keyOf, include, res) {
     if (!o.createdAt || o.createdAt > date) return;
     if (o.createdAt !== date && new Date(o.createdAt + "T00:00:00").getDay() !== wd) return;
     o.lines.forEach(function (l) {
-      var _l$changedQty21;
-      var q = Number((_l$changedQty21 = l.changedQty) !== null && _l$changedQty21 !== void 0 ? _l$changedQty21 : l.qty) || 0;
+      var _l$changedQty22;
+      var q = Number((_l$changedQty22 = l.changedQty) !== null && _l$changedQty22 !== void 0 ? _l$changedQty22 : l.qty) || 0;
       if (q <= 0 || !include(l, o)) return;
       var k = keyOf(l, o);
       if (!byDate.has(o.createdAt)) byDate.set(o.createdAt, new Map());
@@ -42578,8 +42592,8 @@ function verifyGsPicking(_ref339) {
   day.forEach(function (o) {
     var rk = o.storeCode || o.customer;
     o.lines.forEach(function (l) {
-      var _l$changedQty22;
-      var q = Number((_l$changedQty22 = l.changedQty) !== null && _l$changedQty22 !== void 0 ? _l$changedQty22 : l.qty) || 0;
+      var _l$changedQty23;
+      var q = Number((_l$changedQty23 = l.changedQty) !== null && _l$changedQty23 !== void 0 ? _l$changedQty23 : l.qty) || 0;
       if (q <= 0) return;
       raw[l.sku] = raw[l.sku] || {};
       raw[l.sku][rk] = (raw[l.sku][rk] || 0) + q;
@@ -43115,8 +43129,8 @@ function npItemsOf(orders, date, channel) {
   orders.forEach(function (o) {
     if (date && o.createdAt !== date) return;
     o.lines.forEach(function (l) {
-      var _l$changedQty23;
-      var qty = Number((_l$changedQty23 = l.changedQty) !== null && _l$changedQty23 !== void 0 ? _l$changedQty23 : l.qty) || 0;
+      var _l$changedQty24;
+      var qty = Number((_l$changedQty24 = l.changedQty) !== null && _l$changedQty24 !== void 0 ? _l$changedQty24 : l.qty) || 0;
       if (qty <= 0) return;
       if (channel === "gs" && productBrandOf(l.name) !== "GS") return;
       var code = String(l.sku || l.name || "").trim();
@@ -43142,8 +43156,8 @@ function emartFirstSeenMap(orders, saved) {
     if (channel === "emart" && isGsCenterOrder(o) || !o.createdAt) return;
     if (!globalFirst || o.createdAt < globalFirst) globalFirst = o.createdAt;
     o.lines.forEach(function (l) {
-      var _l$changedQty24;
-      if ((Number((_l$changedQty24 = l.changedQty) !== null && _l$changedQty24 !== void 0 ? _l$changedQty24 : l.qty) || 0) <= 0) return;
+      var _l$changedQty25;
+      if ((Number((_l$changedQty25 = l.changedQty) !== null && _l$changedQty25 !== void 0 ? _l$changedQty25 : l.qty) || 0) <= 0) return;
       var code = String(l.sku || l.name || "").trim();
       if (!first.has(code) || o.createdAt < first.get(code)) first.set(code, o.createdAt);
     });
@@ -44472,8 +44486,8 @@ function _buildUploadReport() {
                   _agg = new Map();
                   dayNew.forEach(function (o) {
                     return o.lines.forEach(function (l) {
-                      var _l$changedQty32;
-                      var q = Number((_l$changedQty32 = l.changedQty) !== null && _l$changedQty32 !== void 0 ? _l$changedQty32 : l.qty) || 0;
+                      var _l$changedQty33;
+                      var q = Number((_l$changedQty33 = l.changedQty) !== null && _l$changedQty33 !== void 0 ? _l$changedQty33 : l.qty) || 0;
                       if (q <= 0) return;
                       var k = l.sku;
                       var x = _agg.get(k) || {
@@ -44565,8 +44579,8 @@ function _buildUploadReport() {
                   dayNew.forEach(function (o) {
                     var pt = gssPartOfOrder(o);
                     o.lines.forEach(function (l) {
-                      var _l$changedQty33;
-                      var q = Number((_l$changedQty33 = l.changedQty) !== null && _l$changedQty33 !== void 0 ? _l$changedQty33 : l.qty) || 0;
+                      var _l$changedQty34;
+                      var q = Number((_l$changedQty34 = l.changedQty) !== null && _l$changedQty34 !== void 0 ? _l$changedQty34 : l.qty) || 0;
                       if (q <= 0) return;
                       var k = "".concat(pt, "|").concat(l.sku);
                       var x = _agg2.get(k) || {
@@ -44733,8 +44747,8 @@ function _buildUploadReport() {
                   allOrders.forEach(function (o) {
                     if (!o.createdAt) return;
                     (o.lines || []).forEach(function (l) {
-                      var _l$changedQty34;
-                      if ((Number((_l$changedQty34 = l.changedQty) !== null && _l$changedQty34 !== void 0 ? _l$changedQty34 : l.qty) || 0) <= 0) return;
+                      var _l$changedQty35;
+                      if ((Number((_l$changedQty35 = l.changedQty) !== null && _l$changedQty35 !== void 0 ? _l$changedQty35 : l.qty) || 0) <= 0) return;
                       var n = String(l.name || "").trim();
                       if (n && (!firstByName.has(n) || o.createdAt < firstByName.get(n))) firstByName.set(n, o.createdAt);
                     });
@@ -50035,8 +50049,8 @@ function GsCenterSettingsModal(_ref396) {
     var m = {};
     (orders || []).forEach(function (o) {
       return (o.lines || []).forEach(function (l) {
-        var _l$changedQty25;
-        return o.storeCode && (m[o.storeCode] = (m[o.storeCode] || 0) + (Number((_l$changedQty25 = l.changedQty) !== null && _l$changedQty25 !== void 0 ? _l$changedQty25 : l.qty) || 0));
+        var _l$changedQty26;
+        return o.storeCode && (m[o.storeCode] = (m[o.storeCode] || 0) + (Number((_l$changedQty26 = l.changedQty) !== null && _l$changedQty26 !== void 0 ? _l$changedQty26 : l.qty) || 0));
       });
     });
     return m;
@@ -53915,8 +53929,8 @@ function Allocation(_ref421) {
     }
   }, newOrders.map(function (o) {
     var totalReq = o.lines.reduce(function (a, l) {
-      var _l$changedQty26;
-      return a + ((_l$changedQty26 = l.changedQty) !== null && _l$changedQty26 !== void 0 ? _l$changedQty26 : l.qty);
+      var _l$changedQty27;
+      return a + ((_l$changedQty27 = l.changedQty) !== null && _l$changedQty27 !== void 0 ? _l$changedQty27 : l.qty);
     }, 0);
     return React.createElement("div", {
       key: o.id,
@@ -53961,8 +53975,8 @@ function Allocation(_ref421) {
     }), " \uD560\uB2F9")), React.createElement("div", {
       className: "table-wrap"
     }, React.createElement("table", null, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", null, "\uD488\uBAA9\uBA85"), React.createElement("th", null, "\uC0C1\uD488\uCF54\uB4DC"), React.createElement("th", null, "\uC694\uCCAD\uC218\uB7C9"), React.createElement("th", null, "\uD604\uC7AC\uC7AC\uACE0(\uCC38\uACE0\uC6A9)"), React.createElement("th", null, "\uD560\uB2F9\uC608\uC815\uC218\uB7C9"))), React.createElement("tbody", null, o.lines.map(function (l) {
-      var _l$changedQty27;
-      var req = (_l$changedQty27 = l.changedQty) !== null && _l$changedQty27 !== void 0 ? _l$changedQty27 : l.qty;
+      var _l$changedQty28;
+      var req = (_l$changedQty28 = l.changedQty) !== null && _l$changedQty28 !== void 0 ? _l$changedQty28 : l.qty;
       var stock = stockOf(l.sku);
       return React.createElement("tr", {
         key: l.sku
@@ -59486,8 +59500,8 @@ function buildProductsForDate(orders, activeDate) {
     if (o.storeCode && o.customer) GS_ORDER_LABEL[o.storeCode] = regionLabel;
     var supplierKey = supplierGroupKey(o.supplier);
     o.lines.forEach(function (l) {
-      var _l$changedQty28;
-      var qty = Number((_l$changedQty28 = l.changedQty) !== null && _l$changedQty28 !== void 0 ? _l$changedQty28 : l.qty) || 0;
+      var _l$changedQty29;
+      var qty = Number((_l$changedQty29 = l.changedQty) !== null && _l$changedQty29 !== void 0 ? _l$changedQty29 : l.qty) || 0;
       if (qty <= 0) return;
       if (opts.forDaily ? isProductInactiveOn(l.name, activeDate || o.createdAt) : isProductInactive(l.name)) return;
       var zeroKey = dcVendorKey(l.name) || supplierKey;
@@ -61319,13 +61333,13 @@ function PickingInspection(_ref448) {
     orders.forEach(function (o) {
       if (o.createdAt !== activeDate) return;
       o.lines.forEach(function (l) {
-        var _l$changedQty29;
+        var _l$changedQty30;
         return rows.push({
           name: l.name,
           code: l.sku,
           sup: pickingSupplierKey(o.supplier || ""),
           center: o.storeCode || o.customer,
-          qty: Number((_l$changedQty29 = l.changedQty) !== null && _l$changedQty29 !== void 0 ? _l$changedQty29 : l.qty) || 0
+          qty: Number((_l$changedQty30 = l.changedQty) !== null && _l$changedQty30 !== void 0 ? _l$changedQty30 : l.qty) || 0
         });
       });
     });
@@ -61721,10 +61735,10 @@ function PickingInspection(_ref448) {
             q = 0;
             list.forEach(function (o) {
               return o.lines.forEach(function (l) {
-                var _l$changedQty30;
+                var _l$changedQty31;
                 lines++;
                 names.add(l.name);
-                q += Number((_l$changedQty30 = l.changedQty) !== null && _l$changedQty30 !== void 0 ? _l$changedQty30 : l.qty) || 0;
+                q += Number((_l$changedQty31 = l.changedQty) !== null && _l$changedQty31 !== void 0 ? _l$changedQty31 : l.qty) || 0;
               });
             });
             raw = Array.from(new Set(list.map(function (o) {
@@ -67610,8 +67624,8 @@ function ProductMaster(_ref487) {
             q = 0;
             allOrders.forEach(function (o) {
               return (o.lines || []).forEach(function (l) {
-                var _l$changedQty31;
-                var n = Number((_l$changedQty31 = l.changedQty) !== null && _l$changedQty31 !== void 0 ? _l$changedQty31 : l.qty) || 0;
+                var _l$changedQty32;
+                var n = Number((_l$changedQty32 = l.changedQty) !== null && _l$changedQty32 !== void 0 ? _l$changedQty32 : l.qty) || 0;
                 if (n > 0 && bs.includes(orderBrandOf(o, l.name)) && (l.sku === i.sku || String(l.name || "").trim() === String(i.name || "").trim())) {
                   pairs.push([o.id, l.sku]);
                   q += n;
