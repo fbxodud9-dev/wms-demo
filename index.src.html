@@ -12589,6 +12589,16 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
         prod.dkRedirected = true;
       });
     });
+    // 공급사 전체가 전 지역 당착이라 평소 피벗이 안 나가면: (오전현장) 시트를 평소 피벗 자리(그 공급사 상품 시트들 맨 앞)로 (2027-01-01)
+    if (!links.some(({ prod }) => prod.pivot === pivot) && links.some(({ prod }) => prod.pivot === nm)) {
+      const pvSh = tpl.sheets.find((x) => x.name === pivot);
+      const dkSh = tpl.sheets.find((x) => x.name === nm);
+      if (pvSh && dkSh && pvSh !== dkSh) {
+        pvSh.el.parentNode.insertBefore(dkSh.el, pvSh.el);
+        tpl.sheets.splice(tpl.sheets.indexOf(dkSh), 1);
+        tpl.sheets.splice(tpl.sheets.indexOf(pvSh), 0, dkSh);
+      }
+    }
     (report.dangchak = report.dangchak || []).push({ sheet: nm, vendor: dk.vendor, items: dk.items, centers: dk.centers });
   }
   // 피벗 범위가 "A1:O10"처럼 줄 수가 막혀 있는 수식은 열 전체로 (지역 줄이 늘어도 빠지지 않게)
