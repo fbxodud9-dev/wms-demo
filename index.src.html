@@ -12598,6 +12598,8 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
         tpl.sheets.splice(tpl.sheets.indexOf(dkSh), 1);
         tpl.sheets.splice(tpl.sheets.indexOf(pvSh), 0, dkSh);
       }
+      // 순서 설정(탭 순서)이 있을 때도 이 자리를 지키도록 기억 (아래 탭 정렬에서 그 상품 시트들 바로 앞 순위를 줌)
+      (tpl.dkFront = tpl.dkFront || new Map()).set(nm, links.filter(({ prod }) => prod.pivot === nm).map(({ prod }) => prod));
     }
     (report.dangchak = report.dangchak || []).push({ sheet: nm, vendor: dk.vendor, items: dk.items, centers: dk.centers });
   }
@@ -13076,6 +13078,15 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
     }
   }
   // 순서 설정이 있으면 시트(탭) 순서를 바꾼다. 순위가 없는 시트(새로 복사한 시트 등)는 바로 앞 시트 뒤에 붙는다
+  if (opts.sheetRank && opts.sheetRank.size && tpl.dkFront && tpl.dkFront.size) {
+    // 전 지역 당착 공급사의 (오전현장) 피벗: 그 공급사 상품 시트들 중 가장 앞 순위 바로 앞으로 (2027-01-01 쟈뎅 - 순서 설정이 있으면 맨 끝으로 밀리던 문제)
+    const r = new Map(opts.sheetRank);
+    tpl.dkFront.forEach((prods, nm) => {
+      const rs = prods.map((p) => r.get(p.sheet)).filter((x) => x != null);
+      if (rs.length) r.set(nm, Math.min(...rs) - 0.000001);
+    });
+    opts = { ...opts, sheetRank: r };
+  }
   if (opts.sheetRank && opts.sheetRank.size) {
     const sheetEls = Array.from(tpl.wbXml.getElementsByTagName("sheet"));
     const parent = sheetEls.length ? sheetEls[0].parentNode : null;
