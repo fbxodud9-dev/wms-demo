@@ -12558,6 +12558,37 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
     rewritePivot(sh, date, cols, dk.centers, cols.length + 1);
     setCellXml(sh, "B1", "당착(오전현장)");
     dangchakKeep.push(nm);
+    // 전 지역 당착 상품 (2027-01-01 쟈뎅): 평소처럼 상품별 피킹 시트(입수·박스·낱개)도 내고, 그 시트가 공급사 피벗 대신 이 (오전현장) 시트를 봄
+    const escRe0 = (x) => x.replace(/[.*+?^$()|[\]\\{}]/g, "\\$&");
+    const nmQ = `'${nm.replace(/'/g, "''")}'!`;
+    dk.items.forEach((it, i) => {
+      if (!it.all) return;
+      const nmSet = new Set(it.names && it.names.length ? it.names : [it.header]);
+      links.forEach(({ prod, item }) => {
+        if (prod.dkRedirected) return;
+        const ns = item.names ? [...item.names] : [item.name];
+        if (!ns.some((n) => nmSet.has(n))) return;
+        const ws = tpl.sheets.find((x) => x.name === prod.sheet);
+        if (!ws || !prod.pivot) return;
+        const oldQ = prod.pivot.replace(/'/g, "''");
+        const re = new RegExp("(?<![\\w\\u3131-\\uD79D)'])('" + escRe0(oldQ) + "'|" + escRe0(prod.pivot) + ")!", "g");
+        const dkK = 2 + i;
+        Array.from(ws.doc.getElementsByTagName("f")).forEach((f) => {
+          if (!f.textContent) return;
+          let t = f.textContent.replace(re, nmQ);
+          if (t.includes(nmQ)) t = t.replace(/(VLOOKUP\([^,]+,[^,]+,)\d+(,)/g, `$1${dkK}$2`);
+          f.textContent = t;
+        });
+        (report.matched || []).forEach((m) => {
+          if (m.sheet !== prod.sheet) return;
+          m.pivot = nm;
+          m.k = dkK;
+        });
+        prod.pivot = nm;
+        prod.k = dkK;
+        prod.dkRedirected = true;
+      });
+    });
     (report.dangchak = report.dangchak || []).push({ sheet: nm, vendor: dk.vendor, items: dk.items, centers: dk.centers });
   }
   // 피벗 범위가 "A1:O10"처럼 줄 수가 막혀 있는 수식은 열 전체로 (지역 줄이 늘어도 빠지지 않게)
@@ -20661,6 +20692,7 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
       const adjusted = []; // 피킹지 설정으로 0 고정·지역 빼기 한 줄 (2차 검증 고정값 안내용)
       const blankKeys = new Set(); // 원본 0처리(빈 칸) 센터 줄: 발주는 피벗에 그대로, 상품 시트는 빈 칸 → 2차 검증 대조에서 뺌
       const dkByVendor = new Map(); // 당착: 공급사 -> { names, items: 상품 -> {센터: 수량}, centers }
+      const allDkRows = []; // 전 지역 당착 상품의 실제 발주 줄 (2차 검증에서 상품 시트 수량과 대조)
       const ccPick = tplCentersKeyOf(pv) ? await settingNow(tplCentersKeyOf(pv)) : null; // 피킹지 센터 설정에서 뺀 센터
       const outRows = rows.filter((r) => {
         if (!pickKeys.has(rowKeyOf(r))) return false;
@@ -20677,6 +20709,10 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
           const key = tp ? tp.sheet : r.name;
           const it = d.items.get(key) || { header: r.name, names: new Set(), qty: {} };
           it.names.add(r.name);
+          if ((regCfgOfName(r.name, tp) || {}).allDangchak) {
+            it.all = true; // 전 지역 당착: 상품 시트도 내고 (오전현장) 시트를 보게 (2027-01-01)
+            allDkRows.push(r);
+          }
           it.qty[r.center] = (it.qty[r.center] || 0) + r.qty;
           d.items.set(key, it);
           dkByVendor.set(v, d);
@@ -20705,6 +20741,7 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
         const d = dkByVendor.get(p.vendor) || { vendor: p.vendor, items: new Map(), centers: new Set() };
         const key = p.tpl ? p.tpl.sheet : p.name;
         if (!d.items.has(key)) d.items.set(key, { header: p.name, names: new Set([p.name]), qty: {} });
+        if (c.allDangchak) d.items.get(key).all = true;
         const cs = c.allDangchak ? (p.tpl ? (p.tpl.regionRows || []).filter((r) => !r.subtotal).map((r) => r.label) : pv.stdRegions) : c.dangchak;
         cs.forEach((x) => d.centers.add(x));
         dkByVendor.set(p.vendor, d);
@@ -20713,14 +20750,13 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
         const items = Array.from(d.items.values());
         items.forEach((it) => Object.keys(it.qty).forEach((c) => d.centers.add(c)));
         const centers = [...pv.stdRegions.filter((c) => d.centers.has(c)), ...[...d.centers].filter((c) => !pv.stdRegions.includes(c))];
-        return { vendor: d.vendor, names: items.flatMap((it) => [...it.names]), items: items.map((it) => ({ header: it.header, qty: it.qty })), centers };
+        return { vendor: d.vendor, names: items.flatMap((it) => [...it.names]), items: items.map((it) => ({ header: it.header, qty: it.qty, all: !!it.all, names: [...it.names] })), centers };
       });
       // 당착만 있고 평소 줄이 하나도 안 남은 상품도 피킹지·당착 시트가 나오게: 그 상품 이름의 0짜리 줄 하나는 남김
       dangchakSheets.forEach((d) =>
         d.names.forEach((n) => {
           if (outRows.some((r) => r.name === n)) return;
-          const src0 = rows.find((r) => r.name === n);
-          if (src0 && (regCfgOfName(n, tpOf(src0)) || {}).allDangchak) return; // 전 지역 당착 상품은 평소 시트를 안 만듦
+          // 전 지역 당착 상품도 상품 시트는 냄 (2027-01-01): 0짜리 줄로 시트를 만들고, 시트 수량은 (오전현장) 시트에서 읽음
           const src = rows.find((r) => r.name === n);
           if (src) outRows.push({ ...src, qty: 0 });
         })
@@ -20737,6 +20773,8 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
         dangchakSheets.length = 0;
         hideRegionRows.clear();
       }
+      const allDkNames = new Set(mode && mode.customer ? [] : allDkRows.map((r) => r.name));
+      if (mode && mode.customer) allDkRows.length = 0;
       const verifyFn = async (bytes, rep) => {
         // BGF 냉동 제주권: 상품 시트의 제주·서귀포는 0 고정 (수량은 제주권(AZ공유) 시트로) → 고정값으로 안내하고 대조에서는 뺌
         const moved = (rep && rep.jejuMoved) || [];
@@ -20746,9 +20784,9 @@ function EmartPickingView({ emartOrders, authToken, pv = EM_PV_CFG, onZeroLines,
           date: activeDate,
           bytes,
           report: rep,
-          rows: (moved.length ? outRows.filter((r) => !movedKey.has(`${r.name}|${r.center}`)) : outRows).filter((r) => !blankKeys.has(`${r.name}|${r.center}`)),
+          rows: [...(moved.length ? outRows.filter((r) => !movedKey.has(`${r.name}|${r.center}`)) : outRows).filter((r) => !blankKeys.has(`${r.name}|${r.center}`) && !allDkNames.has(r.name)), ...allDkRows],
           allRows,
-          adjusted: moved.length ? [...adjusted, ...moved.map((m) => ({ name: m.name, center: m.center, qty: m.qty, reason: "제주권(AZ공유) 시트로 (상품 시트는 0 고정)" }))] : adjusted,
+          adjusted: (moved.length ? [...adjusted, ...moved.map((m) => ({ name: m.name, center: m.center, qty: m.qty, reason: "제주권(AZ공유) 시트로 (상품 시트는 0 고정)" }))] : adjusted).filter((a) => !allDkNames.has(a.name)),
           fullExport: !filterOn,
           isHiddenRow: (r) =>
             isBrandHidden(orderCfg, pv.supKey(r.vendor), r.name)
