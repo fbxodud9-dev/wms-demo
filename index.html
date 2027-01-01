@@ -10781,11 +10781,23 @@ var DASH_DK_SETS = Object.fromEntries(Object.entries(DASH_DANGCHAK).map(function
     a = _ref81[1];
   return [k, a.map(dashDkNorm)];
 }));
+function emartPickAllDkKeys() {
+  var p = (SETTING_CACHE["emart_pick_settings"] || {}).products || {};
+  return Object.keys(p).filter(function (k) {
+    return p[k] && p[k].allDangchak;
+  }).map(function (k) {
+    return dashDkNorm(String(k).replace(/^new:/, ""));
+  }).filter(Boolean);
+}
 function isDashDangchak(ch, name) {
   var n = dashDkNorm(name);
-  return (DASH_DK_SETS[ch] || []).some(function (k) {
+  if ((DASH_DK_SETS[ch] || []).some(function (k) {
     return n === k || n.startsWith(k) && /^(\d+(\.\d+)?(g|kg|ml|l|입|개|ea))?(\(?냉장\)?)?(\d\s*편|[12])?$/i.test(n.slice(k.length));
+  })) return true;
+  if (ch === "emart") return emartPickAllDkKeys().some(function (k) {
+    return n === k || k.length >= 28 && n.startsWith(k);
   });
+  return false;
 }
 function dashSplitDangchak(ch, date, day, partOf, edits, rules) {
   var t = buildBrandDailyTable(date.slice(0, 7), _defineProperty({}, date, day), partOf, edits, rules);
@@ -13140,6 +13152,7 @@ function VolumeDashboard(_ref115) {
   var emRules = useMemo(function () {
     return normalizeDailyRules(emRulesSaved);
   }, [emRulesSaved]);
+  var emPickSaved = useSetting("emart_pick_settings", authToken);
   var emSavedBase = useSetting(emartDailyKey(baseDate.slice(0, 7)), authToken);
   var emSavedPrev = useSetting(emartDailyKey(prevDate.slice(0, 7)), authToken);
   var frRulesSaved = useSetting("gsfrozen_daily_rules", authToken);
@@ -13209,10 +13222,10 @@ function VolumeDashboard(_ref115) {
   };
   var autoToday = useMemo(function () {
     return autoOf(baseDate, editsBase, emSavedBase, frSavedBase, efSavedBase, svSavedBase, sfSavedBase, bgSavedBase, bfSavedBase);
-  }, [bgfOrders, bgfFrozenOrders, bgRules, bfRules, bgSavedBase, bfSavedBase, bgfTplTick, orders, emartOrders, frozenOrders, emFrozenOrders, sevenOrders, sevenFrozenOrders, baseDate, dailyRules, emRules, frRules, efRules, svRules, sfRules, editsBase, emSavedBase, frSavedBase, efSavedBase, svSavedBase, sfSavedBase, gsStored, gsSuperOrders, gssSavedBase, gssSavedPrev]);
+  }, [bgfOrders, bgfFrozenOrders, bgRules, bfRules, bgSavedBase, bfSavedBase, bgfTplTick, orders, emartOrders, frozenOrders, emFrozenOrders, sevenOrders, sevenFrozenOrders, baseDate, dailyRules, emRules, frRules, efRules, svRules, sfRules, editsBase, emSavedBase, frSavedBase, efSavedBase, svSavedBase, sfSavedBase, gsStored, gsSuperOrders, gssSavedBase, gssSavedPrev, emPickSaved]);
   var autoPrev = useMemo(function () {
     return autoOf(prevDate, editsPrev, emSavedPrev, frSavedPrev, efSavedPrev, svSavedPrev, sfSavedPrev, bgSavedPrev, bfSavedPrev);
-  }, [bgfOrders, bgfFrozenOrders, bgRules, bfRules, bgSavedPrev, bfSavedPrev, bgfTplTick, orders, emartOrders, frozenOrders, emFrozenOrders, sevenOrders, sevenFrozenOrders, prevDate, dailyRules, emRules, frRules, efRules, svRules, sfRules, editsPrev, emSavedPrev, frSavedPrev, efSavedPrev, svSavedPrev, sfSavedPrev, gsStored, gsSuperOrders, gssSavedBase, gssSavedPrev]);
+  }, [bgfOrders, bgfFrozenOrders, bgRules, bfRules, bgSavedPrev, bfSavedPrev, bgfTplTick, orders, emartOrders, frozenOrders, emFrozenOrders, sevenOrders, sevenFrozenOrders, prevDate, dailyRules, emRules, frRules, efRules, svRules, sfRules, editsPrev, emSavedPrev, frSavedPrev, efSavedPrev, svSavedPrev, sfSavedPrev, gsStored, gsSuperOrders, gssSavedBase, gssSavedPrev, emPickSaved]);
   var dayToday = useMemo(function () {
     return computeVolumeDay(autoToday, savedMap[baseDate]);
   }, [autoToday, savedMap, baseDate]);
@@ -24167,7 +24180,7 @@ function _buildEmartPickingWorkbook() {
           _iterator38 = _createForOfIteratorHelper(opts.dangchakSheets || []);
           _context175.prev = 68;
           _loop25 = _regeneratorRuntime().mark(function _loop25() {
-            var dk, link, own, supK, sameVendor, pivot, nm, m0, sh, cols;
+            var dk, link, own, supK, sameVendor, pivot, src, nm, m0, sh, cols;
             return _regeneratorRuntime().wrap(function _loop25$(_context174) {
               while (1) switch (_context174.prev = _context174.next) {
                 case 0:
@@ -24193,20 +24206,29 @@ function _buildEmartPickingWorkbook() {
                     return supK(item.vendor) === dk.vendor;
                   });
                   pivot = link && link.prod.pivot || own && own.pivot || sameVendor && sameVendor.prod.pivot || (opts.pivotForVendor ? opts.pivotForVendor(tpl, dk.vendor) : emartPivotByVendorName(tpl, dk.vendor));
+                  if (!pivot || !tpl.sheets.some(function (x) {
+                    return x.name === pivot;
+                  })) {
+                    src = opts.newVendorSrc && tpl.products.find(function (p) {
+                      return p.pivot === opts.newVendorSrc;
+                    }) || tpl.products[0];
+                    pivot = src && src.pivot;
+                  }
                   if (!(!pivot || !tpl.sheets.some(function (x) {
                     return x.name === pivot;
                   }))) {
-                    _context174.next = 10;
+                    _context174.next = 12;
                     break;
                   }
+                  (report.dangchakMissing = report.dangchakMissing || []).push(dk.vendor);
                   return _context174.abrupt("return", 0);
-                case 10:
+                case 12:
                   nm = safeEmartSheetName("".concat(dk.vendor, "(\uC624\uC804\uD604\uC7A5)"), usedNames);
                   m0 = function m0() {};
                   m0.pivot = pivot;
-                  _context174.next = 15;
+                  _context174.next = 17;
                   return cloneEmartSheet(tpl, pivot, nm, m0);
-                case 15:
+                case 17:
                   sh = _context174.sent;
                   cols = dk.items.map(function (it, i) {
                     return {
@@ -24224,7 +24246,7 @@ function _buildEmartPickingWorkbook() {
                     items: dk.items,
                     centers: dk.centers
                   });
-                case 21:
+                case 23:
                 case "end":
                   return _context174.stop();
               }

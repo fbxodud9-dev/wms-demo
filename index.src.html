@@ -5564,9 +5564,20 @@ const DASH_DANGCHAK = {
 // 띄어쓰기·쟈/자 차이는 무시. 발주 이름 뒤에 용량·편 번호(…1, …2편)·(냉장)이 더 붙은 것까지 같은 상품
 const dashDkNorm = (n) => String(n || "").replace(/\s+/g, "").replace(/쟈/g, "자").toLowerCase();
 const DASH_DK_SETS = Object.fromEntries(Object.entries(DASH_DANGCHAK).map(([k, a]) => [k, a.map(dashDkNorm)]));
+// 이마트: 피킹지 설정에서 "전 지역 당착"으로 바꾼 상품도 대시보드에서 당착으로 (2027-01-01) - 설정 키 = 피킹지 시트 이름(새 상품은 "new:상품명")
+function emartPickAllDkKeys() {
+  const p = (SETTING_CACHE["emart_pick_settings"] || {}).products || {};
+  return Object.keys(p)
+    .filter((k) => p[k] && p[k].allDangchak)
+    .map((k) => dashDkNorm(String(k).replace(/^new:/, "")))
+    .filter(Boolean);
+}
 function isDashDangchak(ch, name) {
   const n = dashDkNorm(name);
-  return (DASH_DK_SETS[ch] || []).some((k) => n === k || (n.startsWith(k) && /^(\d+(\.\d+)?(g|kg|ml|l|입|개|ea))?(\(?냉장\)?)?(\d\s*편|[12])?$/i.test(n.slice(k.length))));
+  if ((DASH_DK_SETS[ch] || []).some((k) => n === k || (n.startsWith(k) && /^(\d+(\.\d+)?(g|kg|ml|l|입|개|ea))?(\(?냉장\)?)?(\d\s*편|[12])?$/i.test(n.slice(k.length))))) return true;
+  // 엑셀 시트 이름은 31자까지라 긴 상품명은 잘려 있음 → 잘린 길이(28자 이상)면 앞부분이 같을 때 같은 상품
+  if (ch === "emart") return emartPickAllDkKeys().some((k) => n === k || (k.length >= 28 && n.startsWith(k)));
+  return false;
 }
 // 일별 집계 표(편 나누기)를 그대로 쓰고, 당착 상품만 따로 한 번 더 계산해서 1편·2편에서 빼고 "당착"으로
 function dashSplitDangchak(ch, date, day, partOf, edits, rules) {
@@ -6608,6 +6619,7 @@ function VolumeDashboard({ orders, gsSuperOrders = [], emartOrders = [], frozenO
   // 이마트: 일별 집계 이마트 시트와 같은 설정·저장값 사용
   const emRulesSaved = useSetting(DAILY_CHANNELS["이마트"].rulesKey, authToken);
   const emRules = useMemo(() => normalizeDailyRules(emRulesSaved), [emRulesSaved]);
+  const emPickSaved = useSetting("emart_pick_settings", authToken); // 이마트 "전 지역 당착" 상품 → 대시보드 당착 칸 (2027-01-01)
   const emSavedBase = useSetting(emartDailyKey(baseDate.slice(0, 7)), authToken);
   const emSavedPrev = useSetting(emartDailyKey(prevDate.slice(0, 7)), authToken);
   const frRulesSaved = useSetting("gsfrozen_daily_rules", authToken);
@@ -6659,8 +6671,8 @@ function VolumeDashboard({ orders, gsSuperOrders = [], emartOrders = [], frozenO
     ...computeEmartAuto(emartOrders, date, emRules, edits && edits["이마트"], emSaved),
     ...computeFrozenAuto(frozenOrders, date, frRules, edits && edits["GS냉동"], frSaved),
   });
-  const autoToday = useMemo(() => autoOf(baseDate, editsBase, emSavedBase, frSavedBase, efSavedBase, svSavedBase, sfSavedBase, bgSavedBase, bfSavedBase), [bgfOrders, bgfFrozenOrders, bgRules, bfRules, bgSavedBase, bfSavedBase, bgfTplTick, orders, emartOrders, frozenOrders, emFrozenOrders, sevenOrders, sevenFrozenOrders, baseDate, dailyRules, emRules, frRules, efRules, svRules, sfRules, editsBase, emSavedBase, frSavedBase, efSavedBase, svSavedBase, sfSavedBase, gsStored, gsSuperOrders, gssSavedBase, gssSavedPrev]);
-  const autoPrev = useMemo(() => autoOf(prevDate, editsPrev, emSavedPrev, frSavedPrev, efSavedPrev, svSavedPrev, sfSavedPrev, bgSavedPrev, bfSavedPrev), [bgfOrders, bgfFrozenOrders, bgRules, bfRules, bgSavedPrev, bfSavedPrev, bgfTplTick, orders, emartOrders, frozenOrders, emFrozenOrders, sevenOrders, sevenFrozenOrders, prevDate, dailyRules, emRules, frRules, efRules, svRules, sfRules, editsPrev, emSavedPrev, frSavedPrev, efSavedPrev, svSavedPrev, sfSavedPrev, gsStored, gsSuperOrders, gssSavedBase, gssSavedPrev]);
+  const autoToday = useMemo(() => autoOf(baseDate, editsBase, emSavedBase, frSavedBase, efSavedBase, svSavedBase, sfSavedBase, bgSavedBase, bfSavedBase), [bgfOrders, bgfFrozenOrders, bgRules, bfRules, bgSavedBase, bfSavedBase, bgfTplTick, orders, emartOrders, frozenOrders, emFrozenOrders, sevenOrders, sevenFrozenOrders, baseDate, dailyRules, emRules, frRules, efRules, svRules, sfRules, editsBase, emSavedBase, frSavedBase, efSavedBase, svSavedBase, sfSavedBase, gsStored, gsSuperOrders, gssSavedBase, gssSavedPrev, emPickSaved]);
+  const autoPrev = useMemo(() => autoOf(prevDate, editsPrev, emSavedPrev, frSavedPrev, efSavedPrev, svSavedPrev, sfSavedPrev, bgSavedPrev, bfSavedPrev), [bgfOrders, bgfFrozenOrders, bgRules, bfRules, bgSavedPrev, bfSavedPrev, bgfTplTick, orders, emartOrders, frozenOrders, emFrozenOrders, sevenOrders, sevenFrozenOrders, prevDate, dailyRules, emRules, frRules, efRules, svRules, sfRules, editsPrev, emSavedPrev, frSavedPrev, efSavedPrev, svSavedPrev, sfSavedPrev, gsStored, gsSuperOrders, gssSavedBase, gssSavedPrev, emPickSaved]);
   const dayToday = useMemo(() => computeVolumeDay(autoToday, savedMap[baseDate]), [autoToday, savedMap, baseDate]);
   const dayPrev = useMemo(() => computeVolumeDay(autoPrev, savedMap[prevDate]), [autoPrev, savedMap, prevDate]);
   // 물동량 추이 그래프: 기준일 앞 40일까지의 달별 일별 집계 저장값을 미리 불러옴 (금일·전일과 같은 계산)
@@ -12527,8 +12539,17 @@ async function buildEmartPickingWorkbook(templateBuffer, orderRows, date, active
     const own = dk.names.map((n) => matchEmartProduct(tpl, n)).find(Boolean);
     const supK = opts.supKey || emartVendorKey;
     const sameVendor = links.find(({ item }) => supK(item.vendor) === dk.vendor);
-    const pivot = (link && link.prod.pivot) || (own && own.pivot) || (sameVendor && sameVendor.prod.pivot) || (opts.pivotForVendor ? opts.pivotForVendor(tpl, dk.vendor) : emartPivotByVendorName(tpl, dk.vendor));
-    if (!pivot || !tpl.sheets.some((x) => x.name === pivot)) continue;
+    let pivot = (link && link.prod.pivot) || (own && own.pivot) || (sameVendor && sameVendor.prod.pivot) || (opts.pivotForVendor ? opts.pivotForVendor(tpl, dk.vendor) : emartPivotByVendorName(tpl, dk.vendor));
+    // 원본에 없는 새 공급사(쟈뎅 등)를 공급사 전체 당착으로 바꾸면 그 공급사 피벗이 없음 → 새 공급사 틀 피벗(신성베이커리)을 복사해서 씀
+    //  (예전: 건너뛰어서 당착 시트가 안 생기고 수량이 통째로 빠짐, 그 공급사만 고르면 "들어갈 상품이 없어요" 2027-01-01 쟈뎅)
+    if (!pivot || !tpl.sheets.some((x) => x.name === pivot)) {
+      const src = (opts.newVendorSrc && tpl.products.find((p) => p.pivot === opts.newVendorSrc)) || tpl.products[0];
+      pivot = src && src.pivot;
+    }
+    if (!pivot || !tpl.sheets.some((x) => x.name === pivot)) {
+      (report.dangchakMissing = report.dangchakMissing || []).push(dk.vendor);
+      continue;
+    }
     const nm = safeEmartSheetName(`${dk.vendor}(오전현장)`, usedNames);
     const m0 = () => {};
     m0.pivot = pivot;
